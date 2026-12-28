@@ -129,7 +129,7 @@ def main() -> int:
         ])
         r, out_spot = run_flatten(
             bin_path, tmp, "c12_spot_space", pdf_spot,
-            extra_args=["--scrub-transparency", "--spot-policy", "preserve"],
+            extra_args=["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"C1/C2 failed: {r.stderr}"
         q_spot = to_qdf(tmp, "c12_spot_space", out_spot)
@@ -173,14 +173,19 @@ def main() -> int:
         ])
         r, out_fs = run_flatten(
             bin_path, tmp, "c1b_fullspot", pdf_fullspot,
-            extra_args=["--scrub-transparency", "--spot-policy", "preserve"],
+            extra_args=["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"C1b failed: {r.stderr}"
         q_fs = to_qdf(tmp, "c1b_fullspot", out_fs)
         assert b"/ColorSpace /DN1" not in q_fs, "C1b: forbidden /ColorSpace /DN1"
         assert b"/DeviceN" in q_fs and b"/PANTONE#20185#20C" in q_fs, "C1b: solid 100% spot dropped!"
-        # Verify indirect ref on image /ColorSpace
-        m_cs = re.search(rb"/Subtype /Image.*?/ColorSpace (\d+ 0 R|/DeviceCMYK)", q_fs, re.S)
+        # Verify indirect ref on image /ColorSpace (QDF sorts dictionary keys,
+        # so do not assume /ColorSpace follows /Subtype /Image).
+        img_dict = re.search(
+            rb"<<(?:(?!>>).)*?/Subtype /Image(?:(?!>>).)*?>>", q_fs, re.S
+        )
+        assert img_dict is not None, "C1b: image XObject dictionary missing"
+        m_cs = re.search(rb"/ColorSpace (\d+ 0 R|/DeviceCMYK)", img_dict.group(0))
         assert m_cs and b"0 R" in m_cs.group(1), f"C1b: image /ColorSpace is not indirect ref: {m_cs}"
         im_fs = render_tiff32nc(tmp, "c1b_fullspot", out_fs)
         fs_px = list(im_fs.getpixel((20, 20)))
@@ -199,7 +204,7 @@ def main() -> int:
             stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 8 0 R"),
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
         ])
-        r, out_ind = run_flatten(bin_path, tmp, "h1_indirect", pdf_ind, extra_args=["--scrub-transparency"])
+        r, out_ind = run_flatten(bin_path, tmp, "h1_indirect", pdf_ind, extra_args=[])
         assert r.returncode == 0, f"H1 failed: {r.stderr}"
         q_ind = to_qdf(tmp, "h1_indirect", out_ind)
         m_im = re.search(rb"/(Im\d+) Do", q_ind)
@@ -227,7 +232,7 @@ def main() -> int:
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out_mix = run_flatten(bin_path, tmp, "h2_mixclip", pdf_mix, extra_args=["--scrub-transparency"])
+        r, out_mix = run_flatten(bin_path, tmp, "h2_mixclip", pdf_mix, extra_args=[])
         assert r.returncode == 0, f"H2 failed: {r.stderr}"
         to_qdf(tmp, "h2_mixclip", out_mix)
         im_mix = render_tiff32nc(tmp, "h2_mixclip", out_mix)
@@ -238,7 +243,7 @@ def main() -> int:
         assert max(p1) > 40 and max(p2) > 40, f"H2: lost clipped or unclipped image: p1={p1} p2={p2}"
         print(f"PASS [4/8] High 2: mixed clipped+unclipped dirty XObjects both visible (p1={p1}, p2={p2})")
 
-        # 5. High 3: --scrub-transparency with quality=50 and tiling mode 1 2 2
+        # 5. High 3: quality=50 and tiling mode 1 2 2
         s_tile = (
             b"1 0 0 0 k 0 0 100 100 re f\n"
             b"q 60 0 0 60 20 20 cm /Im1 Do Q\n"
@@ -252,7 +257,7 @@ def main() -> int:
             stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
         ])
-        r_q, out_q = run_flatten(bin_path, tmp, "h3_q50", pdf_tile, quality="50", extra_args=["--scrub-transparency"])
+        r_q, out_q = run_flatten(bin_path, tmp, "h3_q50", pdf_tile, quality="50", extra_args=[])
         assert r_q.returncode == 0, f"H3 quality=50 failed: {r_q.stderr}"
         to_qdf(tmp, "h3_q50", out_q)
         inp_t = os.path.join(tmp, "h3_tile.in.pdf")
@@ -260,14 +265,14 @@ def main() -> int:
         with open(inp_t, "wb") as f:
             f.write(pdf_tile)
         r_t = subprocess.run(
-            [bin_path, "flatten", inp_t, out_t, "150", "100", "1", "2", "2", "--scrub-transparency"],
+            [bin_path, "flatten", inp_t, out_t, "150", "100", "1", "2", "2"],
             capture_output=True, text=True,
         )
         assert r_t.returncode == 0, f"H3 tiling failed: {r_t.stderr}"
         q_t = to_qdf(tmp, "h3_tile", out_t)
         tile_refs = re.findall(rb"/Im\d+ Do", q_t)
         assert len(set(tile_refs)) >= 2, f"H3: tiling mode did not emit multiple tiles: {tile_refs}"
-        print("PASS [5/8] High 3: --scrub-transparency quality=50 & tiling mode 1 2 2")
+        print("PASS [5/8] High 3: quality=50 & tiling mode 1 2 2")
 
         # 6. High 4: DeviceGray text over CMYK backdrop + Multiply blend + spot text cs_res_name
         s_txt = (
@@ -290,7 +295,7 @@ def main() -> int:
         ])
         r, out_txt = run_flatten(
             bin_path, tmp, "h4_textclip", pdf_txt,
-            extra_args=["--scrub-transparency", "--spot-policy", "preserve"],
+            extra_args=["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"H4 failed: {r.stderr}"
         q_txt = to_qdf(tmp, "h4_textclip", out_txt)
@@ -316,7 +321,7 @@ def main() -> int:
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out_wu09 = run_flatten(bin_path, tmp, "a1_wu09", pdf_wu09, extra_args=["--scrub-transparency"])
+        r, out_wu09 = run_flatten(bin_path, tmp, "a1_wu09", pdf_wu09, extra_args=[])
         assert r.returncode == 0, f"A1 failed: {r.stderr}"
         q_wu09 = to_qdf(tmp, "a1_wu09", out_wu09)
         txt_wu09 = subprocess.run(["pdftotext", out_wu09, "-"], capture_output=True, text=True).stdout
@@ -346,7 +351,7 @@ def main() -> int:
         ])
         r, out_lut = run_flatten(
             bin_path, tmp, "a2_lut", pdf_lut,
-            extra_args=["--scrub-transparency", "--spot-policy", "convert-to-process"],
+            extra_args=["--spot-policy", "convert-to-process"],
         )
         assert r.returncode == 0, f"A2 failed: {r.stderr}"
         q_lut = to_qdf(tmp, "a2_lut", out_lut)
@@ -376,7 +381,7 @@ def main() -> int:
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out_pf01 = run_flatten(bin_path, tmp, "pf01_clips", pdf_pf01, extra_args=["--scrub-transparency"])
+        r, out_pf01 = run_flatten(bin_path, tmp, "pf01_clips", pdf_pf01, extra_args=[])
         assert r.returncode == 0, f"PF-01 failed: {r.stderr}"
         q_pf01 = to_qdf(tmp, "pf01_clips", out_pf01)
         assert_x1a_clean("pf01_clips", q_pf01)
@@ -413,7 +418,7 @@ def main() -> int:
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out_pf02 = run_flatten(bin_path, tmp, "pf02_zorder", pdf_pf02, extra_args=["--scrub-transparency"])
+        r, out_pf02 = run_flatten(bin_path, tmp, "pf02_zorder", pdf_pf02, extra_args=[])
         assert r.returncode == 0, f"PF-02 failed: {r.stderr}"
         q_pf02 = to_qdf(tmp, "pf02_zorder", out_pf02)
         assert_x1a_clean("pf02_zorder", q_pf02)
@@ -484,7 +489,7 @@ def main() -> int:
             b"<< /Type /ExtGState /ca 1 /BM /Hue >>",
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out_pf03 = run_flatten(bin_path, tmp, "pf03_nonsep", pdf_pf03, extra_args=["--scrub-transparency"])
+        r, out_pf03 = run_flatten(bin_path, tmp, "pf03_nonsep", pdf_pf03, extra_args=[])
         assert r.returncode == 0, f"PF-03 failed: {r.stderr}"
         q_pf03 = to_qdf(tmp, "pf03_nonsep", out_pf03)
         assert_x1a_clean("pf03_nonsep", q_pf03)
@@ -532,7 +537,7 @@ def main() -> int:
         ])
         r, out_pf04 = run_flatten(
             bin_path, tmp, "pf04_spot_text", pdf_pf04,
-            extra_args=["--scrub-transparency", "--spot-policy", "convert-to-process"],
+            extra_args=["--spot-policy", "convert-to-process"],
         )
         assert r.returncode == 0, f"PF-04 failed: {r.stderr}"
         q_pf04 = to_qdf(tmp, "pf04_spot_text", out_pf04)
@@ -562,7 +567,7 @@ def main() -> int:
         ])
         r, out_pf05 = run_flatten(
             bin_path, tmp, "pf05_ws_res", pdf_pf05,
-            quality="0", extra_args=["--scrub-transparency"],
+            quality="0", extra_args=[],
         )
         assert r.returncode == 0, f"PF-05 failed: {r.stderr}"
         q_pf05 = to_qdf(tmp, "pf05_ws_res", out_pf05)
@@ -592,7 +597,7 @@ def main() -> int:
         ])
         r, out14 = run_flatten(
             bin_path, tmp, "h8_smaskindata", pdf14,
-            extra_args=["--scrub-transparency"],
+            extra_args=[],
         )
         assert r.returncode == 0, f"H8 failed: {r.stderr}"
         assert "transparent=1" in r.stdout, (

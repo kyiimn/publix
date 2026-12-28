@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """WU-13: 10-scenario PDF/X-1a:2001 regression suite for flatten-pdf.
 
-Exercises WU-01..WU-12 end to end with --scrub-transparency, qpdf --check,
+Exercises WU-01..WU-12 end to end in PDF/X-1a mode, qpdf --check,
 pdftotext, transicc, and Ghostscript tiff32nc / tiffsep verification.
 """
 
@@ -129,7 +129,7 @@ def main() -> int:
             stream_obj(cmyk_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Filter /FlateDecode"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out1 = run_flatten(bin_path, tmp, "s1_opaque", pdf1, ["--scrub-transparency"])
+        r, out1 = run_flatten(bin_path, tmp, "s1_opaque", pdf1, [])
         assert r.returncode == 0, f"S1 failed: {r.stderr}"
         q1 = check_x1a_clean(tmp, "s1_opaque", out1)
         assert (b"<414243> Tj" in q1 or b"(ABC) Tj" in q1) and b"0 0 0 1 k" in q1
@@ -153,7 +153,7 @@ def main() -> int:
             stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
             b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
-        r, out2 = run_flatten(bin_path, tmp, "s2_partial", pdf2, ["--scrub-transparency"])
+        r, out2 = run_flatten(bin_path, tmp, "s2_partial", pdf2, [])
         assert r.returncode == 0, f"S2 failed: {r.stderr}"
         q2 = check_x1a_clean(tmp, "s2_partial", out2)
         assert b"0 0 0 1 k" in q2
@@ -176,7 +176,7 @@ def main() -> int:
             stream_obj(pat, b"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << /ExtGState << /GS1 7 0 R >> >> /Group << /S /Transparency >>"),
             b"<< /Type /ExtGState /ca 0.5 >>",
         ])
-        r, out3 = run_flatten(bin_path, tmp, "s3_group_pat", pdf3, ["--scrub-transparency"])
+        r, out3 = run_flatten(bin_path, tmp, "s3_group_pat", pdf3, [])
         assert r.returncode == 0, f"S3 failed: {r.stderr}"
         check_x1a_clean(tmp, "s3_group_pat", out3, check_all_streams=False)
         print("PASS [3/13]: Image /Group + Tiling Pattern transparency scrubbed")
@@ -201,7 +201,7 @@ def main() -> int:
             f"trailer\n<< /Size 7 /Root 1 0 R /Prev {prev_off} >>\n"
             f"startxref\n{xref2}\n%%EOF\n"
         ).encode("latin1")
-        r, out4 = run_flatten(bin_path, tmp, "s4_prev", bytes(base), ["--scrub-transparency"])
+        r, out4 = run_flatten(bin_path, tmp, "s4_prev", bytes(base), [])
         assert r.returncode == 0, f"S4 failed: {r.stderr}"
         q4 = check_x1a_clean(tmp, "s4_prev", out4)
         assert b"0 0.5 0.5 0 k" in q4, f"S4 did not use latest /Prev stream: {q4.decode('latin1')}"
@@ -220,7 +220,7 @@ def main() -> int:
             b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0 0] /C1 [1 0 0 0] /N 1 >>",
             b"<< /Spot1 [/Separation /BrandBlue /DeviceCMYK 9 0 R] >>",
         ])
-        r, out5 = run_flatten(bin_path, tmp, "s5_indirect", pdf5, ["--scrub-transparency"])
+        r, out5 = run_flatten(bin_path, tmp, "s5_indirect", pdf5, [])
         assert r.returncode == 0, f"S5 failed: {r.stderr}"
         q5 = check_x1a_clean(tmp, "s5_indirect", out5)
         assert b"0.5 0 0 0 k" in q5, f"S5 constant shading not resolved: {q5.decode('latin1')}"
@@ -237,7 +237,7 @@ def main() -> int:
             b"<< /Type /ExtGState /ca 0.5 >>",
             b"<< /Type /ExtGState /op true /TK true >>",
         ])
-        r, out6 = run_flatten(bin_path, tmp, "s6_gs", pdf6, ["--scrub-transparency"])
+        r, out6 = run_flatten(bin_path, tmp, "s6_gs", pdf6, [])
         assert r.returncode == 0, f"S6 failed: {r.stderr}"
         q6 = check_x1a_clean(tmp, "s6_gs", out6)
         assert b"0 0 0 0.5 k" in q6 and q6.count(b" m\n") >= 2
@@ -253,7 +253,7 @@ def main() -> int:
                 stream_obj(b"1 0 0 0 k 0 0 100 100 re f\n/GS1 gs 0 1 0 0 k 0 0 100 100 re f\n"),
                 f"<< /Type /ExtGState /op true /OPM {opm} /ca 0.5 >>".encode(),
             ])
-            r, out7 = run_flatten(bin_path, tmp, f"s7_opm{opm}", pdf7, ["--scrub-transparency"])
+            r, out7 = run_flatten(bin_path, tmp, f"s7_opm{opm}", pdf7, [])
             assert r.returncode == 0, f"S7 OPM {opm} failed: {r.stderr}"
             q7 = check_x1a_clean(tmp, f"s7_opm{opm}", out7)
             assert expected in q7
@@ -284,7 +284,7 @@ def main() -> int:
             stream_obj(b"/GS1 gs 0 0 0 rg 0 0 60 60 re f\n"),
             b"<< /Type /ExtGState /ca 1 /BM /Multiply >>",
         ])
-        r, out8 = run_flatten(bin_path, tmp, "s8_icc", pdf8, ["--scrub-transparency", "--icc", icc_path])
+        r, out8 = run_flatten(bin_path, tmp, "s8_icc", pdf8, ["--icc", icc_path])
         assert r.returncode == 0, f"S8 failed: {r.stderr}"
         check_x1a_clean(tmp, "s8_icc", out8)
         tif8 = os.path.join(tmp, "s8.tif")
@@ -307,7 +307,7 @@ def main() -> int:
             stream_obj(b"1 0 0 0 k 0 0 100 100 re f\n/GS1 gs 0.2 g 0 0 100 100 re f\n"),
             b"<< /Type /ExtGState /ca 0.5 >>",
         ])
-        r, out9 = run_flatten(bin_path, tmp, "s9_gray", pdf9, ["--scrub-transparency"])
+        r, out9 = run_flatten(bin_path, tmp, "s9_gray", pdf9, [])
         assert r.returncode == 0, f"S9 failed: {r.stderr}"
         q9 = check_x1a_clean(tmp, "s9_gray", out9)
         assert b"0.5 0 0 0.4 k" in q9
@@ -340,7 +340,7 @@ def main() -> int:
             b"[/Separation /SpotType4 /DeviceCMYK 11 0 R]",
             stream_obj(ps4, b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]"),
         ])
-        r_p, out10_p = run_flatten(bin_path, tmp, "s10_preserve", pdf10, ["--scrub-transparency", "--spot-policy", "preserve"])
+        r_p, out10_p = run_flatten(bin_path, tmp, "s10_preserve", pdf10, ["--spot-policy", "preserve"])
         assert r_p.returncode == 0, f"S10 preserve failed: {r_p.stderr}"
         q10_p = check_x1a_clean(tmp, "s10_preserve", out10_p)
         assert b"/DeviceN" in q10_p, f"S10 preserve did not emit /DeviceN: {q10_p.decode('latin1')}"
@@ -355,7 +355,7 @@ def main() -> int:
         plates = sorted(os.listdir(sep_dir))
         assert any("PANTONE_186C" in p for p in plates), f"S10 tiffsep missing spot plate: {plates}"
 
-        r_c, out10_c = run_flatten(bin_path, tmp, "s10_convert", pdf10, ["--scrub-transparency", "--spot-policy", "convert-to-process"])
+        r_c, out10_c = run_flatten(bin_path, tmp, "s10_convert", pdf10, ["--spot-policy", "convert-to-process"])
         assert r_c.returncode == 0, f"S10 convert failed: {r_c.stderr}"
         q10_c = check_x1a_clean(tmp, "s10_convert", out10_c)
         assert b"/DeviceN" not in q10_c and b" scn" not in q10_c, "S10 convert-to-process leaked spot scn"
@@ -380,7 +380,7 @@ def main() -> int:
         ])
         r, out11 = run_flatten(
             bin_path, tmp, "s11_spot_text_key", pdf11,
-            ["--scrub-transparency", "--spot-policy", "preserve"],
+            ["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"S11 failed: {r.stderr}"
         q11 = check_x1a_clean(tmp, "s11_spot_text_key", out11)
@@ -415,7 +415,7 @@ def main() -> int:
         ])
         r, out12 = run_flatten(
             bin_path, tmp, "s12_devicen_tint", pdf12,
-            ["--scrub-transparency", "--spot-policy", "preserve"],
+            ["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"S12 failed: {r.stderr}"
         q12 = check_x1a_clean(tmp, "s12_devicen_tint", out12)
@@ -453,7 +453,7 @@ def main() -> int:
         ])
         r, out13a = run_flatten(
             bin_path, tmp, "s13a_gray_inline", pdf13a,
-            ["--scrub-transparency", "--spot-policy", "preserve"],
+            ["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"S13a failed: {r.stderr}"
         q13a = check_x1a_clean(tmp, "s13a_gray_inline", out13a)
@@ -490,7 +490,7 @@ def main() -> int:
         ])
         r, out13b = run_flatten(
             bin_path, tmp, "s13b_gray_c0n", pdf13b,
-            ["--scrub-transparency", "--spot-policy", "preserve"],
+            ["--spot-policy", "preserve"],
         )
         assert r.returncode == 0, f"S13b failed: {r.stderr}"
         q13b = check_x1a_clean(tmp, "s13b_gray_c0n", out13b)
