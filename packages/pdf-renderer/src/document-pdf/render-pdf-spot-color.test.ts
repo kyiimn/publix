@@ -5,8 +5,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef } from 'pdf-lib';
-import type { BaseColorSwatch, MixedInkColorSwatch, PrintColorSpec } from '@publix/core';
-import type { DocumentData, FrameData, PrintPostData, TableCellData, TableData, TextFrameData } from 'layout-element/engine';
+import type { BaseColorSwatch, MixedInkColorSwatch } from '@publix/core';
+import type { DocumentData, FrameData, PrintColorSpec, PrintPostData, TableCellData, TableData, TextFrameData } from 'layout-element/engine';
 import { generateDocumentPdf } from './generate-document-pdf.js';
 import { renderPdf } from './render-pdf.js';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
@@ -402,6 +402,44 @@ describe('renderPdf — 별색(Spot Color) 원시 오퍼레이터 출력', () =>
     expect(content).toContain('cs');
     expect(content).toContain('scn');
     expect(collectSeparationNames(pdf)).toContain('SpotGold');
+    const report = await validatePdfx4(result.finalPdfPath, { spotColorPolicy: 'preserve' });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('backgroundColorSpec 단독(레거시 backgroundColor 없음) 프레임·표 셀 배경을 /Separation으로 그린다', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('spot-bg-spec-only-');
+    const bgSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'BgSpot',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 50, y: 90, k: 5 } },
+    };
+    const framePost: PrintPostData<FrameData> = {
+      rect: { x: 5, y: 5, width: 40, height: 30 },
+      backgroundColorSpec: bgSpec,
+      data: { type: 'frame', id: 'f-bg-spec', left: 5, top: 5, width: 40, height: 30 },
+    };
+    const tdPost: PrintPostData<TableCellData> = {
+      rect: { x: 50, y: 5, width: 40, height: 30 },
+      backgroundColorSpec: bgSpec,
+      data: { type: 'td', id: 'td-bg-spec', children: [] },
+    };
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pdfx: { outputIntent: intent, documentTitle: 'bg-spec-only', spotColorPolicy: 'preserve' },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData: [framePost, tdPost] };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const content = readPageContentText(pdf, 0);
+    expect(content).toContain('cs');
+    expect(content).toContain('scn');
+    expect(collectSeparationNames(pdf)).toContain('BgSpot');
     const report = await validatePdfx4(result.finalPdfPath, { spotColorPolicy: 'preserve' });
     expect(report.violations).toEqual([]);
     expect(report.passed).toBe(true);

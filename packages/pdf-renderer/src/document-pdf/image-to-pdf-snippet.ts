@@ -61,19 +61,22 @@ const ICC_BASED_ARRAY_MIN_SIZE = 2;
 const ICC_STREAM_COMPARE_KEYS = ['N', 'Filter', 'DecodeParms', 'Alternate', 'Range'] as const;
 const DEFAULT_CMYK_ICC_FILENAME = 'ISOcoated_v2_eci.icc';
 const DEFAULT_CMYK_ICC_ENV = 'PDF_OUTPUT_INTENT_ICC_PATH';
-let defaultCmykIccPromise: Promise<Uint8Array | undefined> | undefined;
+let cachedDefaultCmykIcc: Uint8Array | undefined;
+let pendingDefaultCmykIccLoad: Promise<Uint8Array | undefined> | undefined;
 
 /**
  * Resolves a default CMYK OutputIntent ICC profile for non-PDF/X external
  * artwork Lab conversions, preferring the host-supplied path/env and then the
- * monorepo's shipped FOGRA39 CMYK profiles.
+ * monorepo's shipped FOGRA39 CMYK profiles. Only successful reads are cached;
+ * transient failures retry on the next call.
  *
  * @returns ICC bytes, or `undefined` when no candidate exists.
- * @throws This function does not throw (unreadable candidates are skipped).
+ * @throws This function does not throw (unreadable candidates are skipped; non-ENOENT failures are logged).
  */
-const loadDefaultCmykIccProfile = async (): Promise<Uint8Array | undefined> => {
-  if (defaultCmykIccPromise !== undefined) return defaultCmykIccPromise;
-  defaultCmykIccPromise = (async () => {
+export const loadDefaultCmykIccProfile = async (): Promise<Uint8Array | undefined> => {
+  if (cachedDefaultCmykIcc !== undefined) return cachedDefaultCmykIcc;
+  if (pendingDefaultCmykIccLoad !== undefined) return pendingDefaultCmykIccLoad;
+  const loading = (async () => {
     const moduleDir = dirname(fileURLToPath(import.meta.url));
     const envPath = process.env[DEFAULT_CMYK_ICC_ENV];
     const candidates = [
@@ -87,14 +90,27 @@ const loadDefaultCmykIccProfile = async (): Promise<Uint8Array | undefined> => {
     for (const candidate of candidates) {
       try {
         const buf = await fs.readFile(candidate);
-        return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-      } catch {
+        const bytes = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+        cachedDefaultCmykIcc = bytes;
+        return bytes;
+      } catch (error: unknown) {
+        if ((error as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT') {
+          logger.warn('Failed to read candidate default CMYK ICC profile', {
+            candidate,
+            error,
+          });
+        }
         continue;
       }
     }
     return undefined;
   })();
-  return defaultCmykIccPromise;
+  pendingDefaultCmykIccLoad = loading;
+  try {
+    return await loading;
+  } finally {
+    if (pendingDefaultCmykIccLoad === loading) pendingDefaultCmykIccLoad = undefined;
+  }
 };
 
 type OriginalGroupInfo = {
@@ -711,6 +727,8 @@ type SnippetOptions = {
    * Requires {@link SnippetOptions.inkPlan} to resolve the spec.
    */
   colorizeColorSpec?: PrintColorSpec;
+  /** Target PDF/X profile for emitted spot colour-space attributes. */
+  profile?: 'pdfx4' | 'pdfx1a';
 };
 
 const MAX_IMAGE_ALTERNATE_LOOKUP_DEPTH = 16;
@@ -1225,10 +1243,12 @@ const buildColorizedImage = (
   source: ColorizeSource,
   resolved: ResolvedPdfColor,
   inkPlan: ResolvedInkPlan,
+  profile: 'pdfx4' | 'pdfx1a' = 'pdfx4',
 ): ColorizedImage | undefined => {
   const factory = createPdfColorSpaceFactory(pdfDoc, {
     printingOrder: inkPlan.printingOrder,
     solidities: inkPlan.solidities,
+    profile,
   });
 
   switch (resolved.kind) {
@@ -1404,6 +1424,7 @@ const buildColorizedSnippet = async (
   inkPlan: ResolvedInkPlan,
   ext: string,
   finalPdfPath: string,
+  profile: 'pdfx4' | 'pdfx1a' = 'pdfx4',
 ): Promise<string | undefined> => {
   const resolved = inkPlan.resolveSpec(colorizeColorSpec);
   if (resolved.kind === 'none' || resolved.kind === 'paper') {
@@ -1425,7 +1446,7 @@ const buildColorizedSnippet = async (
   const imageHeightPt = input.imageHeight * MM_TO_PT;
 
   const pdfDoc = await PDFDocument.create();
-  const image = buildColorizedImage(pdfDoc, source, resolved, inkPlan);
+  const image = buildColorizedImage(pdfDoc, source, resolved, inkPlan, profile);
 
   if (image === undefined) {
     // Zero tint — no ink. Emit the page without any image draw operators.
@@ -1536,6 +1557,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         options.inkPlan,
         ext,
         finalPdfPath,
+        options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4',
       );
       if (colorizedPath !== undefined) {
         wroteFinalPdf = true;
@@ -1810,7 +1832,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         repairIndirectLengthStreamsForPdfLib(nonArtworkDoc, srcPdfBytes);
         const outputIntentIccProfile = await loadDefaultCmykIccProfile();
         const rewriteResult = await rewriteArtworkSpots(nonArtworkDoc, options.inkPlan, {
-          profile: 'pdfx4',
+          profile: options.profile ?? 'pdfx4',
           ...(outputIntentIccProfile !== undefined && { outputIntentIccProfile }),
         });
         if (rewriteResult.changed) {

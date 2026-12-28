@@ -24,6 +24,7 @@ import {
   type RuleNode,
   type RuleViolation,
 } from '../pdfx4/rules.js';
+import { checkX1aDeviceNAttributes } from '../pdfx4/spot-color-registry.js';
 import {
   DEFAULT_PDFX1A_VERSION,
   resolvePdfx1aVersionSpec,
@@ -63,10 +64,25 @@ export const evaluateX1aColorSpace = (cs: ResolvedColorSpace, location: string):
 export const evaluateX1aFinalColorSpace = (
   cs: ResolvedColorSpace,
   ctx: FinalColorSpaceContext,
-): RuleViolation[] => [
-  ...evaluateFinalColorSpace(cs, ctx),
-  ...evaluateX1aColorSpace(cs, ctx.location),
-];
+  version?: Pdfx1aVersion,
+): RuleViolation[] => {
+  const x1aCtx: FinalColorSpaceContext = {
+    ...ctx,
+    profile: 'pdfx1a',
+    ...(version !== undefined
+      ? { pdfx1aVersion: version }
+      : ctx.pdfx1aVersion !== undefined
+        ? { pdfx1aVersion: ctx.pdfx1aVersion }
+        : {}),
+  };
+  return [
+    ...evaluateFinalColorSpace(cs, x1aCtx),
+    ...(cs.kind === 'devicen' && ctx.spotColorPolicy !== 'preserve'
+      ? checkX1aDeviceNAttributes(cs.attributes, ctx.location)
+      : []),
+    ...evaluateX1aColorSpace(cs, ctx.location),
+  ];
+};
 
 /** Object kinds carrying PDF 1.4 transparency structures. */
 export type X1aTransparencyKind = 'page' | 'form' | 'image' | 'pattern';

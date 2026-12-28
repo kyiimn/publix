@@ -106,8 +106,8 @@ describe('collectPlacedArtworks — inline PostScript Separation arity', () => {
     expect(rgb?.alternate).toEqual({
       model: 'lab',
       lab: srgbToLabD50({ r: 255, g: 0, b: 0 }),
-      fallbackCmyk: { c: 0, m: 0, y: 0, k: 0 },
     });
+    expect(rgb?.alternate).not.toHaveProperty('fallbackCmyk');
 
     const gray = summaries.find((s) => s.spotName === 'GraySpot');
     expect(gray?.alternate).toEqual({
@@ -120,5 +120,18 @@ describe('collectPlacedArtworks — inline PostScript Separation arity', () => {
       model: 'cmyk',
       cmyk: { c: 0, m: 255, y: 255, k: 0 },
     });
+  });
+
+  it('decodes non-UTF-8 PDF name escapes losslessly like decodePdfName', async () => {
+    const file = join(tempDir, 'latin1-name.eps');
+    const eps = [
+      '%!PS-Adobe-3.0 EPSF-3.0',
+      '/Legacy { [ /Separation /Caf#E9 /DeviceCMYK { pop 0 1 0 0 } ] setcolorspace } bind def',
+    ].join('\n');
+    await writeFile(file, eps, 'latin1');
+
+    const summaries = await collectFile('latin1-name.eps', file);
+    expect(summaries.map((s) => s.spotName)).toEqual(['Café']);
+    expect(summaries[0]?.spotName).not.toContain('\uFFFD');
   });
 });

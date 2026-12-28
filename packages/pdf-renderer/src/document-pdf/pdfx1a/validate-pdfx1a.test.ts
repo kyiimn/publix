@@ -962,3 +962,74 @@ describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
     expect(inflateSync(after.contents).toString('latin1')).toBe('q 0 0 11 10 re f Q\n');
   });
 });
+
+describe('PDF/X-1a DeviceN attributes', () => {
+  const makeDeviceNPdf = async (forbiddenKeys: boolean): Promise<Uint8Array> =>
+    makeX1aPdfBytes({
+      onDoc: (doc) => {
+        const page = doc.getPages()[0]!;
+        const fnRef = doc.context.register(doc.context.obj({
+          FunctionType: 2,
+          Domain: [0, 1],
+          N: 1,
+          C0: [0, 0, 0, 0],
+          C1: [0, 1, 0, 0],
+        }));
+        const sep = doc.context.obj(['Separation', 'SpotA', 'DeviceCMYK', fnRef]);
+        const colorants = doc.context.obj({ SpotA: sep });
+        const attrs = forbiddenKeys
+          ? doc.context.obj({
+              Colorants: colorants,
+              Subtype: 'NChannel',
+              Process: doc.context.obj({
+                ColorSpace: 'DeviceCMYK',
+                Components: ['Cyan', 'Magenta', 'Yellow', 'Black'],
+              }),
+              MixingHints: doc.context.obj({ PrintingOrder: ['SpotA'] }),
+            })
+          : doc.context.obj({ Colorants: colorants });
+        const dnRef = doc.context.register(doc.context.obj([
+          'DeviceN',
+          ['SpotA'],
+          'DeviceCMYK',
+          fnRef,
+          attrs,
+        ]));
+        const resources = page.node.get(PDFName.of('Resources')) as PDFDict;
+        resources.set(PDFName.of('ColorSpace'), doc.context.obj({ CS1: dnRef }));
+      },
+    });
+
+  it('reports R-X1A-DEVICEN-NCHANNEL for /Subtype /NChannel, /Process, and /MixingHints', async () => {
+    const report = await validateBytes(await makeDeviceNPdf(true), {
+      spotColorPolicy: 'preserve',
+    });
+    const violations = report.violations.filter(
+      (v) => v.ruleId === 'R-X1A-DEVICEN-NCHANNEL',
+    );
+    expect(violations).toHaveLength(3);
+    expect(violations.map((v) => v.message).join(' ')).toMatch(/NChannel/);
+    expect(violations.map((v) => v.message).join(' ')).toMatch(/Process/);
+    expect(violations.map((v) => v.message).join(' ')).toMatch(/MixingHints/);
+  });
+
+  it('accepts PDF 1.3-compatible DeviceN attributes containing only /Colorants', async () => {
+    const report = await validateBytes(await makeDeviceNPdf(false), {
+      spotColorPolicy: 'preserve',
+    });
+    expect(ruleIds(report.violations)).not.toContain('R-X1A-DEVICEN-NCHANNEL');
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('reports R-X1A-DEVICEN-NCHANNEL for forbidden PDF 1.6 keys in convert-to-process mode too', async () => {
+    const report = await validateBytes(await makeDeviceNPdf(true), {
+      spotColorPolicy: 'convert-to-process',
+    });
+    const violations = report.violations.filter(
+      (v) => v.ruleId === 'R-X1A-DEVICEN-NCHANNEL',
+    );
+    expect(violations).toHaveLength(3);
+    expect(report.passed).toBe(false);
+  });
+});

@@ -909,4 +909,68 @@ describe('generateBookPdf — 북 통합 PDF', () => {
     expect(text).toContain('12AB1fn-a1-body2fn-a2-body');
     expect(text).toContain('34AB3fn-b1-body4fn-b2-body');
   });
+
+  it('WU-XP-16: 부분집합 출력 시 제외된 문서의 bookInkManager(aliasTo)도 병합해 적용한다', async () => {
+    const spotA = {
+      kind: 'base' as const,
+      colorType: 'spot' as const,
+      colorModel: 'cmyk' as const,
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'SpotA',
+    };
+    const makeDoc = (id: string): DocumentData => ({
+      id,
+      width: PAGE_W,
+      height: PAGE_H,
+      columns: 1,
+      gap: 0,
+      paragraphStyle: { lineGap: 1.25 },
+      textStyle: { fontFamily: 'Myoungjo', fontSize: 4, color: 'K100' },
+      colors: id === 'd2' ? { SpotA: spotA } : COLOR_SET,
+      pages: [
+        makePage(`${id}-p0`, id === 'd2'
+          ? [{
+              id: 'spot-frame',
+              type: 'frame',
+              position: 'absolute',
+              left: 10,
+              top: 10,
+              width: 80,
+              height: 80,
+              backgroundColor: 'SpotA',
+            }]
+          : []),
+      ],
+    });
+    const d1 = makeDoc('d1');
+    d1.inkManager = { inks: { SpotA: { aliasTo: 'SpotB' } } };
+    const docs = new Map<string, DocumentData>([
+      ['d1', d1],
+      ['d2', makeDoc('d2')],
+    ]);
+    const book: BookData = {
+      id: 'book-subset-ink-manager',
+      name: '서브셋 잉크매니저 북',
+      documents: [
+        { id: 'd1', title: 'D1', sourceRef: 'd1' },
+        { id: 'd2', title: 'D2', sourceRef: 'd2' },
+      ],
+      styleSourceDocumentId: 'd1',
+    };
+    const dataSource: BookDataSourceAdapter = {
+      loadBook: async () => book,
+      loadDocument: async (entry) => docs.get(entry.id) ?? null,
+    };
+
+    const result = await generateBookPdf({
+      dataSource,
+      resourceProvider: createProvider(),
+      documentUids: ['d2'],
+    });
+    expect(result.totalPdfPages).toBe(1);
+    const pdfText = fs.readFileSync(result.pdfPath).toString('latin1');
+    expect(pdfText).toContain('/Separation');
+    expect(pdfText).toContain('/SpotB');
+    expect(pdfText).not.toContain('/SpotA');
+  });
 });

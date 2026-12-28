@@ -1263,15 +1263,18 @@ const drawBackgroundItems = async (
     const type = postItem.data.type;
     if (type === 'td') {
       const { backgroundColor, backgroundOpacity, opacity, rect, rotation, clipRect, backgroundColorSpec } = postItem as PrintPostData<TableCellData>;
-      if (backgroundColor !== undefined) {
+      if (backgroundColor !== undefined || backgroundColorSpec !== undefined) {
         const resolvedColor = ink !== undefined && backgroundColorSpec !== undefined
           ? ink.inkPlan.resolveSpec(backgroundColorSpec)
           : undefined;
         if (resolvedColor?.kind === 'none') continue;
+        if (resolvedColor === undefined && backgroundColor === undefined) continue;
+        const backgroundCmyk = backgroundColor
+          ?? (resolvedColor?.kind === 'cmyk' ? resolvedColor.cmyk : { c: 0, m: 0, y: 0, k: 0 });
         const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
         withItemClip(page, clipRect, () => {
           drawBackground(page, {
-            color: backgroundColor,
+            color: backgroundCmyk,
             rect,
             ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
             ...(rotation !== undefined && { rotation }),
@@ -1283,16 +1286,19 @@ const drawBackgroundItems = async (
       }
     } else if (type === 'frame') {
       const { data: frameData, rect, backgroundColor, backgroundOpacity, opacity, rotation, clipRect, backgroundColorSpec } = postItem as PrintPostData<FrameData>;
-      if (backgroundColor !== undefined && frameData.shape !== 'line') {
+      if ((backgroundColor !== undefined || backgroundColorSpec !== undefined) && frameData.shape !== 'line') {
         const resolvedColor = ink !== undefined && backgroundColorSpec !== undefined
           ? ink.inkPlan.resolveSpec(backgroundColorSpec)
           : undefined;
         if (resolvedColor?.kind === 'none') continue;
+        if (resolvedColor === undefined && backgroundColor === undefined) continue;
+        const backgroundCmyk = backgroundColor
+          ?? (resolvedColor?.kind === 'cmyk' ? resolvedColor.cmyk : { c: 0, m: 0, y: 0, k: 0 });
         const effectiveBgOpacity = (backgroundOpacity ?? 1) * (opacity ?? 1);
         withItemClip(page, clipRect, () => {
           if (frameData.shape === 'ellipse') {
             drawBackground(page, {
-              color: backgroundColor,
+              color: backgroundCmyk,
               rect,
               ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
               ...(rotation !== undefined && { rotation }),
@@ -1304,7 +1310,7 @@ const drawBackgroundItems = async (
           } else {
             const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
             drawBackground(page, {
-              color: backgroundColor,
+              color: backgroundCmyk,
               rect,
               ...(effectiveBgOpacity < 1 && { opacity: effectiveBgOpacity }),
               ...(rotation !== undefined && { rotation }),
@@ -1456,6 +1462,7 @@ const drawBorderTextItems = async (
         withItemClip(page, clipRect, () => {
           drawDiagonals(page, {
             diagonals: resolvedDiagonals,
+            ...(rotation !== undefined && { rotation }),
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
@@ -2094,8 +2101,10 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   await mkdir(outputDir, { recursive: true });
 
   let { pdfDoc, fontCache, charSets } = await createChunkDocument(fonts, x4ctx);
+  const spotProfile: 'pdfx4' | 'pdfx1a' = pdfx1a !== undefined ? 'pdfx1a' : 'pdfx4';
   const createColorSpaceFactoryForDoc = (doc: PDFDocument) => createPdfColorSpaceFactory(doc, {
     ...(inkPlan !== undefined && { printingOrder: inkPlan.printingOrder, solidities: inkPlan.solidities }),
+    profile: spotProfile,
   });
   let colorSpaceFactory = createColorSpaceFactoryForDoc(pdfDoc);
   const chunkPaths: string[] = [];

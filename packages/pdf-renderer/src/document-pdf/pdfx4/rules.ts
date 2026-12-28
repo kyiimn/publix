@@ -1213,6 +1213,10 @@ export type FinalColorSpaceContext = {
   outputIntentConformance?: string;
   spotColorPolicy?: SpotColorPolicy;
   spotRegistry?: SpotColorRegistryState;
+  /** Target PDF/X profile selecting X-1a-specific restrictions. */
+  profile?: PdfxProfile;
+  /** PDF/X-1a edition when `profile` is `'pdfx1a'`. */
+  pdfx1aVersion?: Pdfx1aVersion;
 };
 
 /**
@@ -1462,6 +1466,8 @@ export const evaluateFinalColorSpace = (
             tintTransform: cs.tintTransform,
             location: ctx.location,
             checkNameRaw: checkPdfNameRaw,
+            ...(ctx.profile !== undefined && { profile: ctx.profile }),
+            ...(ctx.pdfx1aVersion !== undefined && { pdfx1aVersion: ctx.pdfx1aVersion }),
             evaluateAlternateSpace: (node, loc) => (
               node === cs.alternateNode
                 ? evaluateResolvedSpotAlternate(cs.alternate, loc, ctx)
@@ -4534,6 +4540,8 @@ export const evaluateInlineColorSpaceOperand = (
     spotColorPolicy?: SpotColorPolicy;
     spotRegistry?: SpotColorRegistryState;
     canonicalizeAlternate?: (node: RuleNode, location: string) => RuleNode;
+    profile?: PdfxProfile;
+    pdfx1aVersion?: Pdfx1aVersion;
   },
   violations: RuleViolation[],
   allowInlineAliases = true,
@@ -4604,6 +4612,8 @@ export const evaluateInlineColorSpaceOperand = (
         ...(ctx.outputIntentConformance !== undefined && { outputIntentConformance: ctx.outputIntentConformance }),
         ...(ctx.spotColorPolicy !== undefined && { spotColorPolicy: ctx.spotColorPolicy }),
         ...(ctx.spotRegistry !== undefined && { spotRegistry: ctx.spotRegistry }),
+        profile,
+        ...(ctx.pdfx1aVersion !== undefined && { pdfx1aVersion: ctx.pdfx1aVersion }),
       };
       violations.push(...evaluateFinalColorSpace(resolved, finalCtx));
       if (profile === 'pdfx1a') {
@@ -4659,6 +4669,8 @@ export const evaluateInlineColorSpaceOperand = (
           ...(ctx.outputIntentConformance !== undefined && { outputIntentConformance: ctx.outputIntentConformance }),
           ...(ctx.spotColorPolicy !== undefined && { spotColorPolicy: ctx.spotColorPolicy }),
           ...(ctx.spotRegistry !== undefined && { spotRegistry: ctx.spotRegistry }),
+          profile,
+          ...(ctx.pdfx1aVersion !== undefined && { pdfx1aVersion: ctx.pdfx1aVersion }),
         };
         violations.push(...evaluateFinalColorSpace(indexedCs, finalCtx));
         violations.push(...evaluateX1aColorSpaceRules(indexedCs, ctx.location));
@@ -4691,6 +4703,8 @@ export const evaluateInlineColorSpaceOperand = (
         ...(ctx.outputIntentConformance !== undefined && { outputIntentConformance: ctx.outputIntentConformance }),
         ...(ctx.spotColorPolicy !== undefined && { spotColorPolicy: ctx.spotColorPolicy }),
         ...(ctx.spotRegistry !== undefined && { spotRegistry: ctx.spotRegistry }),
+        profile,
+        ...(ctx.pdfx1aVersion !== undefined && { pdfx1aVersion: ctx.pdfx1aVersion }),
       };
       const evalInlineAlt = (node: RuleNode, loc: string): RuleViolation[] => {
         const altViolations = evaluateSpotAlternateNode(node, loc, finalCtx);
@@ -4839,6 +4853,8 @@ export const evaluateInlineColorSpaceOperand = (
           ...(attributesNode !== undefined && { attributes: attributesNode }),
           location: ctx.location,
           checkNameRaw: checkPdfNameRaw,
+          profile,
+          ...(ctx.pdfx1aVersion !== undefined && { pdfx1aVersion: ctx.pdfx1aVersion }),
           evaluateAlternateSpace: evalInlineAlt,
           evaluateProcessColorSpace: (node, loc) => evaluateDeviceNProcessColorSpace(node, loc, finalCtx),
         }),
@@ -4952,7 +4968,14 @@ export const evaluateInlineImage = (
   } else if (isImageMask) {
     violations.push(violation('R-INLINE-IMAGE', 'Inline ImageMask must not specify /ColorSpace', ctx.location));
   } else {
-    evaluateInlineColorSpaceOperand(cs, ctx, violations, true, 0, profile);
+    evaluateInlineColorSpaceOperand(
+      cs,
+      { ...ctx, profile, pdfx1aVersion },
+      violations,
+      true,
+      0,
+      profile,
+    );
   }
   return violations;
 };

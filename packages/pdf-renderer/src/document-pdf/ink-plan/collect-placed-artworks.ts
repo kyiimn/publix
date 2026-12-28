@@ -22,6 +22,7 @@ import { createLogger, type LabColor, type SpotAlternateSpec } from '@publix/cor
 import { readSpotRasterMetadata, srgbToLabD50 } from '@publix/imaging';
 import type { PrintPostData } from 'layout-element/engine';
 import type { RealImageInfo } from '../types.js';
+import { decodePdfName } from '../pdf-object-tree.js';
 import type { PlacedArtworkSpotSummary } from './resolve-ink-plan.js';
 
 const logger = createLogger('CollectPlacedArtworks');
@@ -37,39 +38,12 @@ const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   '.tiff',
 ]);
 
-/** Placeholder CMYK used for Lab alternates whose ICC weights are resolved later. */
-const PLACEHOLDER_CMYK = { c: 0, m: 0, y: 0, k: 0 };
-
 /** Input to {@link collectPlacedArtworks}. */
 export type CollectPlacedArtworksInput = {
   pages: PrintPostData[][];
   imageBaseDir?: string;
   enableExternalArtworkSpots?: boolean;
   realImages?: ReadonlyMap<string, RealImageInfo>;
-};
-
-/**
- * Decodes a raw PDF name token (including `#XX` escapes) into UTF-8 text.
- *
- * @param raw - Raw PDF name without leading slash.
- * @returns Decoded name text.
- * @throws This function does not throw.
- */
-const decodeRawPdfName = (raw: string): string => {
-  const bytes: number[] = [];
-  for (let i = 0; i < raw.length; i += 1) {
-    const ch = raw.charCodeAt(i);
-    if (ch === 0x23 && i + 2 < raw.length) {
-      const hex = raw.slice(i + 1, i + 3);
-      if (/^[0-9a-fA-F]{2}$/.test(hex)) {
-        bytes.push(Number.parseInt(hex, 16));
-        i += 2;
-        continue;
-      }
-    }
-    bytes.push(ch & 0xff);
-  }
-  return Buffer.from(bytes).toString('utf8');
 };
 
 /**
@@ -168,7 +142,6 @@ const resolvePdfAlternate = (
           g: Math.round(Math.max(0, Math.min(1, values[1] ?? 0)) * 255),
           b: Math.round(Math.max(0, Math.min(1, values[2] ?? 0)) * 255),
         }),
-        fallbackCmyk: PLACEHOLDER_CMYK,
       };
     }
     return skip();
@@ -181,7 +154,7 @@ const resolvePdfAlternate = (
         const values = resolveFunctionC1(doc, fnRaw);
         if (values === undefined || values.length < 3) return skip();
         const lab: LabColor = { l: values[0] ?? 0, a: values[1] ?? 0, b: values[2] ?? 0 };
-        return { model: 'lab', lab, fallbackCmyk: PLACEHOLDER_CMYK };
+        return { model: 'lab', lab };
       }
       if (headName === 'ICCBased') {
         const stream = alternate.lookup(1);
@@ -218,7 +191,6 @@ const resolvePdfAlternate = (
               g: Math.round(Math.max(0, Math.min(1, values[1] ?? 0)) * 255),
               b: Math.round(Math.max(0, Math.min(1, values[2] ?? 0)) * 255),
             }),
-            fallbackCmyk: PLACEHOLDER_CMYK,
           };
         }
         if (channels === 1 && values.length >= 1) {
@@ -336,7 +308,7 @@ const scanPostScriptSpots = (bytes: Uint8Array): PlacedArtworkSpotSummary[] => {
   const regex = /\/Separation\s+\/([^\s\[\]<>()/{}%]+)\s+\/(DeviceCMYK|DeviceRGB|DeviceGray)\s*\{\s*pop\s+([-\d.\s]+?)\s*\}/g;
   for (const match of text.matchAll(regex)) {
     const rawName = match[1] as string;
-    const spotName = decodeRawPdfName(rawName);
+    const spotName = decodePdfName(rawName);
     if (seen.has(spotName)) continue;
     const space = match[2] as string;
     const rawNumbers = (match[3] as string).trim();
@@ -366,7 +338,6 @@ const scanPostScriptSpots = (bytes: Uint8Array): PlacedArtworkSpotSummary[] => {
           g: Math.round(Math.max(0, Math.min(1, comps[1] ?? 0)) * 255),
           b: Math.round(Math.max(0, Math.min(1, comps[2] ?? 0)) * 255),
         }),
-        fallbackCmyk: PLACEHOLDER_CMYK,
       };
     } else {
       const gray = comps[0] ?? 0;

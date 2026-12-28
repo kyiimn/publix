@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PDFDict, PDFDocument, PDFName, PDFStream, cmyk } from 'pdf-lib';
-import type { FrameData, PrintPostData, TextFrameData } from 'layout-element/engine';
+import type { FrameData, PrintColorSpec, PrintPostData, TextFrameData } from 'layout-element/engine';
 import { readPageContentText } from './__test__/stream-text.js';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
 import { renderPdf } from './render-pdf.js';
@@ -439,6 +439,53 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
 
     expect(await collectForbiddenKeys(result.finalPdfPath)).toEqual([]);
     const report = await validatePdfx1a(result.finalPdfPath, { qpdfCheck: true });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('WU-XP-14: 혼합 Process+Spot DeviceN을 PDF/X-1a:2001로 출력·평탄화 후 validatePdfx1a를 통과한다', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await mkdtemp(join(tmpdir(), 'render-pdfx1a-mixed-ink-'));
+    outputDirs.push(outputDir);
+    const mixedInk: PrintColorSpec = {
+      kind: 'devicen',
+      colorants: [
+        {
+          name: 'PANTONE 185 C',
+          type: 'spot',
+          tint: 100,
+          alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+        },
+        { name: 'Cyan', type: 'process', tint: 40 },
+      ],
+    };
+    const postData: PrintPostData<FrameData>[] = [
+      {
+        rect: { x: 20, y: 20, width: 80, height: 80 },
+        backgroundColor: { c: 0, m: 91, y: 76, k: 0 },
+        backgroundColorSpec: mixedInk,
+        data: { type: 'frame', id: 'f-mixed-ink', left: 20, top: 20, width: 80, height: 80 },
+      },
+    ];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [],
+      realImages: new Map(),
+      pdfx1a: {
+        outputIntent: intent,
+        documentTitle: 'x1a-mixed-ink',
+        documentKey: 'x1a-mixed-ink@1',
+        spotColorPolicy: 'preserve',
+        flatten: { dpi: 150, quality: 100 },
+      },
+      pages: (async function* () {
+        yield { widthMm: 120, heightMm: 120, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
+      })(),
+    });
+
+    const bytes = await readFile(result.finalPdfPath);
+    expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.3');
+    const report = await validatePdfx1a(result.finalPdfPath, { spotColorPolicy: 'preserve' });
     expect(report.violations).toEqual([]);
     expect(report.passed).toBe(true);
   });

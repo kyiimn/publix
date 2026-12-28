@@ -287,6 +287,51 @@ export type DeviceNCheckInput = {
   evaluateProcessColorSpace?: (node: RuleNode, location: string) => { valid: boolean; reason?: string; violations: RuleViolation[] };
   /** Optional raw PDF name validator injected by caller (checks `R-FONT-NAME`). */
   checkNameRaw?: (raw: string, location: string, ruleId?: string) => { decoded: string; violations: RuleViolation[] };
+  /** Target PDF/X profile (`pdfx1a` rejects PDF 1.6 DeviceN attributes). */
+  profile?: 'pdfx4' | 'pdfx1a';
+  /** PDF/X-1a edition when `profile` is `pdfx1a`. */
+  pdfx1aVersion?: '2001' | '2003';
+};
+
+/**
+ * Evaluates PDF 1.6 DeviceN attribute keys that are prohibited in PDF/X-1a:
+ * `/Subtype /NChannel`, `/Process`, and `/MixingHints`.
+ *
+ * @param attributes - DeviceN `/Attributes` rule node.
+ * @param location - Diagnostic location.
+ * @returns `R-X1A-DEVICEN-NCHANNEL` violations.
+ * @throws This function does not throw.
+ */
+export const checkX1aDeviceNAttributes = (
+  attributes: RuleNode | undefined,
+  location: string,
+): RuleViolation[] => {
+  if (attributes === undefined || attributes.kind !== 'dict') return [];
+  const entries = attributes.entries;
+  const violations: RuleViolation[] = [];
+  const subtype = entries.get('Subtype');
+  if (subtype?.kind === 'name' && subtype.value === 'NChannel') {
+    violations.push({
+      ruleId: 'R-X1A-DEVICEN-NCHANNEL',
+      message: 'PDF/X-1a does not allow PDF 1.6 DeviceN /Subtype /NChannel',
+      objectRef: location,
+    });
+  }
+  if (entries.has('Process')) {
+    violations.push({
+      ruleId: 'R-X1A-DEVICEN-NCHANNEL',
+      message: 'PDF/X-1a does not allow PDF 1.6 DeviceN /Process dictionary',
+      objectRef: location,
+    });
+  }
+  if (entries.has('MixingHints')) {
+    violations.push({
+      ruleId: 'R-X1A-DEVICEN-NCHANNEL',
+      message: 'PDF/X-1a does not allow PDF 1.6 DeviceN /MixingHints dictionary',
+      objectRef: location,
+    });
+  }
+  return violations;
 };
 
 /** ICC data colour-space channel count for CMYK (re-exported from `./types.js` via `@publix/imaging`). */
@@ -611,6 +656,9 @@ export const checkDeviceNColorSpace = (
     }
   }
 
+  if (input.profile === 'pdfx1a') {
+    violations.push(...checkX1aDeviceNAttributes(input.attributes, input.location));
+  }
   const subtypeNode = entries?.get('Subtype');
   if (subtypeNode !== undefined) {
     if (subtypeNode.kind !== 'name' || (subtypeNode.value !== 'DeviceN' && subtypeNode.value !== 'NChannel')) {

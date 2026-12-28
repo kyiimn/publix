@@ -513,7 +513,6 @@ export const generateBookPdf = async (
 
   let bookInkManager: InkManagerConfig | undefined;
   for (const entry of book.documents) {
-    if (!isRendered(entry.id)) continue;
     const sourceDoc = docsById.get(entry.id);
     if (sourceDoc !== undefined) bookInkManager = mergeInkManagers(bookInkManager, sourceDoc.inkManager);
   }

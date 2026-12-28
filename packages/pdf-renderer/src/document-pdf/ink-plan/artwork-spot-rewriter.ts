@@ -16,9 +16,6 @@
  * @module document-pdf/ink-plan/artwork-spot-rewriter
  */
 
-import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
-import * as path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import {
   PDFArray,
@@ -30,8 +27,6 @@ import {
   PDFRef,
 } from 'pdf-lib';
 import {
-  getTempDir,
-  quietUnlinkAsync,
   type CMYKColor,
   type LabColor,
   type SpotAlternateSpec,
@@ -47,6 +42,7 @@ import {
 import { readContentOperations } from '../pdf-content-reader.js';
 import type { ContentOperand, ContentOperation } from '../pdf-content-reader.js';
 import { decodePdfRawStreamBounded } from '../pdfx4/pdf-stream-decode.js';
+import { runWithIccProfilePath } from './icc-profile-temp.js';
 import type { CanonicalSeparationDef, ResolvedInkPlan } from './resolve-ink-plan.js';
 
 /* ------------------------------------------------------------------ */
@@ -496,39 +492,32 @@ const replaceStreamContents = (
 /* Lab → CMYK resolution                                                */
 /* ------------------------------------------------------------------ */
 
-/** Batched, cached Lab→CMYK resolver backed by the OutputIntent ICC profile. */
+/** Batched, cached Lab→CMYK resolver backed by a temporary ICC file path. */
 type LabResolver = {
   prefetch: (lab: LabColor) => void;
   getSync: (lab: LabColor) => CMYKColor | undefined;
   flush: () => Promise<void>;
   resolve: (lab: LabColor, spotName: string) => Promise<CMYKColor>;
-  cleanup: () => Promise<void>;
 };
 
 /**
  * Creates a Lab→CMYK resolver that batches uncached conversions through one
  * ImageMagick ICC call (via {@link transformLabToCmykWithIcc}).
  *
- * @param iccProfile - OutputIntent ICC bytes, or `undefined`.
- * @returns A resolver with `resolve` and `cleanup` methods.
- * @throws This function does not throw (errors surface on `resolve`).
+ * @param iccPath - Temporary OutputIntent ICC file path, or `undefined`.
+ * @returns A resolver with `resolve` and `flush` methods.
+ * @throws This function does not throw (errors surface on `flush`/`resolve`).
  */
-const createLabResolver = (iccProfile: Uint8Array | undefined): LabResolver => {
+const createLabResolver = (iccPath: string | undefined): LabResolver => {
   const cache = new Map<string, CMYKColor>();
   const pending = new Map<string, LabColor>();
-  let iccPath: string | null = null;
 
   const flush = async (): Promise<void> => {
     if (pending.size === 0) return;
-    if (iccProfile === undefined) {
+    if (iccPath === undefined) {
       throw new Error(
         'artworkSpotRewriter: Lab spot colour requires an OutputIntent ICC profile to resolve exact CMYK weights',
       );
-    }
-    if (iccPath === null) {
-      const dir = await getTempDir();
-      iccPath = path.join(dir, `artwork-spot-${randomUUID()}.icc`);
-      await fs.writeFile(iccPath, iccProfile);
     }
     const entries = [...pending.entries()];
     const labs = entries.map(([, lab]) => lab);
@@ -555,7 +544,7 @@ const createLabResolver = (iccProfile: Uint8Array | undefined): LabResolver => {
     const key = `${lab.l}|${lab.a}|${lab.b}`;
     const cached = cache.get(key);
     if (cached !== undefined) return cached;
-    if (iccProfile === undefined) {
+    if (iccPath === undefined) {
       throw new Error(
         `artworkSpotRewriter: Lab spot colour "${spotName}" requires an OutputIntent ICC profile to resolve exact CMYK weights`,
       );
@@ -569,11 +558,7 @@ const createLabResolver = (iccProfile: Uint8Array | undefined): LabResolver => {
     return result;
   };
 
-  const cleanup = async (): Promise<void> => {
-    if (iccPath !== null) await quietUnlinkAsync(iccPath);
-  };
-
-  return { prefetch, getSync, flush, resolve, cleanup };
+  return { prefetch, getSync, flush, resolve };
 };
 
 /* ------------------------------------------------------------------ */
@@ -1480,21 +1465,22 @@ export const rewriteArtworkSpots = async (
   options: ArtworkSpotRewriteOptions = {},
 ): Promise<ArtworkSpotRewriteResult> => {
   const profile = options.profile ?? 'pdfx4';
-  const state: RewriteState = {
-    doc,
-    inkPlan,
-    profile,
-    factory: createPdfColorSpaceFactory(doc, {
-      printingOrder: inkPlan.printingOrder,
-      solidities: inkPlan.solidities,
-    }),
-    labResolver: createLabResolver(options.outputIntentIccProfile),
-    changed: false,
-    visitedImageRefs: new Set<string>(),
-    visitedStreamRefs: new Set<string>(),
-  };
+  const runRewrite = async (iccPath?: string): Promise<ArtworkSpotRewriteResult> => {
+    const state: RewriteState = {
+      doc,
+      inkPlan,
+      profile,
+      factory: createPdfColorSpaceFactory(doc, {
+        printingOrder: inkPlan.printingOrder,
+        solidities: inkPlan.solidities,
+        profile,
+      }),
+      labResolver: createLabResolver(iccPath),
+      changed: false,
+      visitedImageRefs: new Set<string>(),
+      visitedStreamRefs: new Set<string>(),
+    };
 
-  try {
     const preScanStreams = new Set<string>();
     const preScanImages = new Set<string>();
     for (const page of doc.getPages()) {
@@ -1510,9 +1496,12 @@ export const rewriteArtworkSpots = async (
       const scope = await processResources(state, resources, undefined);
       processContentStreams(state, page.node.get(PDFName.of('Contents')), scope);
     }
-  } finally {
-    await state.labResolver.cleanup();
-  }
 
-  return { changed: state.changed };
+    return { changed: state.changed };
+  };
+
+  if (options.outputIntentIccProfile !== undefined) {
+    return runWithIccProfilePath(options.outputIntentIccProfile, runRewrite);
+  }
+  return runRewrite();
 };

@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { promises as fsPromises, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   PDFDict,
   PDFDocument,
@@ -7,7 +10,13 @@ import {
   PDFRef,
   cmyk,
 } from 'pdf-lib';
-import { isOpaquePageWithoutTransparency } from './image-to-pdf-snippet.js';
+import {
+  isOpaquePageWithoutTransparency,
+  loadDefaultCmykIccProfile,
+} from './image-to-pdf-snippet.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const ICC_PATH = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc/ISOcoated_v2_eci.icc');
 
 const addPageGroup = (doc: PDFDocument): void => {
   const page = doc.getPages()[0];
@@ -127,5 +136,45 @@ describe('isOpaquePageWithoutTransparency (WP-07)', () => {
     }));
     opaquePage.node.set(PDFName.of('Resources'), opaqueCtx.obj({ XObject: { F1: inner } }));
     expect(isOpaquePageWithoutTransparency(opaqueDoc)).toBe(true);
+  });
+});
+
+describe('loadDefaultCmykIccProfile (WU-XP-15)', () => {
+  const originalReadFile = fsPromises.readFile;
+  const originalEnv = process.env.PDF_OUTPUT_INTENT_ICC_PATH;
+
+  afterEach(() => {
+    fsPromises.readFile = originalReadFile;
+    if (originalEnv === undefined) delete process.env.PDF_OUTPUT_INTENT_ICC_PATH;
+    else process.env.PDF_OUTPUT_INTENT_ICC_PATH = originalEnv;
+  });
+
+  it('does not cache a failed load and retries successfully once a candidate becomes readable', async () => {
+    let failAllReads = true;
+    let readCalls = 0;
+    const readFileSpy = vi.spyOn(fsPromises, 'readFile').mockImplementation(((...args: Parameters<typeof fsPromises.readFile>) => {
+      readCalls += 1;
+      if (failAllReads) {
+        const error = new Error('permission denied') as NodeJS.ErrnoException;
+        error.code = 'EACCES';
+        return Promise.reject(error);
+      }
+      return originalReadFile.apply(fsPromises, args);
+    }) as typeof fsPromises.readFile);
+
+    try {
+      await expect(loadDefaultCmykIccProfile()).resolves.toBeUndefined();
+      const failedCalls = readCalls;
+      expect(failedCalls).toBeGreaterThan(0);
+
+      process.env.PDF_OUTPUT_INTENT_ICC_PATH = ICC_PATH;
+      failAllReads = false;
+      const loaded = await loadDefaultCmykIccProfile();
+      expect(loaded).toBeInstanceOf(Uint8Array);
+      expect(loaded?.byteLength).toBe(readFileSync(ICC_PATH).byteLength);
+      expect(readCalls).toBeGreaterThan(failedCalls);
+    } finally {
+      readFileSpy.mockRestore();
+    }
   });
 });

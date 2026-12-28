@@ -488,7 +488,13 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   for (const name of fallbackLabNames) {
     const def = canonicalSeparations.get(name);
     if (def === undefined || def.alternate.model !== 'lab') continue;
-    def.cmyk = def.alternate.fallbackCmyk;
+    const fallback = def.alternate.fallbackCmyk;
+    if (fallback === undefined) {
+      throw new Error(
+        `Spot colour "${name}" has no fallback CMYK value for useStandardLabValues=false; convert via ICC instead`,
+      );
+    }
+    def.cmyk = fallback;
   }
 
   if (stdLabNames.length > 0) {

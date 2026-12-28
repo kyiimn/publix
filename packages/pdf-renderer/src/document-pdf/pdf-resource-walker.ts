@@ -648,10 +648,12 @@ const recordColorSpaceResult = (
     ...(ws.outputIntentConformance !== undefined && { outputIntentConformance: ws.outputIntentConformance }),
     spotColorPolicy: ws.spotColorPolicy,
     spotRegistry: ws.spotRegistry,
+    profile: ws.profile,
+    pdfx1aVersion: ws.pdfx1aVersion,
   };
   ws.violations.push(
     ...(ws.profile === 'pdfx1a'
-      ? evaluateX1aFinalColorSpace(effectiveCs, finalCtx)
+      ? evaluateX1aFinalColorSpace(effectiveCs, finalCtx, ws.pdfx1aVersion)
       : evaluateFinalColorSpace(effectiveCs, finalCtx)),
   );
 };

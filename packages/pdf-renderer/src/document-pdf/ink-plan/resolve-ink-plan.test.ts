@@ -357,6 +357,20 @@ describe('resolveInkPlan — Lab → CMYK', () => {
     expect(def?.alternate.model).toBe('cmyk');
   });
 
+  it('throws when useStandardLabValues is false and the Lab alternate has no fallbackCmyk', async () => {
+    const noFallback: SpotAlternateSpec = {
+      model: 'lab',
+      lab: { l: LAB_RED.l, a: LAB_RED.a, b: LAB_RED.b },
+    };
+    await expect(
+      resolveInkPlan({
+        ...baseInput([makePage({ colorSpec: spotSpec('Red', 100, noFallback) })]),
+        inkManager: { useStandardLabValues: false },
+        pdfStandard: 'PDFX1A',
+      }),
+    ).rejects.toThrow(/fallback CMYK/);
+  });
+
   it('preserves the Lab alternate for a single Lab spot under PDF/X-4 (no cmyk)', async () => {
     const plan = await resolveInkPlan({
       ...baseInput([makePage({ colorSpec: spotSpec('Red', 100, labAlt(LAB_RED.l, LAB_RED.a, LAB_RED.b)) })]),

@@ -1,18 +1,13 @@
 /**
  * Temporary ICC profile file helper for ink-plan resolution.
  *
- * `resolveInkPlan` converts Lab-based spot alternates to CMYK through a real
- * ICC transform, which requires the OutputIntent profile bytes on disk. This
- * helper writes those bytes to a uniquely-named temporary `.icc` file, runs the
- * caller's work, and always removes the file (even on failure).
+ * Delegates to the imaging-package {@link runWithTempIccFile} single source so
+ * temp-file creation and cleanup are not duplicated across packages.
  *
  * @module document-pdf/ink-plan/icc-profile-temp
  */
 
-import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { getTempDir, quietUnlinkAsync } from '@publix/core';
+import { runWithTempIccFile } from '@publix/imaging';
 
 /**
  * Writes ICC profile bytes to a temporary `.icc` file and runs `run` with its
@@ -30,16 +25,7 @@ import { getTempDir, quietUnlinkAsync } from '@publix/core';
  * );
  * ```
  */
-export const runWithIccProfilePath = async <T>(
+export const runWithIccProfilePath = <T>(
   iccProfile: Uint8Array,
-  run: (path: string) => Promise<T>,
-): Promise<T> => {
-  const dir = await getTempDir();
-  const filePath = path.join(dir, `publix-icc-${randomUUID()}.icc`);
-  await writeFile(filePath, iccProfile);
-  try {
-    return await run(filePath);
-  } finally {
-    await quietUnlinkAsync(filePath);
-  }
-};
+  run: (iccPath: string) => Promise<T>,
+): Promise<T> => runWithTempIccFile(iccProfile, run);

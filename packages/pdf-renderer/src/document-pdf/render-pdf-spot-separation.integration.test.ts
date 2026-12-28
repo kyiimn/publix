@@ -30,8 +30,15 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
 import { evaluateDuotoneCurve, type DuotoneTransferCurve } from '@publix/imaging';
-import type { InkManagerConfig, PlacedSpotInkInfo, PrintColorSpec, SpotAlternateSpec } from '@publix/core';
-import type { DocumentData, FrameData, ImageData, PrintPostData } from 'layout-element/engine';
+import type { InkManagerConfig } from '@publix/core';
+import type {
+  DocumentData,
+  FrameData,
+  ImageData,
+  PlacedSpotInkInfo,
+  PrintColorSpec,
+  PrintPostData,
+} from 'layout-element/engine';
 import type { PdfResourceProvider } from '../adapters/book-data-source.adapter.js';
 import { resolveFlattenPdfBin } from './flatten-pdf.js';
 import { validatePdfx4 } from './pdfx4/validate-pdfx4.js';
@@ -69,6 +76,8 @@ const hasFlatten = existsSync(resolveFlattenPdfBin());
 const PANTONE_185_CMYK = { c: 0, m: 255, y: 255, k: 0 };
 /** SpotGold alternate. */
 const SPOT_GOLD_CMYK = { c: 0, m: 20, y: 90, k: 5 };
+
+type SpotAlternateSpec = Extract<PrintColorSpec, { kind: 'spot' }>['alternate'];
 
 const spotSpec = (
   spotName: string,
