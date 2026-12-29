@@ -6,3 +6,4 @@
  */
 
 export * from './magick-cli.js';
+export * from './gs-runtime.js';

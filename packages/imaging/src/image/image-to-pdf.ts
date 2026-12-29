@@ -17,7 +17,9 @@ import { createLogger, getTempDir, isFileValid, quietUnlinkAsync } from '@publix
 import {
   IMAGING_EXEC_OPTIONS,
   assertSafeCliPath,
+  assertSupportedPdfxGsVersion,
   normalizeMagickPath,
+  resolveGsBin,
 } from '../lib/index.js';
 import { getIccProfileId, inspectIccProfile } from '../color/icc-profile.js';
 import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
@@ -183,7 +185,7 @@ export const convertArtworkToProbePdf = async (inputPath: string, outputPath: st
   });
   let succeeded = false;
   try {
-    await execFileAsync('gs', args, IMAGING_EXEC_OPTIONS);
+    await execFileAsync(resolveGsBin(), args, IMAGING_EXEC_OPTIONS);
     if (!(await isFileValid(safeOutputPath))) {
       throw new Error(`Ghostscript probe produced missing or empty output: ${safeOutputPath}`);
     }
@@ -595,6 +597,7 @@ export const convertImageToPdf = async (
     });
   }
   if (gsKind.isGs) {
+    const gsBin = resolveGsBin();
     const safeGsInputPath = assertSafeGsInputPath(inputPath);
     const safeGsOutputPath = assertSafeGsOutputPath(outputPath);
     let succeeded = false;
@@ -619,7 +622,7 @@ export const convertImageToPdf = async (
           safeGsInputPath,
         ];
 
-        await execFileAsync('gs', gsArgs, IMAGING_EXEC_OPTIONS);
+        await execFileAsync(gsBin, gsArgs, IMAGING_EXEC_OPTIONS);
         if (!(await isFileValid(safeGsOutputPath))) {
           throw new Error(`Ghostscript conversion produced missing or empty output: ${safeGsOutputPath}`);
         }
@@ -627,6 +630,7 @@ export const convertImageToPdf = async (
         return;
       }
 
+      await assertSupportedPdfxGsVersion(gsBin);
       const tempDir = await getTempDir();
       const outputIccPath = assertSafeGsPermitPath(path.join(tempDir, `pdfx4-output-${randomUUID()}.icc`));
       try {
@@ -641,7 +645,7 @@ export const convertImageToPdf = async (
           ...(pdfx4.jpxPolicy !== undefined && { jpxPolicy: pdfx4.jpxPolicy }),
           ...(targetColorSpace !== 'CMYK' && { targetColorSpace }),
         });
-        await execFileAsync('gs', args, IMAGING_EXEC_OPTIONS);
+        await execFileAsync(gsBin, args, IMAGING_EXEC_OPTIONS);
         if (!(await isFileValid(safeGsOutputPath))) {
           throw new Error(`Ghostscript PDF/X-4 conversion produced missing or empty output: ${safeGsOutputPath}`);
         }

@@ -96,30 +96,38 @@ const DEFAULT_BPC = 8;
 /** Number of bytes per sample for 16-bit big-endian samples. */
 const BPC_16_BYTES = 2;
 
+/** Maximum fractional digits emitted when expanding scientific-notation content operands. */
+const CONTENT_NUMBER_MAX_DECIMALS = 10;
+
 /* ------------------------------------------------------------------ */
 /* Content-stream serializer (faithful round-trip)                     */
 /* ------------------------------------------------------------------ */
 
 /**
- * Formats a finite content-stream number with full double precision and no
+ * Formats a finite content-stream number with bounded decimal precision and no
  * scientific notation (which the content reader rejects).
  *
  * @param value - Finite numeric operand.
  * @returns Decimal literal that round-trips through {@link readContentOperations}.
  * @throws {Error} When the value is not finite.
  */
-const formatContentNumber = (value: number): string => {
+export const formatContentNumber = (value: number): string => {
   if (!Number.isFinite(value)) {
     throw new Error('artworkSpotRewriter: non-finite number in content stream');
   }
-  if (Object.is(value, -0)) return '0';
+  if (Object.is(value, -0) || value === 0) return '0';
   if (Number.isInteger(value)) return String(value);
   const str = String(value);
-  if (!str.includes('e') && !str.includes('E')) return str;
-  let fixed = value.toFixed(20);
+  if (!str.includes('e') && !str.includes('E')) {
+    const dot = str.indexOf('.');
+    if (dot === -1 || str.length - dot - 1 <= CONTENT_NUMBER_MAX_DECIMALS) {
+      return str;
+    }
+  }
+  let fixed = value.toFixed(CONTENT_NUMBER_MAX_DECIMALS);
   fixed = fixed.replace(/0+$/, '');
   if (fixed.endsWith('.')) fixed = fixed.slice(0, -1);
-  return fixed;
+  return fixed === '-0' ? '0' : fixed;
 };
 
 /**

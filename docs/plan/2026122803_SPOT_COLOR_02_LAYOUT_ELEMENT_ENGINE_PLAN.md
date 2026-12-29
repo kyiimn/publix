@@ -550,3 +550,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | 서브모듈 커밋 | `b71eb4f` — `fix(spot-color): block PDF-reserved swatch keys in direct and mixed-ink specs` | ✅ 커밋 완료 |
 | `dist/` 상태 | `test ! -d packages/layout-element/dist` | ✅ 부재 확인 |
 | CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` (커밋 후) | ✅ 0줄 |
+
+### 6.11.9 별색 교차 검증 Patch 9.3 로그 — 2026-12-29 (Layout-element 변경 없음)
+
+> **기준 커밋:** 메인 `b16390ff` / 서브모듈 `b71eb4f`. Patch 9.3은 `@publix/imaging`과 `@publix/pdf-renderer`만 변경했고 `packages/layout-element` 서브모듈은 변경하지 않았다.
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` | ✅ 통과 (exit 0) |
+| 타입체크 | `pnpm --filter layout-element exec tsc --noEmit` | ✅ exit 0 |
+| 대상 Vitest | `color-resolver.test.ts`·`color-references.test.ts`·`text-color-inheritance.test.ts`·`ink-alias.test.ts` | ✅ **4 files / 59 tests PASS** |
+| 전체 Vitest | `pnpm --filter layout-element exec vitest run` | ✅ **125 files / 1,393 tests PASS** |
+| `dist/` 상태 | `test ! -d packages/layout-element/dist` | ✅ 부재 확인 |
+| CTS 무변경 | `git diff --stat apps/cts packages/cts` | ✅ 0줄 |

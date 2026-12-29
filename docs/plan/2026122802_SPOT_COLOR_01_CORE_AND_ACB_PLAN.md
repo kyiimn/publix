@@ -572,3 +572,26 @@ pnpm --dir packages/pdf-renderer test
 | ImageMagick | ⚠️ 환경 한계 | 로컬 `magick -version`: `ImageMagick 7.1.2-38 Q16-HDRI`; non-HDRI Q16 바이너리는 설치되어 있지 않아 non-HDRI 실기 56건 교차 실행은 재수행하지 못함(HDRI 56/56 및 Q16 pure parser/encode/decode 테스트는 통과) |
 | CTS 무변경 | ✅ | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` 0줄 |
 | 전체 게이트 | 상세 | [PDF 출력·평탄화 설계](./2026122804_SPOT_COLOR_03_PDF_OUTPUT_AND_FLATTEN_PLAN.md) §6.18 및 [Layout 설계](./2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md) §6.11.8 참조 |
+
+### 7.20 별색 교차 검증 Patch 9.3 로그 — 2026-12-29 (WU-9.3-01, 03~05, Imaging/Core)
+
+> **기준 커밋:** 메인 `b16390ff` / 서브모듈 `b71eb4f`. Core/ACB 코드 변경 없음. 로컬 도구: Ghostscript `10.08.1`, ImageMagick `7.1.2-38 Q16-HDRI`, veraPDF `1.30.3`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-9.3-01 (HIGH, DEF-9.3-01) | ✅ 완료 | `packages/imaging/src/pdf/spot-color-space.ts`에 `PS_DECIMAL_PLACES = 8`을 도입하고 `formatPsNumber`를 최대 소수 8자리·비지수 표기·`-0` → `0` 정규화로 교체해 Ghostscript `pdfi`/ISO 32000-1 Annex C.2 Type 4 실수 리터럴 호환성 확보. `spot-color-space.test.ts`에 8자리 상한·토큰 길이 ≤11 및 `-0`/sub-1e-8 정규화 회귀 테스트 추가. (계획서의 `program.not.toMatch(/[eE]/)`는 PostScript 키워드 `index`의 `e`를 오탐하므로 숫자 토큰에만 적용하도록 정직하게 보정.) |
+| WU-9.3-03 (HIGH, DEF-9.3-02 공용) | ✅ 완료 | 신규 `packages/imaging/src/lib/gs-runtime.ts`: `resolveGsBin`(`GS_BIN` 지원), `parseGsVersion`, `isGsVersionAtLeast`, `MIN_PDFX_GS_VERSION 10.02.0`, `GS_VERSION_UNSUPPORTED_CODE = R-ARTWORK-GS-VERSION-UNSUPPORTED`, `detectGsVersion` (바이너리별 promise 캐시·실패 시 cache 삭제), `resetGsVersionCache`, `assertSupportedPdfxGsVersion` 구현. `lib/index.ts`에서 re-export. 신규 `gs-runtime.test.ts`로 파싱·버전 비교·`GS_BIN`·구버전/파싱불가 fail-fast·캐시·실패 후 재시도 검증. |
+| WU-9.3-04 (HIGH, DEF-9.3-02 적용) | ✅ 완료 | `image-to-pdf.ts`가 하드코딩 `'gs'` 대신 `resolveGsBin()`을 사용하고, `pdfx4 !== undefined`인 EPS/PDF/legacy-AI Ghostscript 경로에서 임시 ICC 생성 전에 `assertSupportedPdfxGsVersion(gsBin)`을 호출해 GS < 10.02.0을 `R-ARTWORK-GS-VERSION-UNSUPPORTED`로 fail-fast. `image-to-pdf.test.ts` mock이 `--version` 프로브를 별도 처리(`gsVersionOutput` 기본 `10.08.1\n`, `mocks.calls` 미포함)하도록 갱신하고, GS 10.00.0 거부 + pdfwrite 0회 호출 및 `GS_BIN` 일관 사용 단위 테스트 2건 추가. |
+| WU-9.3-05 (MEDIUM/HIGH, DEF-9.3-02/03) | ✅ 완료 | `image-to-pdf.integration.test.ts`가 `resolveGsBin()`·`parseGsVersion`·`isGsVersionAtLeast`로 GS 버전을 판정하고, GS >= 10.02.0에서 6개 PDF/X ICC 정규화 테스트를 실행(GS < 10.02.0에서는 정직하게 skip)한다. GS < 10.02.0 전용 fail-fast 실증 블록 추가. 인라인 이미지 색공간 단언은 ISO 32000-1 §8.9.7 Table 94 표준 약어 `/CMYK`와 `/DeviceCMYK`를 모두 허용. 로컬 GS 10.08.1에서 **6 passed · 1 skipped (구버전 가드)**. |
+
+#### 7.20.1 검증 결과 (Core / Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/core` | `tsc --noEmit` / `vitest run` | ✅ exit 0, **13 files / 96 tests PASS** |
+| `@publix/imaging` 타입 | `tsc --noEmit` | ✅ exit 0 |
+| `@publix/imaging` 지정 6파일 | `vitest run gs-runtime.test.ts spot-color-space.test.ts image-to-pdf.test.ts spot-raster-to-pdf.test.ts psd-tiff-spot-parser.test.ts icc-transform.test.ts` | ✅ **6 files / 179 tests PASS** |
+| `@publix/imaging` 전체 | `vitest run` | ✅ **35 files / 547 passed · 1 skipped** |
+| `image-to-pdf` 통합 | `vitest run src/image/image-to-pdf.integration.test.ts` | ✅ **6 passed · 1 skipped** (로컬 GS 10.08.1 >= 10.02.0; 구버전 가드 실증은 skip) |
+| 환경 정직성 | `gs --version` / `magick -version` | Ghostscript `10.08.1` (계획서의 10.00.0과 상이해 구버전 실기 실행은 불가; mock 단위 테스트로 fail-fast 검증), ImageMagick `7.1.2-38 Q16-HDRI`만 설치되어 non-HDRI 실기 재검증은 미수행 |
+| CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` | ✅ 0줄 |

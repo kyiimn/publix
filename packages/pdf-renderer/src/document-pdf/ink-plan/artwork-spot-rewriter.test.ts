@@ -22,7 +22,11 @@ import {
 } from 'pdf-lib';
 import { createPdfColorSpaceFactory, getIccProfileId, transformLabToCmykWithIcc } from '@publix/imaging';
 import type { CMYKColor } from '@publix/core';
-import { pdfValuesEqual, rewriteArtworkSpots } from './artwork-spot-rewriter.js';
+import {
+  formatContentNumber,
+  pdfValuesEqual,
+  rewriteArtworkSpots,
+} from './artwork-spot-rewriter.js';
 import type { CanonicalSeparationDef, ResolvedInkPlan } from './resolve-ink-plan.js';
 import { lintPdfx4ArtworkFile } from '../pdfx4/lint-pdf-doc.js';
 import { decodePdfRawStreamBounded } from '../pdfx4/pdf-stream-decode.js';
@@ -141,6 +145,25 @@ const collectSeparations = (doc: PDFDocument): Map<string, number[]> => {
 /* ------------------------------------------------------------------ */
 /* Tests                                                                */
 /* ------------------------------------------------------------------ */
+
+describe('formatContentNumber', () => {
+  it('bounds decimal places and normalizes -0 and tiny scientific values', () => {
+    for (const [value, expected] of [
+      [-0, '0'],
+      [0, '0'],
+      [-1e-12, '0'],
+      [1e-12, '0'],
+      [20 / 255, '0.0784313725'],
+      [0.123456789012345, '0.123456789'],
+    ] as const) {
+      const formatted = formatContentNumber(value);
+      expect(formatted).toBe(expected);
+      expect(formatted).not.toMatch(/[eE]/);
+      const dot = formatted.indexOf('.');
+      expect(dot === -1 ? 0 : formatted.length - dot - 1).toBeLessThanOrEqual(10);
+    }
+  });
+});
 
 describe('rewriteArtworkSpots', () => {
   it('canonicalizes conflicting /Separation defs to the plan definition (R-CS-SPOT-CONSISTENCY)', async () => {
@@ -356,10 +379,10 @@ describe('rewriteArtworkSpots', () => {
     if (k?.kind !== 'operator') throw new Error('expected operator');
     expect(k.operands).toHaveLength(4);
     const values = k.operands.map((o) => (o.kind === 'number' ? o.value : Number.NaN));
-    expect(values[0]).toBeCloseTo(0.5 * (100 / 255), 12);
-    expect(values[1]).toBeCloseTo(0.5 * (50 / 255), 12);
-    expect(values[2]).toBeCloseTo(0, 12);
-    expect(values[3]).toBeCloseTo(0.5 * (10 / 255), 12);
+    expect(values[0]).toBeCloseTo(0.5 * (100 / 255), 10);
+    expect(values[1]).toBeCloseTo(0.5 * (50 / 255), 10);
+    expect(values[2]).toBeCloseTo(0, 10);
+    expect(values[3]).toBeCloseTo(0.5 * (10 / 255), 10);
 
     // SpotB scn is unchanged.
     const scn = ops.find((op) => op.kind === 'operator' && op.name === 'scn');

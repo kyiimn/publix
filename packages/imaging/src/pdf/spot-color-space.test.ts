@@ -219,6 +219,37 @@ describe('buildDeviceNTintTransformPs', () => {
       expect(out[k] ?? 0).toBeCloseTo(expectedChannel([0.3], weights, k), 6);
     }
   });
+
+  it('bounds fractional precision to <= 8 decimal digits for Ghostscript/RIP Type 4 compatibility', () => {
+    const program = buildDeviceNTintTransformPs([
+      [0, 20 / 255, 90 / 255, 5 / 255],
+      [1, 0, 0, 0],
+    ]);
+    const numericTokens = program
+      .slice(1, -1)
+      .split(/\s+/)
+      .filter((t) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(t));
+    expect(numericTokens.length).toBeGreaterThan(0);
+    for (const token of numericTokens) {
+      expect(token).not.toMatch(/[eE]/);
+      const frac = token.includes('.') ? token.split('.')[1] ?? '' : '';
+      expect(frac.length, `token "${token}" exceeds 8 fractional digits`).toBeLessThanOrEqual(8);
+      expect(token.length, `token "${token}" too long for PDF Type 4 parser`).toBeLessThanOrEqual(11);
+    }
+  });
+
+  it('normalizes -0 and sub-1e-8 weights to literal 0 without scientific notation', () => {
+    const program = buildDeviceNTintTransformPs([[-0, -1e-12, 1e-12, 1]]);
+    expect(program).not.toContain('-0');
+    const numericTokens = program
+      .slice(1, -1)
+      .split(/\s+/)
+      .filter((t) => /^-?(?:\d+\.?\d*|\.\d+)$/.test(t));
+    expect(numericTokens.length).toBeGreaterThan(0);
+    expect(numericTokens.every((token) => !/[eE]/.test(token))).toBe(true);
+    const out = runPsStackMachine(program, [1]);
+    expect(out).toEqual([0, 0, 0, 1]);
+  });
 });
 
 describe('createPdfColorSpaceFactory', () => {

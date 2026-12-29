@@ -35,7 +35,8 @@ const hasExecutable = (bin: string, args: string[]): boolean => {
   return res.error === undefined && res.status === 0;
 };
 
-const hasGs = hasExecutable(process.env.GS_BIN || 'gs', ['--version']);
+const GS_BIN = process.env.GS_BIN?.trim() || 'gs';
+const hasGs = hasExecutable(GS_BIN, ['--version']);
 const hasMagick = hasExecutable('magick', ['-version']);
 const hasFlatten = existsSync(resolveFlattenPdfBin());
 
@@ -263,7 +264,7 @@ const collectSeparationNames = (doc: PDFDocument): string[] => {
 
 const execGs = (args: string[]): Promise<void> =>
   new Promise<void>((resolvePromise, reject) => {
-    execFile('gs', args, { maxBuffer: 64 * 1024 * 1024 }, (error) => {
+    execFile(GS_BIN, args, { maxBuffer: 64 * 1024 * 1024 }, (error) => {
       if (error !== null) reject(error);
       else resolvePromise();
     });

@@ -771,3 +771,25 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | Local tool versions | `gs --version` / `verapdf --version` / `magick -version` | `Ghostscript 10.08.1`, `veraPDF 1.30.3`, `ImageMagick 7.1.2-38 Q16-HDRI` — 계획서의 GS 10.00.0·veraPDF 1.30.4와 환경 버전이 다르므로 GS 10.00.0 특정 실패의 로컬 재현은 미수행. 다페이지 Page 2 솔리드 별색 회귀는 로컬 GS 10.08.1에서 통과 |
 | 정적 불변식/청결 | `verify-engine-dom-free.mjs` / `test ! -d packages/layout-element/dist` / CTS diff / `git status` | ✅ DOM-free PASS, `dist` 부재, CTS 0줄, `packages/pdf-flatten/build` 및 `/tmp/pdf-flatten-p92-asan` 제거 완료 |
 | main 커밋 | `fix(spot-color): extract single page before tiffsep to avoid GS 10 spot drop and use PATH probe in integration tests` | ✅ 서브모듈 `b71eb4f` 포인터와 함께 메인 커밋 |
+
+### 6.19 별색 교차 검증 Patch 9.3 로그 — 2026-12-29 (WU-9.3-02, 06~07)
+
+> **기준 커밋:** 메인 `b16390ff` / 서브모듈 `b71eb4f`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-9.3-02 (MINOR, DEF-9.3-04) | ✅ 완료 | `artwork-spot-rewriter.ts`의 `formatContentNumber`를 최대 소수 10자리(`CONTENT_NUMBER_MAX_DECIMALS`), 비지수 표기, `-0`/0 정규화로 제한하고 단위 테스트를 위해 export. `artwork-spot-rewriter.test.ts`에 `-0`, `-1e-12`, `1e-12`, `20/255`, 장자리 소수 직렬화 회귀 추가. 기존 12자리 정밀도 단언은 새 10자리 계약에 맞춰 10자리 허용오차로 갱신. |
+| WU-9.3-06 (MINOR, DEF-9.3-05) | ✅ 완료 | `render-pdf-spot-separation.integration.test.ts`·`render-pdf-colorize.integration.test.ts`에 `GS_BIN` 상수를 도입해 `hasGs` 프로브와 `execGs` 실행이 동일한 `process.env.GS_BIN?.trim() || 'gs'`를 사용하도록 통일. |
+| WU-9.3-07 (게이트) | ✅ 완료(타입체크 환경 차단 1건 정직 기록) | 아래 통합 검증 참조. |
+
+#### 6.19.1 검증 결과 (PDF Renderer / Flatten)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| PDF Renderer 지정 3파일 | `vitest run artwork-spot-rewriter.test.ts render-pdf-spot-color.test.ts pdfx4/spot-color-registry.test.ts` | ✅ **3 files / 57 tests PASS** |
+| PDF Renderer 실분판 통합 | `vitest run render-pdf-spot-separation.integration.test.ts render-pdf-colorize.integration.test.ts` (`flatten-pdf` 빌드 포함) | ✅ **2 files / 16 tests PASS, skip 0** — `spot-separation` **9/9**, `colorize` **7/7** |
+| PDF Renderer 전체 | `PDF_FLATTEN_BIN=/tmp/pdf-flatten-p93/flatten-pdf pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 973 passed · 1 pre-existing skipped** |
+| PDF Renderer typecheck | `pnpm --filter @publix/pdf-renderer exec tsc --noEmit` | ⚠️ **환경 차단**: `packages/layout-element/dist` 부재로 `layout-element`·`layout-element/engine` 배포 선언을 찾지 못해 **77 errors**. 계획 불변식상 `dist/`는 생성하지 않음 |
+| 정적 불변식/청결 | `verify-engine-dom-free.mjs` / `test ! -d packages/layout-element/dist` / `test ! -d packages/pdf-flatten/build` / `test ! -d packages/potrace-wasm/dist` / CTS diff | ✅ DOM-free PASS, `dist` 3종 부재, CTS 0줄 |
+| 빌드 산출물 | `/tmp/pdf-flatten-p93` · `packages/pdf-flatten/build` 제거 | ✅ 제거 완료 |
+| main 커밋 | `fix(spot-color): bound Type 4 tint-transform precision for RIP compatibility and guard GS pdfwrite ICC version` | ✅ 서브모듈 변경 없이 메인 단일 커밋 |

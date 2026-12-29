@@ -145,6 +145,16 @@ const CMYK_CHANNELS = 4;
 /** Maximum colourant count supported by the Type 4 tint transform. */
 const MAX_DEVICE_N_COLORANTS = 16;
 
+/**
+ * Maximum fractional decimal places emitted in Type 4 PostScript tint
+ * transform literals. Keeps numeric tokens within 10 characters for `[0, 1]`
+ * weights (ISO 32000-1 Annex C.2 single-precision real range and Ghostscript
+ * `pdfi` Type 4 calculator token limits, which reject ≥15 fractional digits
+ * with `/syntaxerror`) while preserving ≤5e-9 accuracy (3,000× finer than
+ * 16-bit sample quantization).
+ */
+const PS_DECIMAL_PLACES = 8;
+
 /** Unit CMYK weight vectors for process colourants. */
 const PROCESS_COLORANT_VECTORS: Readonly<Record<string, readonly [number, number, number, number]>> = {
   Cyan: [1, 0, 0, 0],
@@ -162,19 +172,22 @@ const LAB_WHITE_POINT: readonly [number, number, number] = D50_WHITE_POINT;
 const LAB_RANGE = [-128, 127, -128, 127];
 
 /**
- * Formats a number as a PostScript numeric literal with full double precision
- * and no scientific notation (some PS calculators reject `1e-7`).
+ * Formats a finite number as a PostScript numeric literal without scientific
+ * notation and bounded to {@link PS_DECIMAL_PLACES} fractional digits so
+ * commercial RIPs and Ghostscript `pdfi` Type 4 calculators parse every
+ * token reliably.
  *
  * @param value - Numeric value (finite).
- * @returns PostScript-compatible decimal literal.
+ * @returns PostScript-compatible decimal literal (`-0` normalized to `'0'`).
  * @throws This function does not throw.
  */
 const formatPsNumber = (value: number): string => {
+  if (Object.is(value, -0) || value === 0) return '0';
   if (Number.isInteger(value)) return String(value);
-  let out = value.toFixed(20);
+  let out = value.toFixed(PS_DECIMAL_PLACES);
   out = out.replace(/0+$/, '');
   if (out.endsWith('.')) out = out.slice(0, -1);
-  return out;
+  return out === '-0' ? '0' : out;
 };
 
 /**

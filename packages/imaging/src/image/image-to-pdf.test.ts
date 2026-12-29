@@ -6,10 +6,13 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getIccProfileId, hasIccTag, inspectIccProfile } from '../color/icc-profile.js';
 import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
+import { resetGsVersionCache } from '../lib/gs-runtime.js';
 
 const mocks = vi.hoisted(() => ({
   calls: [] as Array<{ command: string; args: string[]; options?: unknown }>,
+  versionCalls: [] as Array<{ command: string; args: string[]; options?: unknown }>,
   warnCalls: [] as unknown[][],
+  gsVersionOutput: '10.08.1\n',
   impl: async (
     _command: string,
     _args: string[],
@@ -47,6 +50,10 @@ vi.mock('node:child_process', async () => {
     args: string[],
     options?: unknown,
   ): Promise<{ stdout: string; stderr: string }> => {
+    if (args.length === 1 && args[0] === '--version') {
+      mocks.versionCalls.push({ command, args, options });
+      return { stdout: mocks.gsVersionOutput, stderr: '' };
+    }
     mocks.calls.push({ command, args, options });
     return mocks.impl(command, args, options);
   };
@@ -98,7 +105,10 @@ const writeMockOutput = async (command: string, args: string[], bytes: string | 
 };
 
 beforeEach(() => {
+  resetGsVersionCache();
+  mocks.gsVersionOutput = '10.08.1\n';
   mocks.calls.length = 0;
+  mocks.versionCalls.length = 0;
   mocks.warnCalls.length = 0;
   mocks.impl = async (command, args) => {
     await writeMockOutput(command, args);
@@ -977,6 +987,48 @@ describe('WP-10 ~ WP-13: raster alpha, legacy .ai/.ps, grayscale, EXIF, multi-fr
       },
     })).rejects.toThrow(/expected colour space RGB/);
     expect(mocks.calls).toHaveLength(0);
+  });
+
+  it('PDF/X conversion rejects Ghostscript < 10.02.0 before any pdfwrite call', async () => {
+    mocks.gsVersionOutput = '10.00.0\n';
+    const outPath = join(testOutDir, 'old-gs-rejected.pdf');
+    await expect(convertImageToPdf('/in.eps', outPath, 300, {
+      pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
+    })).rejects.toThrow('R-ARTWORK-GS-VERSION-UNSUPPORTED');
+    expect(mocks.calls).toHaveLength(0);
+    expect(mocks.versionCalls.length).toBeGreaterThan(0);
+  });
+
+  it('honors GS_BIN for probe, non-PDF/X conversion, and PDF/X conversion', async () => {
+    const previous = process.env.GS_BIN;
+    process.env.GS_BIN = '/custom/bin/gs';
+    try {
+      mocks.impl = async (_command, args) => {
+        const outArg = args.find((arg) => arg.startsWith('-sOutputFile='));
+        if (outArg !== undefined) {
+          await writeFile(outArg.slice('-sOutputFile='.length), 'PDF');
+        }
+        return { stdout: '', stderr: '' };
+      };
+      const probePath = join(testOutDir, 'gs-bin-probe.pdf');
+      await convertArtworkToProbePdf('/in.eps', probePath);
+      expect(mocks.calls.at(-1)?.command).toBe('/custom/bin/gs');
+      mocks.calls.length = 0;
+
+      const outPath = join(testOutDir, 'gs-bin-out.pdf');
+      await convertImageToPdf('/in.eps', outPath, 300);
+      expect(mocks.calls.at(-1)?.command).toBe('/custom/bin/gs');
+      mocks.calls.length = 0;
+
+      await convertImageToPdf('/in.eps', outPath, 300, {
+        pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
+      });
+      expect(mocks.calls.at(-1)?.command).toBe('/custom/bin/gs');
+      expect(mocks.versionCalls.some((call) => call.command === '/custom/bin/gs')).toBe(true);
+    } finally {
+      if (previous === undefined) delete process.env.GS_BIN;
+      else process.env.GS_BIN = previous;
+    }
   });
 
   it('WP-14: getStandardSrgbIccProfile returns an isolated copy', () => {

@@ -18,12 +18,24 @@ import {
   PDFStream,
 } from 'pdf-lib';
 import { getIccProfileId } from '../color/icc-profile.js';
+import {
+  GS_VERSION_UNSUPPORTED_CODE,
+  MIN_PDFX_GS_VERSION,
+  isGsVersionAtLeast,
+  parseGsVersion,
+  resetGsVersionCache,
+  resolveGsBin,
+} from '../lib/index.js';
 import { convertImageToPdf } from './image-to-pdf.js';
 
-const gsAvailable = ((): boolean => {
-  const result = spawnSync('gs', ['--version'], { encoding: 'utf8' });
-  return result.status === 0 && result.stdout.trim().length > 0;
+const GS_BIN = resolveGsBin();
+const gsVersion = ((): ReturnType<typeof parseGsVersion> => {
+  const result = spawnSync(GS_BIN, ['--version'], { encoding: 'utf8' });
+  if (result.status !== 0) return null;
+  return parseGsVersion(result.stdout);
 })();
+const gsAvailable = gsVersion !== null;
+const gsSupportsPdfxIcc = gsVersion !== null && isGsVersionAtLeast(gsVersion, MIN_PDFX_GS_VERSION);
 
 // transicc expects a file or a regular pipe on stdin. A Node child-process
 // input socket may block in LittleCMS, so pass the sample file descriptor.
@@ -416,7 +428,7 @@ const buildSpotOverprintPdf = async (outputPath: string): Promise<void> => {
   await writeFile(outputPath, await doc.save());
 };
 
-describe.skipIf(!gsAvailable)('image-to-pdf — PDF/X-1a Ghostscript 정규화 (integration)', () => {
+describe.skipIf(!gsSupportsPdfxIcc)('image-to-pdf — PDF/X-1a Ghostscript 정규화 (integration)', () => {
   let testOutDir: string;
   let iccArtworkPdfPath: string;
   let spotOverprintPdfPath: string;
@@ -523,8 +535,14 @@ describe.skipIf(!gsAvailable)('image-to-pdf — PDF/X-1a Ghostscript 정규화 (
     const wanContent = readPageContentBytes(wanDoc);
     assertNoForbiddenColorSpaces(isoDoc, isoContent);
     assertNoForbiddenColorSpaces(wanDoc, wanContent);
-    expect(extractInlineImageColorSpaces(isoContent)).toEqual(['/DeviceCMYK']);
-    expect(extractInlineImageColorSpaces(wanContent)).toEqual(['/DeviceCMYK']);
+    // ISO 32000-1 §8.9.7 Table 94 allows /CMYK as the standard inline-image abbreviation for /DeviceCMYK.
+    const ALLOWED_INLINE_CMYK = new Set(['/DeviceCMYK', '/CMYK']);
+    const isoInlineSpaces = extractInlineImageColorSpaces(isoContent);
+    const wanInlineSpaces = extractInlineImageColorSpaces(wanContent);
+    expect(isoInlineSpaces).toHaveLength(1);
+    expect(wanInlineSpaces).toHaveLength(1);
+    expect(ALLOWED_INLINE_CMYK.has(isoInlineSpaces[0] ?? '')).toBe(true);
+    expect(ALLOWED_INLINE_CMYK.has(wanInlineSpaces[0] ?? '')).toBe(true);
 
     const isoPixel = decodeFirstInlineImageCmykPixel(isoContent);
     const wanPixel = decodeFirstInlineImageCmykPixel(wanContent);
@@ -678,3 +696,28 @@ describe.skipIf(!gsAvailable)('image-to-pdf — PDF/X-1a Ghostscript 정규화 (
     })).toBe(true);
   });
 });
+
+describe.skipIf(!gsAvailable || gsSupportsPdfxIcc)(
+  'image-to-pdf — 구버전 Ghostscript (< 10.02.0) PDF/X ICC fail-fast 가드 (integration)',
+  () => {
+    it('GS < 10.02.0 환경에서는 무경고 CMYK 색변질 대신 R-ARTWORK-GS-VERSION-UNSUPPORTED를 던진다', async () => {
+      resetGsVersionCache();
+      const dir = await mkdtemp(join(tmpdir(), 'image-to-pdf-old-gs-'));
+      try {
+        const inputPath = join(FIXTURES_DIR, 'rgb-vector.eps');
+        const outPath = join(dir, 'out.pdf');
+        await expect(
+          convertImageToPdf(inputPath, outPath, 300, {
+            pdfx4: {
+              outputIntentProfileId: ISO_INTENT_ID,
+              outputIntentIccProfile: ISO_ICC_BYTES,
+              profile: 'pdfx1a',
+            },
+          }),
+        ).rejects.toThrow(GS_VERSION_UNSUPPORTED_CODE);
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
+    });
+  },
+);
