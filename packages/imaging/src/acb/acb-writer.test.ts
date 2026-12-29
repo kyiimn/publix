@@ -626,4 +626,35 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       'INVALID_BOOK_FIELD',
     );
   });
+
+  it('rejects ASCII control characters in color codes (WU-P15.2-09 / R2-L4)', () => {
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...baseMeta,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [{ name: 'Bad', code: 'A\x00\n\x7f', channels: { r: 255, g: 0, b: 0 } }],
+        }),
+      'INVALID_COLOR_CODE',
+    );
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...baseMeta,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [{ name: 'Tab', code: 'AB\tC', channels: { r: 255, g: 0, b: 0 } }],
+        }),
+      'INVALID_COLOR_CODE',
+    );
+    expect(() =>
+      serializeAcb({
+        ...baseMeta,
+        colorSpace: 'RGB',
+        isSpot: true,
+        entries: [{ name: 'Ok', code: '185 C ', channels: { r: 255, g: 0, b: 0 } }],
+      }),
+    ).not.toThrow();
+  });
 });

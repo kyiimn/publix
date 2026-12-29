@@ -186,10 +186,10 @@ const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
   encoded.fill(ASCII_SPACE);
   for (let index = 0; index < code.length; index++) {
     const codeUnit = code.charCodeAt(index);
-    if (codeUnit > ASCII_MAX) {
+    if (codeUnit < 0x20 || codeUnit > 0x7e) {
       throw new AcbError(
         'INVALID_COLOR_CODE',
-        `Color code "${code}" contains non-ASCII character at index ${index}`,
+        `Color code "${code}" contains non-printable or non-ASCII character at index ${index}`,
       );
     }
     encoded[index] = codeUnit;

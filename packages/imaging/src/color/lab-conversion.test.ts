@@ -210,3 +210,12 @@ describe('Patch 15 WU-P15-15: labD50ToSrgb non-finite input guard', () => {
     expect(() => labD50ToSrgb({ l: 50, a: 0, b: Number.NEGATIVE_INFINITY })).toThrow(RangeError);
   });
 });
+
+describe('Patch 15.2 WU-P15.2-08: srgbToLabD50 & deltaE2000 finite/overflow guards', () => {
+  it('throws RangeError for non-finite srgbToLabD50 and deltaE2000 inputs and avoids overflow', () => {
+    expect(() => srgbToLabD50({ r: Number.NaN, g: 0, b: 0 })).toThrow(RangeError);
+    expect(() => srgbToLabD50({ r: 0, g: Number.POSITIVE_INFINITY, b: 0 })).toThrow(RangeError);
+    expect(() => deltaE2000({ l: Number.NaN, a: 0, b: 0 }, { l: 50, a: 0, b: 0 })).toThrow(RangeError);
+    expect(deltaE2000({ l: 50, a: 1e50, b: 0 }, { l: 50, a: 1e50, b: 0 })).toBe(0);
+  });
+});

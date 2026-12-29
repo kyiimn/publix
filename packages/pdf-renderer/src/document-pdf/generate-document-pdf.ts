@@ -139,11 +139,17 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     realImages,
   });
   const iccProfile = input.pdfx?.outputIntent.iccProfile ?? input.pdfx1a?.outputIntent.iccProfile;
+  const colorsToValidate =
+    pageData.colors !== undefined
+      ? pageData.colors
+      : Object.keys(colorSet).length > 0
+        ? colorSet
+        : undefined;
   const resolvePlan = (iccPath?: string) => resolveInkPlan({
     pages: pagePostDataArrays,
     ...(placedArtworks.length > 0 && { placedArtworks }),
     ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
-    ...(pageData.colors !== undefined && { colors: pageData.colors }),
+    ...(colorsToValidate !== undefined && { colors: colorsToValidate }),
     spotColorPolicy,
     pdfStandard,
     ...(iccPath !== undefined && { outputIntentIccPath: iccPath }),

@@ -277,6 +277,11 @@ export const labD50ToSrgb = (lab: LabColor): LabToSrgbResult => {
  * ```
  */
 export const srgbToLabD50 = (rgb: RgbColor): LabColor => {
+  if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
+    throw new RangeError(
+      `srgbToLabD50 requires finite RGB coordinates, got (${String(rgb.r)}, ${String(rgb.g)}, ${String(rgb.b)})`,
+    );
+  }
   const linear: Vec3 = [
     srgbChannelToLinear(rgb.r),
     srgbChannelToLinear(rgb.g),
@@ -319,12 +324,30 @@ const hueAngleDegrees = (b: number, a: number): number => {
  * ); // ≈ 2.0425
  * ```
  */
+/**
+ * Overflow-safe equivalent of `sqrt(c^7 / (c^7 + 25^7))`.
+ * Uses `1 / sqrt(1 + (25 / c)^7)` so arbitrarily large chroma values converge to `1`
+ * instead of overflowing to `Infinity / Infinity = NaN`.
+ */
+const computeChromaFactor = (c: number): number => {
+  if (c <= 0) return 0;
+  const ratio = 25 / c;
+  return 1 / Math.sqrt(1 + ratio ** 7);
+};
+
 export const deltaE2000 = (a: LabColor, b: LabColor): number => {
+  if (
+    !Number.isFinite(a.l) || !Number.isFinite(a.a) || !Number.isFinite(a.b) ||
+    !Number.isFinite(b.l) || !Number.isFinite(b.a) || !Number.isFinite(b.b)
+  ) {
+    throw new RangeError(
+      `deltaE2000 requires finite Lab coordinates, got (${String(a.l)}, ${String(a.a)}, ${String(a.b)}) vs (${String(b.l)}, ${String(b.a)}, ${String(b.b)})`,
+    );
+  }
   const c1 = Math.hypot(a.a, a.b);
   const c2 = Math.hypot(b.a, b.b);
   const cBar = (c1 + c2) / 2;
-  const cBar7 = cBar ** 7;
-  const g = 0.5 * (1 - Math.sqrt(cBar7 / (cBar7 + CIEDE2000_POW_25_7)));
+  const g = 0.5 * (1 - computeChromaFactor(cBar));
 
   const a1Prime = (1 + g) * a.a;
   const a2Prime = (1 + g) * b.a;
@@ -372,8 +395,7 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
     0.2 * Math.cos((4 * hBarPrime - 63) * RAD_PER_DEG);
 
   const deltaTheta = 30 * Math.exp(-(((hBarPrime - 275) / 25) ** 2));
-  const cBarPrime7 = cBarPrime ** 7;
-  const rC = 2 * Math.sqrt(cBarPrime7 / (cBarPrime7 + CIEDE2000_POW_25_7));
+  const rC = 2 * computeChromaFactor(cBarPrime);
   const lBarMinus50 = lBarPrime - 50;
   const sL = 1 + (0.015 * lBarMinus50 * lBarMinus50) / Math.sqrt(20 + lBarMinus50 * lBarMinus50);
   const sC = 1 + 0.045 * cBarPrime;

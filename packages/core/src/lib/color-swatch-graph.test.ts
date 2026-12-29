@@ -646,3 +646,81 @@ describe('Patch 15 WU-P15-07~10: spotName, prototype keys, duplicate spotName, t
     expect(invalid.length).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe('Patch 15.2 WU-P15.2-01~04: legacy NaN/unknown kind, base metadata, group limits, isSpot parity', () => {
+  it('flags non-finite legacy CMYK, null entries, and unknown kinds (R1-H1)', () => {
+    expect(issueCodes({ A: { c: Number.NaN, m: 0, y: 0, k: 0 } })).toContain('invalid-cmyk-range');
+    expect(issueCodes({ A: { c: Number.POSITIVE_INFINITY, m: 0, y: 0, k: 0 } })).toContain('invalid-cmyk-range');
+    expect(issueCodes({ A: { kind: 'bogus' } as unknown as BaseColorSwatch })).toContain('invalid-swatch-entry');
+    expect(issueCodes({ A: null as unknown as BaseColorSwatch })).toContain('invalid-swatch-entry');
+  });
+
+  it('validates non-system BaseColorSwatch colorType, colorModel, inkType, and bookRef (R1-M2)', () => {
+    expect(
+      issueCodes({
+        Bad: {
+          kind: 'base',
+          colorType: 'invalid' as 'process',
+          colorModel: 'rgb' as 'cmyk',
+          cmyk: { c: 0, m: 0, y: 0, k: 0 },
+          inkType: 'bogus' as 'normal',
+          bookRef: { bookId: 123, bookName: '', code: null } as unknown as BaseColorSwatch['bookRef'],
+        },
+      }).filter((c) => c === 'invalid-swatch-entry').length,
+    ).toBe(4);
+  });
+
+  it('rejects 0-spot, duplicate-ink, and >16 channel mixed-ink groups (R1-M3)', () => {
+    const swatches: CMYKColorSet = {
+      SpotA: makeSpotBase('PANTONE 185 C'),
+      ...Object.fromEntries(
+        Array.from({ length: 17 }, (_, i) => [`S${i}`, makeSpotBase(`SPOT ${i}`)]),
+      ),
+    };
+    const zeroSpot = validateMixedInkGroups(
+      [{ id: 'g0', name: 'ZeroSpot', inks: [{ name: 'Cyan', type: 'process', initialPct: 10, repeat: 0, incrementPct: 0 }] }],
+      swatches,
+    );
+    expect(zeroSpot.map((i) => i.code)).toContain('missing-spot-in-mixed-ink');
+
+    const dupInk = validateMixedInkGroups(
+      [{
+        id: 'gd',
+        name: 'Dup',
+        inks: [
+          { name: 'SpotA', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 },
+          { name: 'SpotA', type: 'spot', initialPct: 20, repeat: 0, incrementPct: 0 },
+        ],
+      }],
+      swatches,
+    );
+    expect(dupInk.map((i) => i.code)).toContain('duplicate-component');
+
+    const tooMany = validateMixedInkGroups(
+      [{
+        id: 'gm',
+        name: 'Many',
+        inks: Array.from({ length: 17 }, (_, i) => ({
+          name: `S${i}`,
+          type: 'spot' as const,
+          initialPct: 10,
+          repeat: 0,
+          incrementPct: 0,
+        })),
+      }],
+      swatches,
+    );
+    expect(tooMany.map((i) => i.code)).toContain('invalid-channel-count');
+  });
+
+  it('matches case-insensitive trimmed reserved spot names in isSpotSwatch (R1-M1)', () => {
+    const set: CMYKColorSet = {
+      AllLower: makeSpotBase('all'),
+      PaddedCyan: makeSpotBase(' Cyan '),
+      ValidSpot: makeSpotBase('PANTONE 185 C'),
+    };
+    expect(isSpotSwatch('AllLower', set)).toBe(false);
+    expect(isSpotSwatch('PaddedCyan', set)).toBe(false);
+    expect(isSpotSwatch('ValidSpot', set)).toBe(true);
+  });
+});

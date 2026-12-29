@@ -4,9 +4,17 @@ import {
   createLogger,
   ErrorCode,
   HttpError,
+  isSystemSwatchName,
   validateSwatchGraph,
   type CMYKColorSet,
 } from "@publix/core";
+
+const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  "__proto__",
+  "constructor",
+  "prototype",
+  "default",
+]);
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertCompanyPlanner,
@@ -375,8 +383,15 @@ export class TitleService {
     if (swatchKeySet.size !== dto.items.length) {
       throw new HttpError(422, "색상 오버라이드 항목에 중복된 swatchKey가 있습니다.", ErrorCode.VALIDATION_ERROR);
     }
-    const candidateSwatches: CMYKColorSet = {};
+    const candidateSwatches: CMYKColorSet = Object.create(null) as CMYKColorSet;
     for (const item of dto.items) {
+      if (FORBIDDEN_SWATCH_KEYS.has(item.swatchKey) || isSystemSwatchName(item.swatchKey)) {
+        throw new HttpError(
+          422,
+          `유효하지 않거나 보호된 swatchKey입니다: "${item.swatchKey}"`,
+          ErrorCode.VALIDATION_ERROR,
+        );
+      }
       if (item.operation === "HIDE") continue;
       if (
         typeof item.c === "number" &&

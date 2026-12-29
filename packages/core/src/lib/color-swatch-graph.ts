@@ -74,7 +74,8 @@ export type SwatchGraphIssueCode =
   | 'invalid-spot-name'
   | 'reserved-spot-name'
   | 'invalid-solidity'
-  | 'invalid-mixed-ink-group';
+  | 'invalid-mixed-ink-group'
+  | 'invalid-swatch-entry';
 
 /** One validation finding emitted by {@link validateSwatchGraph}. */
 export type SwatchGraphIssue = {
@@ -316,11 +317,69 @@ const pushIssue = (
  * @returns This function does not return a value.
  * @throws This function does not throw.
  */
+const VALID_COLOR_TYPES: ReadonlySet<string> = new Set(['process', 'spot']);
+const VALID_COLOR_MODELS: ReadonlySet<string> = new Set(['cmyk', 'lab']);
+const VALID_INK_TYPES: ReadonlySet<string> = new Set([
+  'normal',
+  'opaque',
+  'opaque-ignore',
+  'transparent',
+]);
+
 const validateBaseSwatch = (
   swatchName: string,
   entry: BaseColorSwatch,
   issues: SwatchGraphIssue[],
 ): void => {
+  if (!VALID_COLOR_TYPES.has(entry.colorType)) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Invalid colorType "${String(entry.colorType)}" on "${swatchName}"`,
+    );
+  }
+  if (!VALID_COLOR_MODELS.has(entry.colorModel)) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Invalid colorModel "${String(entry.colorModel)}" on "${swatchName}"`,
+    );
+  }
+  if (entry.inkType !== undefined && !VALID_INK_TYPES.has(entry.inkType)) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Invalid inkType "${String(entry.inkType)}" on "${swatchName}"`,
+    );
+  }
+  if (entry.bookRef !== undefined) {
+    const ref = entry.bookRef as unknown;
+    const validRef =
+      typeof ref === 'object' &&
+      ref !== null &&
+      hasOnlyAllowedKeys(ref, ALLOWED_BOOK_REF_KEYS) &&
+      typeof (ref as Record<string, unknown>).bookId === 'string' &&
+      ((ref as Record<string, unknown>).bookId as string).trim().length > 0 &&
+      typeof (ref as Record<string, unknown>).bookName === 'string' &&
+      ((ref as Record<string, unknown>).bookName as string).trim().length > 0 &&
+      typeof (ref as Record<string, unknown>).code === 'string' &&
+      ((ref as Record<string, unknown>).code as string).trim().length > 0 &&
+      ((ref as Record<string, unknown>).acbVersion === undefined ||
+        (typeof (ref as Record<string, unknown>).acbVersion === 'number' &&
+          Number.isInteger((ref as Record<string, unknown>).acbVersion) &&
+          ((ref as Record<string, unknown>).acbVersion as number) >= 1));
+    if (!validRef) {
+      pushIssue(
+        issues,
+        'invalid-swatch-entry',
+        swatchName,
+        `Invalid bookRef metadata on "${swatchName}"`,
+      );
+    }
+  }
   const nameSpec = SYSTEM_SWATCH_SPEC_BY_NAME.get(swatchName);
   let mutationReported = false;
   const reportMutation = (message: string): void => {
@@ -657,6 +716,34 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
     }
 
     if (typeof entry !== 'object' || entry === null) {
+      pushIssue(
+        issues,
+        'invalid-swatch-entry',
+        swatchName,
+        'Swatch entry must be a non-null object',
+      );
+      continue;
+    }
+
+    const entryRecord = entry as unknown as Record<string, unknown>;
+    if (
+      entryRecord.kind === undefined &&
+      ('c' in entryRecord || 'm' in entryRecord || 'y' in entryRecord || 'k' in entryRecord)
+    ) {
+      if (SYSTEM_SWATCH_SPEC_BY_NAME.has(swatchName)) {
+        pushIssue(
+          issues,
+          'system-swatch-mutation',
+          swatchName,
+          `Reserved swatch "${swatchName}" must remain a canonical system swatch`,
+        );
+      }
+      pushIssue(
+        issues,
+        'invalid-cmyk-range',
+        swatchName,
+        'CMYK channels must be finite numbers in 0–255',
+      );
       continue;
     }
 
@@ -680,6 +767,12 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
         validateMixedInkSwatch(swatchName, entry, set, issues);
         break;
       default:
+        pushIssue(
+          issues,
+          'invalid-swatch-entry',
+          swatchName,
+          `Unknown or missing swatch kind "${String(entryRecord.kind)}"`,
+        );
         break;
     }
   }
@@ -829,11 +922,36 @@ export const validateMixedInkGroups = (
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group must have at least one ink');
       continue;
     }
+    if (group.inks.length > MAX_DEVICEN_CHANNELS) {
+      pushIssue(
+        issues,
+        'invalid-channel-count',
+        groupName || groupId,
+        `Mixed ink group cannot exceed ${MAX_DEVICEN_CHANNELS} channels`,
+      );
+    }
 
+    const seenInkKeys = new Set<string>();
+    let hasSpotInk = false;
     for (const ink of group.inks) {
       if (typeof ink !== 'object' || ink === null) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group ink entry must be an object');
         continue;
+      }
+      const inkKey = `${String(ink.type)}:${String(ink.name)}`;
+      if (seenInkKeys.has(inkKey)) {
+        pushIssue(
+          issues,
+          'duplicate-component',
+          groupName || groupId,
+          `Duplicate ink "${ink.name}" (${ink.type}) in mixed ink group`,
+          ink.name,
+        );
+      } else {
+        seenInkKeys.add(inkKey);
+      }
+      if (ink.type === 'spot') {
+        hasSpotInk = true;
       }
       if (ink.type === 'process') {
         if (!PDF_PROCESS_COLORANT_NAMES.has(ink.name)) {
@@ -888,6 +1006,14 @@ export const validateMixedInkGroups = (
         );
       }
     }
+    if (!hasSpotInk) {
+      pushIssue(
+        issues,
+        'missing-spot-in-mixed-ink',
+        groupName || groupId,
+        'Mixed ink group must include at least one spot ink',
+      );
+    }
   }
   return issues;
 };
@@ -903,11 +1029,13 @@ const isSpotEntry = (
   switch (entry.kind) {
     case 'base': {
       const effectiveSpotName = entry.spotName ?? swatchName;
+      if (typeof effectiveSpotName !== 'string') return false;
+      const trimmed = effectiveSpotName.trim();
       return (
         entry.colorType === 'spot' &&
         entry.systemRole === undefined &&
-        !PDF_RESERVED_SPOT_NAMES.has(effectiveSpotName) &&
-        !PDF_PROCESS_COLORANT_NAMES.has(effectiveSpotName)
+        trimmed.length > 0 &&
+        !isReservedSpotNameInsensitive(trimmed)
       );
     }
     case 'mixed-ink':

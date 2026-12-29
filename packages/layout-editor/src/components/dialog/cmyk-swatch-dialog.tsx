@@ -77,6 +77,12 @@ const percentStateToBytes = (percent: CmykPercentState): { c: number; m: number;
 const formatCmykPercentBadge = (cmyk: { c: number; m: number; y: number; k: number }): string =>
   `C ${cmykByteToPercent(cmyk.c)}% · M ${cmykByteToPercent(cmyk.m)}% · Y ${cmykByteToPercent(cmyk.y)}% · K ${cmykByteToPercent(cmyk.k)}%`;
 
+const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
 const getSwatchBadgeLabel = (name: string, entry: ColorSwatchEntry | undefined): string | null => {
   if (isSystemSwatchName(name)) return '시스템';
   if (!entry || isLegacyCmykColor(entry)) return null;
@@ -138,7 +144,7 @@ export const CmykSwatchDialog = ({
 
   const loadDraft = React.useCallback((name: string | null, set: CMYKColorSet): void => {
     setErrorMsg(null);
-    if (!name || !set[name]) {
+    if (!name || !Object.prototype.hasOwnProperty.call(set, name)) {
       setDraftName('');
       setCmykPercent(DEFAULT_CMYK_PERCENT);
       return;
@@ -205,6 +211,14 @@ export const CmykSwatchDialog = ({
     }
     if (trimmed === 'default') {
       setErrorMsg("'default'는 예약된 이름이므로 사용할 수 없습니다.");
+      return;
+    }
+    if (FORBIDDEN_SWATCH_KEYS.has(trimmed)) {
+      setErrorMsg(`'${trimmed}'은(는) 사용할 수 없는 예약 키입니다.`);
+      return;
+    }
+    if (isSystemSwatchName(trimmed)) {
+      setErrorMsg(`시스템 예약 색상 이름('${trimmed}')은 생성하거나 변경할 수 없습니다.`);
       return;
     }
     if (trimmed !== editingKey && Object.prototype.hasOwnProperty.call(stagedColors, trimmed)) {
@@ -316,7 +330,7 @@ export const CmykSwatchDialog = ({
   const isSelectedProtected =
     !isCreating &&
     selectedName !== null &&
-    stagedColors[selectedName] !== undefined &&
+    Object.prototype.hasOwnProperty.call(stagedColors, selectedName) &&
     isProtectedSwatch(selectedName, stagedColors[selectedName]!);
 
   return (

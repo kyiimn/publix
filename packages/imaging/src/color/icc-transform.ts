@@ -328,8 +328,9 @@ const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /**
- * Builds the cache key for Lab→CMYK entries using the Phase 1 contract
- * `(profileId, intent, L*100, a*100, b*100)`.
+ * Builds the cache key for Lab→CMYK entries using rounded micro-unit coordinates
+ * `(profileId, intent, bpc1|bpc0, round(L*1e6), round(a*1e6), round(b*1e6))`
+ * with `-0` normalized to `0`.
  *
  * @param profileId - ICC Profile ID.
  * @param intent - Normalized rendering intent.
@@ -1599,13 +1600,29 @@ export const transformRgbToLabWithIccSync = (
       );
     }
     const useGray = isGrayProfile;
-    const input = useGray
-      ? Buffer.from([Math.max(0, Math.min(255, Math.round(grayValue ?? rgb.r)))])
-      : Buffer.from([
-          Math.max(0, Math.min(255, Math.round(rgb.r))),
-          Math.max(0, Math.min(255, Math.round(rgb.g))),
-          Math.max(0, Math.min(255, Math.round(rgb.b))),
-        ]);
+    let input: Buffer;
+    if (useGray) {
+      const gray = grayValue ?? rgb.r;
+      if (!Number.isFinite(gray)) {
+        throw new IccTransformError('Gray input must be finite', {
+          code: 'INVALID_INPUT',
+          profilePath: '<embedded>',
+        });
+      }
+      input = Buffer.from([Math.max(0, Math.min(255, Math.round(gray)))]);
+    } else {
+      if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
+        throw new IccTransformError('RGB input channels must be finite', {
+          code: 'INVALID_INPUT',
+          profilePath: '<embedded>',
+        });
+      }
+      input = Buffer.from([
+        Math.max(0, Math.min(255, Math.round(rgb.r))),
+        Math.max(0, Math.min(255, Math.round(rgb.g))),
+        Math.max(0, Math.min(255, Math.round(rgb.b))),
+      ]);
+    }
     const transportConfig = getLabTransportConfigSync('<embedded>');
     const useBpc = resolveBpcFlag(options);
     const args = [

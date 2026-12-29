@@ -346,6 +346,19 @@ export const generateBookPdf = async (
           }
         }
         const preparedColorSet = await resolveColorSet(preparedDoc.colors, undefined, loadColors);
+        if (
+          preparedDoc.colors === undefined &&
+          preparedColorSet !== undefined &&
+          Object.keys(preparedColorSet).length > 0
+        ) {
+          const fallbackIssues = validateSwatchGraph(preparedColorSet);
+          if (fallbackIssues.length > 0) {
+            const first = fallbackIssues[0]!;
+            throw new Error(
+              `Invalid fallback swatch graph in document "${entry.id}" (${first.code} at "${first.swatchName}"): ${first.message}`,
+            );
+          }
+        }
         const pageCountText =
           (book.numberingOptions?.pageCountScope ?? 'book') === 'document'
             ? String((preparedDoc.pages ?? []).length)

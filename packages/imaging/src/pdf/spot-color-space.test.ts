@@ -913,4 +913,37 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       colorants: [{ name, type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } } }],
     })).toThrow();
   });
+
+  it('rejects non-finite and out-of-range alternate CMYK/Lab values (WU-P15.2-05)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    for (const cmyk of [
+      { c: Number.NaN, m: 0, y: 0, k: 0 },
+      { c: 0, m: Number.POSITIVE_INFINITY, y: 0, k: 0 },
+      { c: -50, m: 0, y: 0, k: 0 },
+      { c: 0, m: 300, y: 0, k: 0 },
+    ]) {
+      expect(() => factory.getSeparationRef({ spotName: 'SpotA', alternate: { model: 'cmyk', cmyk } })).toThrow();
+      expect(() => factory.getDeviceNArray({
+        colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk } }],
+      })).toThrow();
+    }
+    for (const lab of [
+      { l: 150, a: 0, b: 0 },
+      { l: 50, a: 200, b: 0 },
+      { l: Number.NaN, a: 0, b: 0 },
+    ]) {
+      expect(() => factory.getSeparationRef({ spotName: 'SpotLab', alternate: { model: 'lab', lab } })).toThrow();
+    }
+  });
+
+  it('enforces ISO 32000-1 Annex C.2 127-byte PDF Name limit (WU-P15.2-06)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    expect(() => factory.getSeparationRef({ spotName: 'A'.repeat(127), alternate: alt })).not.toThrow();
+    expect(() => factory.getSeparationRef({ spotName: '별색1', alternate: alt })).not.toThrow();
+    expect(() => factory.getSeparationRef({ spotName: 'A'.repeat(128), alternate: alt })).toThrow(/127-byte/);
+    expect(() => factory.getSeparationRef({ spotName: '별'.repeat(15), alternate: alt })).toThrow(/127-byte/);
+  });
 });

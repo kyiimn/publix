@@ -344,6 +344,35 @@ const separationSignature = (
  * @returns `[/Separation /<name> <alternate> <tintTransform>]` array.
  * @throws This function does not throw.
  */
+const MAX_PDF_NAME_ENCODED_BYTES = 127;
+
+const validateAlternateCmyk = (
+  cmyk: { c: number; m: number; y: number; k: number },
+  context: string,
+): void => {
+  const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
+  if (channels.some((v) => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 255)) {
+    throw new Error(
+      `${context} CMYK alternate channels must be finite numbers in 0–255, got (${cmyk.c}, ${cmyk.m}, ${cmyk.y}, ${cmyk.k})`,
+    );
+  }
+};
+
+const validateAlternateLab = (
+  lab: { l: number; a: number; b: number },
+  context: string,
+): void => {
+  if (
+    typeof lab.l !== 'number' || !Number.isFinite(lab.l) || lab.l < 0 || lab.l > 100 ||
+    typeof lab.a !== 'number' || !Number.isFinite(lab.a) || lab.a < -128 || lab.a > 127 ||
+    typeof lab.b !== 'number' || !Number.isFinite(lab.b) || lab.b < -128 || lab.b > 127
+  ) {
+    throw new Error(
+      `${context} Lab alternate values must be finite (L* 0–100, a*/b* -128–127), got (${lab.l}, ${lab.a}, ${lab.b})`,
+    );
+  }
+};
+
 const validateSpotColorantName = (rawName: string, context: 'Separation' | 'DeviceN'): void => {
   if (typeof rawName !== 'string' || rawName.trim().length === 0) {
     throw new Error(`${context} colorant name must not be empty or whitespace-only`);
@@ -354,12 +383,18 @@ const validateSpotColorantName = (rawName: string, context: 'Separation' | 'Devi
   if (context === 'DeviceN' && (rawName === 'All' || rawName === 'None')) {
     throw new Error(`DeviceN colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
   }
+  if (Buffer.byteLength(encodePdfSpotName(rawName), 'ascii') > MAX_PDF_NAME_ENCODED_BYTES) {
+    throw new Error(
+      `${context} colorant name "${rawName}" exceeds ISO 32000-1 Annex C.2 127-byte PDF Name limit`,
+    );
+  }
 };
 
 const buildSeparationArray = (doc: PDFDocument, def: PdfSeparationDefinition): PDFArray => {
   validateSpotColorantName(def.spotName, 'Separation');
   const name = PDFName.of(encodePdfSpotName(def.spotName));
   if (def.alternate.model === 'cmyk') {
+    validateAlternateCmyk(def.alternate.cmyk, `Separation "${def.spotName}"`);
     const { c, m, y, k } = def.alternate.cmyk;
     return doc.context.obj([
       'Separation',
@@ -374,6 +409,7 @@ const buildSeparationArray = (doc: PDFDocument, def: PdfSeparationDefinition): P
       },
     ]);
   }
+  validateAlternateLab(def.alternate.lab, `Separation "${def.spotName}"`);
   const { l, a, b } = def.alternate.lab;
   return doc.context.obj([
     'Separation',
@@ -585,6 +621,10 @@ export const createPdfColorSpaceFactory = (
         continue;
       }
       const resolved = resolveSpotColorant(colorant);
+      validateAlternateCmyk(resolved.cmyk, `DeviceN colorant "${colorant.name}"`);
+      if (resolved.alternate.model === 'lab') {
+        validateAlternateLab(resolved.alternate.lab, `DeviceN colorant "${colorant.name}"`);
+      }
       const { c, m, y, k } = resolved.cmyk;
       weights.push([c / 255, m / 255, y / 255, k / 255]);
       const colorantAlternate: SpotAlternateSpec =
