@@ -353,13 +353,28 @@ describe('createPdfColorSpaceFactory', () => {
     const process = attributes.lookup(PDFName.of('Process'), PDFDict);
     expect(process.lookup(PDFName.of('ColorSpace'), PDFName).decodeText()).toBe('DeviceCMYK');
     const components = process.lookup(PDFName.of('Components'), PDFArray);
-    expect(components.size()).toBe(4);
-    expect([0, 1, 2, 3].map((i) => components.lookup(i, PDFName).decodeText())).toEqual([
-      'Cyan',
-      'Magenta',
-      'Yellow',
-      'Black',
-    ]);
+    expect(components.size()).toBe(1);
+    expect(components.lookup(0, PDFName).decodeText()).toBe('Cyan');
+  });
+
+  it('lists only present process colourants in /Process /Components (Black + spot subset)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 255 } } as const;
+    const array = factory.getDeviceNArray({
+      colorants: [
+        { name: 'Black', type: 'process' },
+        { name: 'SpotA', type: 'spot', alternate },
+      ],
+    });
+    const attributes = array.lookup(4, PDFDict);
+    expect(attributes.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
+    const process = attributes.lookup(PDFName.of('Process'), PDFDict);
+    const components = process.lookup(PDFName.of('Components'), PDFArray);
+    expect(components.size()).toBe(1);
+    expect(components.lookup(0, PDFName).decodeText()).toBe('Black');
+    const colorants = attributes.lookup(PDFName.of('Colorants'), PDFDict);
+    expect([...colorants.keys()].map((key) => key.decodeText())).toEqual(['SpotA']);
   });
 
   it('uses /Subtype /DeviceN and no /Process for spot-only DeviceN', async () => {

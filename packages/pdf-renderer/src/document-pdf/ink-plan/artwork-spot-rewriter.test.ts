@@ -927,8 +927,8 @@ describe('rewriteArtworkSpots', () => {
     expect([0, 1].map((i) => (names.lookup(i, PDFName) as PDFName).decodeText())).toEqual(['Cyan', 'SpotA']);
     const attrs = canonical.lookup(4, PDFDict);
     const processComponents = attrs.lookup(PDFName.of('Process'), PDFDict).lookup(PDFName.of('Components'), PDFArray);
-    expect([0, 1, 2, 3].map((i) => (processComponents.lookup(i, PDFName) as PDFName).decodeText()))
-      .toEqual(['Cyan', 'Magenta', 'Yellow', 'Black']);
+    expect(processComponents.size()).toBe(1);
+    expect((processComponents.lookup(0, PDFName) as PDFName).decodeText()).toBe('Cyan');
   });
 
   it('does not re-register or mark changed for an already-canonical identity DeviceN image', async () => {

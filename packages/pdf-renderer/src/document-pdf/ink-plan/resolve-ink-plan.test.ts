@@ -647,3 +647,65 @@ describe('resolveInkPlan — scanner coverage', () => {
     }
   });
 });
+
+describe('resolveInkPlan — prototype-key safety (WU-13-13)', () => {
+  it('rejects prototype-named process colorants in DeviceN instead of treating Object.prototype as a channel', async () => {
+    for (const name of ['constructor', 'toString', '__proto__', 'prototype']) {
+      await expect(
+        resolveInkPlan({
+          ...baseInput([
+            makePage({
+              colorSpec: devicenSpec([
+                { name, type: 'process', tint: 100 },
+                { name: 'SpotA', type: 'spot', tint: 100, alternate: cmykAlt(CMYK_A) },
+              ]),
+            }),
+          ]),
+        }),
+      ).rejects.toThrow(
+        `DeviceN process colourant "${name}" must be one of Cyan|Magenta|Yellow|Black`,
+      );
+    }
+  });
+
+  it('ignores forbidden own inkManager ink keys and does not trigger alias or process conversion', async () => {
+    const plan = await resolveInkPlan({
+      ...baseInput([makePage({ colorSpec: spotSpec('SpotA', 100, cmykAlt(CMYK_A)) })]),
+      inkManager: {
+        inks: JSON.parse(
+          '{"__proto__":{"aliasTo":"EvilProto","convertToProcess":true},"constructor":{"aliasTo":"EvilCtor","convertToProcess":true},"prototype":{"aliasTo":"EvilPrototype","convertToProcess":true},"SpotA":{"solidity":0.7}}',
+        ) as Record<string, { aliasTo?: string; convertToProcess?: boolean; solidity?: number }>,
+      },
+    });
+    expect(plan.aliasMap.size).toBe(0);
+    expect(plan.processConvertedSpots.has('SpotA')).toBe(false);
+    expect(plan.canonicalSeparations.get('SpotA')?.solidity).toBe(0.7);
+    expect(plan.solidities.SpotA).toBe(0.7);
+  });
+
+  it('keeps solidities null-prototype and skips forbidden canonical spot names', async () => {
+    const spec: Extract<PrintColorSpec, { kind: 'spot' }> = {
+      kind: 'spot',
+      spotName: '__proto__',
+      tint: 100,
+      alternate: cmykAlt(CMYK_A),
+    };
+    const pageSpec: PrintColorSpec = { ...spec, solidity: 0.5 };
+    const plan = await resolveInkPlan({
+      ...baseInput([makePage({ colorSpec: pageSpec })]),
+    });
+    expect(Object.getPrototypeOf(plan.solidities)).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(plan.solidities, '__proto__')).toBe(false);
+    expect(Object.keys(plan.solidities)).toEqual([]);
+    expect(plan.resolveSpec(spec)).toMatchObject({ kind: 'separation', spotName: '__proto__' });
+  });
+
+  it('exposes null-prototype process channel lookup without Object.prototype keys', async () => {
+    const { PROCESS_COLORANT_CHANNELS } = await import('./process-colorants.js');
+    expect(Object.getPrototypeOf(PROCESS_COLORANT_CHANNELS)).toBeNull();
+    expect(Object.prototype.hasOwnProperty.call(PROCESS_COLORANT_CHANNELS, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(PROCESS_COLORANT_CHANNELS, 'toString')).toBe(false);
+    expect(PROCESS_COLORANT_CHANNELS.Cyan).toBe(0);
+    expect(PROCESS_COLORANT_CHANNELS.Black).toBe(3);
+  });
+});

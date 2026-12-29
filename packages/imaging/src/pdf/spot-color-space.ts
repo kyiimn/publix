@@ -551,15 +551,16 @@ export const createPdfColorSpaceFactory = (
     const seen = new Set<string>();
     const weights: Array<readonly [number, number, number, number]> = [];
     const spotColorantDefs: PdfSeparationDefinition[] = [];
+    const processColorants: string[] = [];
     for (const colorant of def.colorants) {
       if (colorant.name.length === 0) {
-        throw new Error('DeviceN colourant name must not be empty');
+        throw new Error('DeviceN colorant name must not be empty');
       }
       if (colorant.name === 'All' || colorant.name === 'None') {
-        throw new Error(`DeviceN colourant name "${colorant.name}" is reserved (ISO 32000-1 §8.6.6.5)`);
+        throw new Error(`DeviceN colorant name "${colorant.name}" is reserved (ISO 32000-1 §8.6.6.5)`);
       }
       if (seen.has(colorant.name)) {
-        throw new Error(`DeviceN colourant name "${colorant.name}" must not be duplicated`);
+        throw new Error(`DeviceN colorant name "${colorant.name}" must not be duplicated`);
       }
       seen.add(colorant.name);
       if (colorant.type === 'process') {
@@ -569,6 +570,7 @@ export const createPdfColorSpaceFactory = (
             `DeviceN process colourant "${colorant.name}" must be one of Cyan|Magenta|Yellow|Black`,
           );
         }
+        processColorants.push(colorant.name);
         weights.push(vector);
         continue;
       }
@@ -591,7 +593,7 @@ export const createPdfColorSpaceFactory = (
       });
     }
 
-    const hasProcess = def.colorants.some((c) => c.type === 'process');
+    const hasProcess = processColorants.length > 0;
 
     const ps = buildDeviceNTintTransformPs(weights);
     const domain: number[] = [];
@@ -621,7 +623,7 @@ export const createPdfColorSpaceFactory = (
         processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
         processDict.set(
           PDFName.of('Components'),
-          doc.context.obj(PROCESS_CMYK_COMPONENTS.map((name) => PDFName.of(name))),
+          doc.context.obj(processColorants.map((name) => PDFName.of(name))),
         );
         attributesDict.set(PDFName.of('Process'), processDict);
       }

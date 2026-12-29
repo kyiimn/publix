@@ -649,3 +649,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
 | 전체 검증 | ✅ | layout tsc 0 / **130 files / 1,424 tests PASS**; core tsc 0 / **14 files / 104 tests PASS** |
 | Git | ✅ | 서브모듈 단독 커밋 `2fe4977`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 12.1 로그·기타 수정 반영. |
+
+### 6.11.17 별색 교차 검증 Patch 13 핫픽스 로그 — 2026-12-29 (WU-13-07~09 / 통합 게이트, layout-element)
+
+> **기준선:** 서브모듈 `2fe4977` → 최종 `4841923` (`Patch 13: unify text paint inheritance, preserve master ink state, and harden ink key handling`). Core/ACB(`2026122802`) 변경 없음. 메인 후속 커밋에 서브모듈 포인터 갱신.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-13-07 (색상 레이어 결합 페인트 SSOT) | ✅ 완료 | `text-color-inheritance.ts`에 `TextColorLayer`/`ResolvedTextPaint`/`resolveTextRunPaint`를 도입해 색상 이름을 결정한 레이어에서 tint·overprint 바인딩을 확정하고 하위 레이어 tint/overprint 누출을 차단(기존 `resolveTextRunPaintColor`/`resolveTextOutlineOverprint`는 위임). `paragraph-print.ts` 본문·마커·장식선 기본·각주 기본/글리프 채움·외곽선 경로를 결합 해석으로 전환하고 `TextFrameEngine.declaredTextStyle` 원본 레이어를 사용(유효 병합 스타일 누출 제거). `text-frame-engine.ts` 암묵 underline/breakline 경로도 결합 해석. 단위·통합 회귀 테스트 추가/갱신. |
+| WU-13-08 (마스터 캔버스 잉크 모델 보존) | ✅ 완료 | `master-ops.ts` `mergeMasterCanvasData`가 `inkManager`·`mixedInkGroups`를 이전 문서에서 제거한 뒤 편집된 master canvas 값이 있으면 반영하고, 삭제된 경우 제거하도록 수정(페이지·스토리 보존). `master-ops.test.ts` 2건 추가. |
+| WU-13-09 (프로토타입 오염 키 방어) | ✅ 완료 | `document-normalize.ts` `FORBIDDEN_INK_KEYS`를 공유 export; `color-resolver.ts` `PROCESS_COLORANT_CMYK`/`PROCESS_COLORANT_RGB` own-property 조회(+알 수 없는 프로세스 성분의 검정 폴백 차단); `color-references.ts` `isNonSpotInkTarget`/`isInvalidAliasTarget` own 조회 및 mappedInks 금지 키 스킵; `book-sync.ts` `planInkManager` 금지 키 스킵 및 own-property 병합. 전용 테스트 추가. |
+| DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 전체 검증 | ✅ | layout tsc 0 / **130 files / 1,433 tests PASS**; core tsc 0 / **14 files / 104 tests PASS** |
+| Git | ✅ | 서브모듈 단독 커밋 `4841923`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 13 로그 반영. |

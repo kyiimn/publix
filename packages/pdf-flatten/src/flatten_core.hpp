@@ -121,6 +121,10 @@ struct Region {
   bool is_nchannel = false;
   std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
   std::map<std::string, double> spot_tints;
+  // Baked visual CMYK composite when a non-white-preserving spot blend
+  // (Difference/Exclusion) requires an explicit DeviceN alternate transform.
+  bool has_visual_cmyk = false;
+  std::array<double, 4> visual_cmyk = {0.0, 0.0, 0.0, 0.0};
   // Overprint state of the opaque topmost source object (WU-10-17).
   bool overprint = false;
   int overprint_mode = 0;

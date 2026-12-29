@@ -1,8 +1,11 @@
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getStandardSrgbIccProfile } from '../icc/index.js';
 
 const capturedArgs: string[][] = [];
+const capturedSourceProfiles: Buffer[] = [];
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -13,6 +16,13 @@ vi.mock('node:child_process', async (importOriginal) => {
       if (args.includes('-version')) {
         callback(null, Buffer.from('Version: ImageMagick 7.1.2-38 Q16-HDRI x86_64\n'), Buffer.alloc(0));
         return;
+      }
+      if (args.includes('cmyk:-')) {
+        const firstProfileIndex = args.indexOf('-profile');
+        const sourceProfilePath = firstProfileIndex >= 0 ? args[firstProfileIndex + 1] : undefined;
+        if (sourceProfilePath !== undefined) {
+          capturedSourceProfiles.push(readFileSync(sourceProfilePath));
+        }
       }
       // transformRgbPlanesToCmykWithIcc expects 16-bit big-endian CMYK per pixel.
       callback(null, Buffer.alloc(8), Buffer.alloc(0));
@@ -26,6 +36,7 @@ const ICC = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc/ISOcoated_v2_ec
 describe('transformRgbPlanesToCmykWithIcc ICC high-res option (WU-10-09)', () => {
   beforeEach(() => {
     capturedArgs.length = 0;
+    capturedSourceProfiles.length = 0;
   });
 
   it('passes -define profile:highres-transform=true exactly like Lab/CMYK transforms', async () => {
@@ -43,5 +54,24 @@ describe('transformRgbPlanesToCmykWithIcc ICC high-res option (WU-10-09)', () =>
     const defineIndex = transformCall?.indexOf('-define') ?? -1;
     expect(defineIndex).toBeGreaterThanOrEqual(0);
     expect(transformCall?.[defineIndex + 1]).toBe('profile:highres-transform=true');
+  });
+
+  it('uses the standard sRGB profile by default and embedded sourceIccProfile bytes when provided', async () => {
+    const { transformRgbPlanesToCmykWithIcc, clearIccTransformCache } = await import('./icc-transform.js');
+    clearIccTransformCache();
+    const planes = {
+      r: new Uint8Array([255]),
+      g: new Uint8Array([0]),
+      b: new Uint8Array([0]),
+    };
+    await transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC);
+    expect(capturedSourceProfiles).toHaveLength(1);
+    expect(capturedSourceProfiles[0]?.equals(getStandardSrgbIccProfile())).toBe(true);
+
+    capturedSourceProfiles.length = 0;
+    const embedded = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    await transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC, { sourceIccProfile: embedded });
+    expect(capturedSourceProfiles).toHaveLength(1);
+    expect([...(capturedSourceProfiles[0] ?? [])]).toEqual([...embedded]);
   });
 });

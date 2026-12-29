@@ -35,6 +35,12 @@ export type IccTransformOptions = {
    * (matching LittleCMS2 / Adobe DTP defaults).
    */
   blackPointCompensation?: boolean;
+  /**
+   * Embedded RGB source ICC profile bytes for
+   * {@link transformRgbPlanesToCmykWithIcc}. When omitted, the standard sRGB
+   * profile is used.
+   */
+  sourceIccProfile?: Uint8Array;
 };
 
 /** Machine-readable {@link IccTransformError} codes. */
@@ -1237,14 +1243,16 @@ const decodeCmykPlanes = (
  * Converts planar RGB raster samples to planar CMYK through an RGB→CMYK ICC
  * profile batch (ImageMagick/LittleCMS, one subprocess call for the image).
  *
- * Source RGB samples are interpreted as IEC 61966-2.1 sRGB via the standard
- * deterministic sRGB profile. There is no approximate CMYK fallback.
+ * By default, source RGB samples are interpreted as IEC 61966-2.1 sRGB via the
+ * standard deterministic sRGB profile. When `options.sourceIccProfile` is
+ * supplied, those embedded RGB profile bytes are used as the source profile
+ * instead. There is no approximate CMYK fallback.
  *
  * @param planes - Planar 8-bit or 16-bit RGB samples (all same depth/length).
  * @param width - Image width in pixels.
  * @param height - Image height in pixels.
  * @param iccProfilePath - Path to the destination CMYK `prtr` ICC profile.
- * @param options - Optional rendering intent.
+ * @param options - Optional rendering intent, black-point compensation, and embedded RGB source ICC profile.
  * @returns Planar CMYK samples in PDF ink polarity at the input bit depth.
  * @throws {IccTransformError} On invalid profile/input, missing magick, or conversion failure.
  *
@@ -1287,10 +1295,10 @@ export const transformRgbPlanesToCmykWithIcc = async (
     writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
     writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
   }
-  const srgbProfile = getStandardSrgbIccProfile();
+  const inputRgbProfile = options?.sourceIccProfile ?? getStandardSrgbIccProfile();
   const stdout = await runMagickBatch(
     rawInput,
-    (rawPath, srgbPath) => [
+    (rawPath, srcProfilePath) => [
       '-size',
       `${width}x${height}`,
       '-depth',
@@ -1303,7 +1311,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
       formatMagickBpcArg(useBpc),
       '-define', ICC_HIGH_RES,
       '-profile',
-      srgbPath,
+      srcProfilePath,
       '-profile',
       profile.safePath,
       '-depth',
@@ -1313,7 +1321,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
       'cmyk:-',
     ],
     iccProfilePath,
-    srgbProfile,
+    inputRgbProfile,
   );
   return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
 };

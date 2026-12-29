@@ -91,6 +91,18 @@ const CMYK_BYTE_MAX = 255;
 /** Default overprint mode (1 = non-zero overprint) applied when overprint is enabled without an explicit mode. */
 const DEFAULT_OVERPRINT_MODE: 0 | 1 = 1;
 
+const FORBIDDEN_INK_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+type InkOverrideMap = Record<string, NonNullable<InkManagerConfig['inks']>[string]>;
+
+const getOwnInkOverride = (
+  inks: InkOverrideMap,
+  name: string,
+): NonNullable<InkManagerConfig['inks']>[string] | undefined => {
+  if (FORBIDDEN_INK_KEYS.has(name)) return undefined;
+  return Object.prototype.hasOwnProperty.call(inks, name) ? inks[name] : undefined;
+};
+
 /** Raw separation definition collected before aliasing. */
 type RawSeparationDef = {
   rawName: string;
@@ -156,6 +168,11 @@ const clampTint = (tint: number): number => clampTintPercent(tint);
  * @throws {Error} When the name is not one of the four process colourants.
  */
 const processChannelIndex = (name: string): 0 | 1 | 2 | 3 => {
+  if (!Object.prototype.hasOwnProperty.call(PROCESS_COLORANT_CHANNELS, name)) {
+    throw new Error(
+      `DeviceN process colourant "${name}" must be one of Cyan|Magenta|Yellow|Black`,
+    );
+  }
   const index = PROCESS_COLORANT_CHANNELS[name];
   if (index === undefined) {
     throw new Error(
@@ -252,8 +269,7 @@ const collectPostSpecs = (post: PrintPostData): PrintColorSpec[] => {
  * ```
  */
 export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<ResolvedInkPlan> => {
-  const inks: Record<string, NonNullable<InkManagerConfig['inks']>[string]> =
-    input.inkManager?.inks ?? {};
+  const inks: InkOverrideMap = input.inkManager?.inks ?? {};
 
   // ── 1. Scan pages for colour specs and placed spot ink metadata. ──────────
   const pageSpecs: PrintColorSpec[] = [];
@@ -325,7 +341,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
         const start = path.indexOf(current);
         throw new InkAliasCycleError([...path.slice(start), current]);
       }
-      const target = inks[current]?.aliasTo;
+      const target = getOwnInkOverride(inks, current)?.aliasTo;
       if (target === undefined || target === '') {
         for (const node of path) aliasMemo.set(node, current);
         aliasMemo.set(current, current);
@@ -348,7 +364,8 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     if (canonical !== rawName) aliasMap.set(rawName, canonical);
   }
   for (const inkName of Object.keys(inks)) {
-    const aliasTo = inks[inkName]?.aliasTo;
+    if (FORBIDDEN_INK_KEYS.has(inkName)) continue;
+    const aliasTo = getOwnInkOverride(inks, inkName)?.aliasTo;
     if (aliasTo === undefined || aliasTo === '') continue;
     const canonical = resolveName(inkName);
     if (canonical !== inkName) aliasMap.set(inkName, canonical);
@@ -362,7 +379,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
 
     const own = rawDefs.get(canonical);
     const source = own ?? raw;
-    const override = inks[canonical];
+    const override = getOwnInkOverride(inks, canonical);
     const solidity = override?.solidity ?? source.solidity;
     const inkType = override?.inkType ?? source.inkType;
 
@@ -381,8 +398,8 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     for (;;) {
       if (seen.has(current)) return false;
       seen.add(current);
-      if (inks[current]?.convertToProcess === true) return true;
-      const next = inks[current]?.aliasTo;
+      if (getOwnInkOverride(inks, current)?.convertToProcess === true) return true;
+      const next = getOwnInkOverride(inks, current)?.aliasTo;
       if (next === undefined || next === '') return false;
       current = next;
     }
@@ -392,7 +409,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     let convert =
       input.spotColorPolicy === 'convert-to-process' ||
       input.inkManager?.allSpotsToProcess === true ||
-      inks[canonical]?.convertToProcess === true;
+      getOwnInkOverride(inks, canonical)?.convertToProcess === true;
     if (!convert) {
       for (const rawName of rawDefs.keys()) {
         if (resolveName(rawName) === canonical && aliasChainHasConvertToProcess(rawName)) {
@@ -572,8 +589,9 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   };
 
   // ── 10. Mixing hints (solidities + printing order). ───────────────────────
-  const solidities: Record<string, number> = {};
+  const solidities: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const [name, def] of canonicalSeparations) {
+    if (FORBIDDEN_INK_KEYS.has(name)) continue;
     if (def.solidity !== undefined) solidities[name] = def.solidity;
   }
 
@@ -590,7 +608,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const orderedSpots: string[] = [];
   const unorderedSpots: string[] = [];
   for (const name of spotNames) {
-    const order = inks[name]?.printingOrder;
+    const order = getOwnInkOverride(inks, name)?.printingOrder;
     if (typeof order === 'number' && Number.isFinite(order)) orderedSpots.push(name);
     else unorderedSpots.push(name);
   }
@@ -605,7 +623,9 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
       }
     }
     orderedSpots.sort(
-      (a, b) => (inks[a]?.printingOrder ?? 0) - (inks[b]?.printingOrder ?? 0),
+      (a, b) =>
+        (getOwnInkOverride(inks, a)?.printingOrder ?? 0) -
+        (getOwnInkOverride(inks, b)?.printingOrder ?? 0),
     );
     for (const name of [...orderedSpots, ...unorderedSpots]) {
       if (!orderSeen.has(name)) {

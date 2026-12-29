@@ -186,6 +186,8 @@ export type ParsedSpotRaster = {
   height: number;
   /** Source resolution in pixels/inch when declared by the container. */
   dpi?: number;
+  /** Embedded ICC profile bytes (PSD IRB 0x040F or TIFF tag 34675), when present. */
+  iccProfile?: Uint8Array;
   /** Bits per component of the source raster: 1, 8, or 16. */
   bitsPerComponent: 1 | 8 | 16;
   /** `'cmyk'` (planes 0..3 CMYK then spots), `'rgb'`/`'lab'` (planes 0..2 base then spots), `'duotone'`, or `'grayscale'` (one tone plane). */
@@ -1608,6 +1610,7 @@ const assemblePsdRaster = (
   classification: ChannelClassification,
   duotoneInks: ParsedDuotoneInk[] | undefined,
   dpi?: number,
+  iccProfile?: Uint8Array,
 ): ParsedSpotRaster => {
   const mode: ParsedSpotRaster['mode'] =
     colorMode === PSD_COLOR_MODE.DUOTONE
@@ -1670,6 +1673,7 @@ const assemblePsdRaster = (
     width,
     height,
     ...(dpi !== undefined && { dpi }),
+    ...(iccProfile !== undefined && { iccProfile }),
     bitsPerComponent,
     mode,
     planes: rasterPlanes,
@@ -1809,6 +1813,7 @@ export const parsePsdSpotRasterBytes = (
     classification,
     duotoneInks,
     irb.resolutionDpi,
+    irb.iccProfile,
   );
 };
 
@@ -2405,11 +2410,13 @@ export const parseTiffSpotRasterBytes = async (
     }
   }
 
+  const embeddedIcc = irb.iccProfile ?? tiffIccProfile;
   return {
     format: 'tiff',
     width,
     height,
     ...(dpi !== undefined && { dpi }),
+    ...(embeddedIcc !== undefined && { iccProfile: embeddedIcc }),
     bitsPerComponent,
     mode,
     planes: rasterPlanes,

@@ -162,6 +162,55 @@ bool FindTopLevelDictValue(std::string_view dict, std::string_view key,
   return found;
 }
 
+/// Visits every top-level `(unescaped_key, value_view)` entry in dictionary
+/// occurrence order, including duplicate keys. When `dict` starts with `<<`
+/// (after optional whitespace/comments), that outer wrapper is skipped.
+///
+/// @param dict Dictionary text (with or without outer `<<`/`>>`).
+/// @param fn   Visitor returning false to stop traversal.
+/// @returns True when traversal completed without the visitor stopping it.
+/// @throws This function does not throw.
+template <typename Fn>
+bool VisitTopLevelDictEntries(std::string_view dict, Fn&& fn) {
+  size_t pos = SkipPdfSpacesAndComments(dict, 0);
+  if (pos + 1 < dict.size() && dict[pos] == '<' && dict[pos + 1] == '<') {
+    pos += 2;
+  } else {
+    pos = 0;
+  }
+  while (pos < dict.size()) {
+    pos = SkipPdfSpacesAndComments(dict, pos);
+    if (pos >= dict.size()) break;
+    if (pos + 1 < dict.size() && dict[pos] == '>' && dict[pos + 1] == '>') {
+      break;
+    }
+    if (dict[pos] != '/') {
+      const size_t next = SkipPdfValue(dict, pos);
+      if (next <= pos) break;
+      pos = next;
+      continue;
+    }
+    const size_t name_start = pos;
+    ++pos;
+    while (pos < dict.size() &&
+           !IsPdfBoundary(static_cast<unsigned char>(dict[pos]))) {
+      ++pos;
+    }
+    const std::string key =
+        UnescapePdfName(dict.substr(name_start, pos - name_start));
+    const size_t vs = SkipPdfSpacesAndComments(dict, pos);
+    if (vs >= dict.size() ||
+        (vs + 1 < dict.size() && dict[vs] == '>' && dict[vs + 1] == '>')) {
+      break;
+    }
+    const size_t ve = SkipPdfValue(dict, vs);
+    if (ve <= vs) break;
+    if (!fn(key, dict.substr(vs, ve - vs))) return false;
+    pos = ve;
+  }
+  return true;
+}
+
 /// Extracts the inner body of a `trailer << ... >>` dictionary starting at the
 /// `trailer` keyword, using token-aware `SkipPdfValue` so nested dicts/strings
 /// and tight delimiters never truncate the trailer.
@@ -192,14 +241,17 @@ bool TopLevelDictNumber(std::string_view dict, std::string_view key,
   return true;
 }
 
-/// Reads a top-level name entry `/key /Name` from a dictionary.
+/// Reads a top-level name entry `/key /Name` from a dictionary,
+/// decoding PDF `#XX` hex escapes per ISO 32000-1 §7.3.5.
 bool TopLevelDictName(std::string_view dict, std::string_view key,
                       std::string* out) {
   size_t vs = 0, ve = 0;
   if (!FindTopLevelDictValue(dict, key, &vs, &ve)) return false;
   const std::string_view val = dict.substr(vs, ve - vs);
   if (val.size() < 2 || val.front() != '/') return false;
-  out->assign(val.substr(1));
+  const std::string unescaped = UnescapePdfName(val);
+  if (unescaped.size() < 2 || unescaped.front() != '/') return false;
+  out->assign(unescaped.substr(1));
   return true;
 }
 
@@ -3735,10 +3787,19 @@ std::string RegisterDeviceNColorSpace(
     std::map<std::string, int>* oid_cache = nullptr,
     int* out_dn_oid = nullptr,
     const ColorManager* color_mgr = nullptr,
-    std::string* error_out = nullptr) {
+    std::string* error_out = nullptr,
+    const std::array<double, 4>* fixed_cmyk = nullptr) {
   std::string key = has_process ? "P|" : "S|";
   for (const std::string& sn : spots) {
     key += UnescapePdfName(sn);
+    key += '|';
+  }
+  if (fixed_cmyk != nullptr) {
+    key += "F|";
+    for (size_t k = 0; k < 4; ++k) {
+      key += Fmt((*fixed_cmyk)[k]);
+      key += ',';
+    }
     key += '|';
   }
   const auto cit = cache->find(key);
@@ -3859,47 +3920,60 @@ std::string RegisterDeviceNColorSpace(
   };
 
   // Build Type 4 PostScript calculator mapping the DeviceN components to the
-  // DeviceCMYK alternate (C M Y K). Each output channel starts from its process
-  // input (or 0 for spot-only DeviceN) and adds each spot's alternate
-  // contribution f(t) = c0 + (c1 - c0) * t^n, then clamps to [0, 1].
-  std::string ps = "{ ";
-  for (int ch = 0; ch < 4; ++ch) {
-    if (n_process > 0) {
-      ps += std::to_string(total_in - 1) + " index ";
-    } else {
-      ps += "0 ";
+  // DeviceCMYK alternate (C M Y K). When a flattened Difference/Exclusion spot
+  // region has a baked visual CMYK composite, emit a constant alternate so
+  // CMYK renderers match the original composited appearance while separation
+  // devices still receive the process + spot plates.
+  std::string ps;
+  if (fixed_cmyk != nullptr) {
+    ps = "{ ";
+    for (int k = 0; k < total_in; ++k) ps += "pop ";
+    for (int ch = 0; ch < 4; ++ch) {
+      const double v =
+          std::max(0.0, std::min(1.0, (*fixed_cmyk)[static_cast<size_t>(ch)]));
+      ps += Fmt(v) + " ";
     }
-    for (int si = 0; si < n_spots; ++si) {
-      double c0 = 0.0;
-      double c1 = 0.0;
-      double n = 1.0;
-      if (const ColorSpaceInfo* info = find_spot(spots[si])) {
-        std::array<double, 4> endpoint0, endpoint1;
-        if (!spot_cmyk_endpoints(info, &endpoint0, &endpoint1)) return "";
-        c0 = endpoint0[static_cast<size_t>(ch)];
-        c1 = endpoint1[static_cast<size_t>(ch)];
-        n = info->tint_n;
-      }
-      if (c0 == 0.0 && c1 == 0.0) continue;
-      const int idx = total_in - n_process - si + ch;
-      if (c0 == 0.0 && n == 1.0) {
-        ps += std::to_string(idx) + " index " + Fmt(c1) + " mul add ";
-      } else if (c1 == c0) {
-        ps += Fmt(c0) + " add ";
+    ps += "}";
+  } else {
+    ps = "{ ";
+    for (int ch = 0; ch < 4; ++ch) {
+      if (n_process > 0) {
+        ps += std::to_string(total_in - 1) + " index ";
       } else {
-        ps += std::to_string(idx) + " index ";
-        if (n != 1.0) ps += Fmt(n) + " exp ";
-        const double diff = c1 - c0;
-        if (diff != 0.0) ps += Fmt(diff) + " mul ";
-        if (c0 != 0.0) ps += Fmt(c0) + " add ";
-        ps += "add ";
+        ps += "0 ";
       }
+      for (int si = 0; si < n_spots; ++si) {
+        double c0 = 0.0;
+        double c1 = 0.0;
+        double n = 1.0;
+        if (const ColorSpaceInfo* info = find_spot(spots[si])) {
+          std::array<double, 4> endpoint0, endpoint1;
+          if (!spot_cmyk_endpoints(info, &endpoint0, &endpoint1)) return "";
+          c0 = endpoint0[static_cast<size_t>(ch)];
+          c1 = endpoint1[static_cast<size_t>(ch)];
+          n = info->tint_n;
+        }
+        if (c0 == 0.0 && c1 == 0.0) continue;
+        const int idx = total_in - n_process - si + ch;
+        if (c0 == 0.0 && n == 1.0) {
+          ps += std::to_string(idx) + " index " + Fmt(c1) + " mul add ";
+        } else if (c1 == c0) {
+          ps += Fmt(c0) + " add ";
+        } else {
+          ps += std::to_string(idx) + " index ";
+          if (n != 1.0) ps += Fmt(n) + " exp ";
+          const double diff = c1 - c0;
+          if (diff != 0.0) ps += Fmt(diff) + " mul ";
+          if (c0 != 0.0) ps += Fmt(c0) + " add ";
+          ps += "add ";
+        }
+      }
+      ps += "dup 1 gt { pop 1 } if dup 0 lt { pop 0 } if ";
     }
-    ps += "dup 1 gt { pop 1 } if dup 0 lt { pop 0 } if ";
+    ps += std::to_string(total_in + 4) + " 4 roll ";
+    for (int k = 0; k < total_in; ++k) ps += "pop ";
+    ps += "}";
   }
-  ps += std::to_string(total_in + 4) + " 4 roll ";
-  for (int k = 0; k < total_in; ++k) ps += "pop ";
-  ps += "}";
 
   std::string domain = "[";
   for (int i = 0; i < total_in; ++i) {
@@ -3987,30 +4061,56 @@ std::string RegisterDeviceNColorSpace(
     return cs_name;
   }
 
-  Obj* target_res = page;
+  bool has_resources = false;
+  bool resources_inline = false;
   size_t rvs = 0, rve = 0;
+  Obj* target_res = page;
   if (FindTopLevelDictValue(page->dict, "/Resources", &rvs, &rve)) {
+    has_resources = true;
     const std::string_view rval =
         std::string_view(page->dict).substr(rvs, rve - rvs);
-    if (rval.size() < 2 || rval[0] != '<' || rval[1] != '<') {
+    if (rval.size() >= 2 && rval[0] == '<' && rval[1] == '<') {
+      resources_inline = true;
+    } else {
       const int roid = ParseRefToken(rval);
       if (roid >= 0) {
         if (Obj* ro = FindObj(objs, roid)) target_res = ro;
+        else has_resources = false;
+      } else {
+        has_resources = false;
       }
     }
   }
-  // Pick a guaranteed unused `/DN<k>` resource name inside target_res,
-  // checking actual parsed dictionary keys (not substring `/DN1 ` which misses
-  // `/DN1[`, `/DN1<<` or indirect ColorSpace dictionaries).
+  // Pick a guaranteed unused `/DN<k>` resource name inside the resolved
+  // resources dictionary, checking actual parsed dictionary keys (not substring
+  // `/DN1 ` which misses `/DN1[`, `/DN1<<` or indirect ColorSpace dictionaries).
   std::set<std::string> existing_keys;
-  CollectTopLevelDictKeys(target_res->dict, &existing_keys);
-  size_t color_vs = 0, color_ve = 0;
-  if (FindTopLevelDictValue(target_res->dict, "/ColorSpace", &color_vs, &color_ve)) {
+  auto collect_color_space_keys = [&](std::string_view res_dict_view) {
+    CollectTopLevelDictKeys(res_dict_view, &existing_keys);
+    size_t color_vs = 0, color_ve = 0;
+    if (!FindTopLevelDictValue(res_dict_view, "/ColorSpace", &color_vs,
+                               &color_ve)) {
+      return;
+    }
     const std::string_view cval =
-        std::string_view(target_res->dict).substr(color_vs, color_ve - color_vs);
+        res_dict_view.substr(color_vs, color_ve - color_vs);
+    if (cval.size() >= 2 && cval[0] == '<' && cval[1] == '<') {
+      CollectTopLevelDictKeys(cval, &existing_keys);
+      return;
+    }
     const int coid = ParseRefToken(cval);
     if (coid >= 0) {
-      if (Obj* co = FindObj(objs, coid)) CollectTopLevelDictKeys(co->dict, &existing_keys);
+      if (Obj* co = FindObj(objs, coid)) {
+        CollectTopLevelDictKeys(co->dict, &existing_keys);
+      }
+    }
+  };
+  if (has_resources) {
+    if (resources_inline) {
+      collect_color_space_keys(
+          std::string_view(page->dict).substr(rvs, rve - rvs));
+    } else {
+      collect_color_space_keys(target_res->dict);
     }
   }
   std::string cs_name;
@@ -4019,14 +4119,14 @@ std::string RegisterDeviceNColorSpace(
     if (existing_keys.count(cs_name) == 0) break;
   }
   const std::string entry = "/" + cs_name + " " + std::to_string(dn_oid) + " 0 R ";
-  const size_t cs_pos = target_res->dict.find("/ColorSpace");
-  if (cs_pos != std::string::npos) {
+  if (resources_inline) {
+    const std::string_view rval =
+        std::string_view(page->dict).substr(rvs, rve - rvs);
     size_t cvs = 0, cve = 0;
-    if (FindTopLevelDictValue(target_res->dict, "/ColorSpace", &cvs, &cve)) {
-      const std::string_view cval =
-          std::string_view(target_res->dict).substr(cvs, cve - cvs);
+    if (FindTopLevelDictValue(rval, "/ColorSpace", &cvs, &cve)) {
+      const std::string_view cval = rval.substr(cvs, cve - cvs);
       if (cval.size() >= 2 && cval[0] == '<' && cval[1] == '<') {
-        target_res->dict.insert(cvs + 2, " " + entry);
+        page->dict.insert(rvs + cvs + 2, " " + entry);
       } else {
         const int coid = ParseRefToken(cval);
         if (coid >= 0) {
@@ -4037,13 +4137,41 @@ std::string RegisterDeviceNColorSpace(
         }
       }
     } else {
-      const size_t p = target_res->dict.find("<<", cs_pos);
-      if (p != std::string::npos) target_res->dict.insert(p + 2, " " + entry);
+      page->dict.insert(rvs + 2, " /ColorSpace << " + entry + ">> ");
+    }
+  } else if (has_resources) {
+    const size_t cs_pos = target_res->dict.find("/ColorSpace");
+    if (cs_pos != std::string::npos) {
+      size_t cvs = 0, cve = 0;
+      if (FindTopLevelDictValue(target_res->dict, "/ColorSpace", &cvs, &cve)) {
+        const std::string_view cval =
+            std::string_view(target_res->dict).substr(cvs, cve - cvs);
+        if (cval.size() >= 2 && cval[0] == '<' && cval[1] == '<') {
+          target_res->dict.insert(cvs + 2, " " + entry);
+        } else {
+          const int coid = ParseRefToken(cval);
+          if (coid >= 0) {
+            if (Obj* co = FindObj(objs, coid)) {
+              const size_t p = co->dict.find("<<");
+              if (p != std::string::npos) co->dict.insert(p + 2, " " + entry);
+            }
+          }
+        }
+      } else {
+        const size_t p = target_res->dict.find("<<", cs_pos);
+        if (p != std::string::npos) target_res->dict.insert(p + 2, " " + entry);
+      }
+    } else {
+      const size_t p = target_res->dict.find("<<");
+      if (p != std::string::npos) {
+        target_res->dict.insert(p + 2, " /ColorSpace << " + entry + ">> ");
+      }
     }
   } else {
-    const size_t p = target_res->dict.find("<<");
+    const size_t p = page->dict.find("<<");
     if (p != std::string::npos) {
-      target_res->dict.insert(p + 2, " /ColorSpace << " + entry + ">> ");
+      page->dict.insert(p + 2,
+                        " /Resources << /ColorSpace << " + entry + ">> >> ");
     }
   }
 
@@ -6529,54 +6657,77 @@ bool ValidatePdfx1aNoDeviceRgbOps(const std::vector<Obj>& objs,
 
 /// Recursively checks a direct PDF dictionary/array value for PDF/X-1a
 /// forbidden structure keys: `/OPI`, `/JS`, `/S /JavaScript` (including
-/// 16-hex-escaped action names), and `/XFA`.
+/// 16-hex-escaped action names), and `/XFA`. Duplicate dictionary keys are
+/// rejected fail-closed, and traversal fails closed when nesting depth exceeds
+/// `kMaxForbiddenKeyScanDepth`.
 ///
 /// @param val       Direct PDF value bytes (leading whitespace/comments allowed).
-/// @param depth     Current recursion depth (bounded to 16 to stop malformed recursion).
-/// @param error_out Receives an explicit failure reason when a forbidden key is found.
-/// @returns True when no forbidden keys are present (or depth exceeds the guard).
+/// @param depth     Current recursion depth.
+/// @param error_out Receives an explicit failure reason when validation fails.
+/// @returns True when no forbidden/duplicate keys are present.
 /// @throws This function does not throw.
 bool ValidateDictOrArrayNoForbiddenKeys(std::string_view val, int depth,
                                         std::string* error_out) {
-  if (depth > 16) return true;
+  constexpr int kMaxForbiddenKeyScanDepth = 64;
+  if (depth > kMaxForbiddenKeyScanDepth) {
+    if (error_out != nullptr) {
+      *error_out =
+          "PDF dictionary/array nesting depth exceeds PDF/X-1a validation limit";
+    }
+    return false;
+  }
   const size_t p = SkipPdfSpacesAndComments(val, 0);
   if (p >= val.size()) return true;
   const std::string_view view = val.substr(p);
   if (view.size() >= 2 && view[0] == '<' && view[1] == '<') {
-    size_t vs = 0, ve = 0;
-    if (FindTopLevelDictValue(view, "/OPI", &vs, &ve)) {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /OPI entries (ISO 15930-1:2001 §6.1.12)";
-      }
-      return false;
-    }
-    if (FindTopLevelDictValue(view, "/JS", &vs, &ve)) {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
-      }
-      return false;
-    }
-    std::string action_name;
-    if (TopLevelDictName(view, "/S", &action_name) &&
-        UnescapePdfName("/" + action_name) == "/JavaScript") {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
-      }
-      return false;
-    }
-    if (FindTopLevelDictValue(view, "/XFA", &vs, &ve)) {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /AcroForm /XFA (ISO 15930-1:2001)";
-      }
-      return false;
-    }
     bool forbidden_found = false;
-    VisitContainerValues(view, [&](std::string_view child) {
-      if (!ValidateDictOrArrayNoForbiddenKeys(child, depth + 1, error_out)) {
+    std::set<std::string> seen_keys;
+    VisitTopLevelDictEntries(view, [&](std::string_view key,
+                                       std::string_view entry_val) {
+      if (key == "/OPI") {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids /OPI entries (ISO 15930-1:2001 §6.1.12)";
+        }
+        forbidden_found = true;
+        return false;
+      }
+      if (key == "/JS") {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
+        }
+        forbidden_found = true;
+        return false;
+      }
+      if (key == "/XFA") {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids /AcroForm /XFA (ISO 15930-1:2001)";
+        }
+        forbidden_found = true;
+        return false;
+      }
+      if (key == "/S" && !entry_val.empty() && entry_val.front() == '/' &&
+          UnescapePdfName(entry_val) == "/JavaScript") {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
+        }
+        forbidden_found = true;
+        return false;
+      }
+      if (!seen_keys.insert(std::string(key)).second) {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids duplicate dictionary key " + std::string(key) +
+              " (ISO 15930-1:2001)";
+        }
+        forbidden_found = true;
+        return false;
+      }
+      if (!ValidateDictOrArrayNoForbiddenKeys(entry_val, depth + 1,
+                                              error_out)) {
         forbidden_found = true;
         return false;
       }
@@ -6619,6 +6770,13 @@ bool ValidatePdfx1aForbiddenStructures(const std::vector<Obj>* objs,
   }
   if (catalog != nullptr) {
     size_t vs = 0, ve = 0;
+    if (FindTopLevelDictValue(catalog->dict, "/Encrypt", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /Encrypt entries (ISO 15930-1:2001 §6.17)";
+      }
+      return false;
+    }
     if (FindTopLevelDictValue(catalog->dict, "/OCProperties", &vs, &ve)) {
       if (error_out != nullptr) {
         *error_out =
@@ -6864,7 +7022,8 @@ std::string WriteVectorWithResources(
       } else {
         const std::string dn_name = RegisterDeviceNColorSpace(
             page_oid, objs, active_spots, cs_by_spot, &devicen_cache,
-            has_cmyk_ink, nullptr, nullptr, color_mgr, error_out);
+            has_cmyk_ink, nullptr, nullptr, color_mgr, error_out,
+            r.has_visual_cmyk ? &r.visual_cmyk : nullptr);
         if (dn_name.empty()) return "";
         out += "/" + dn_name + " cs\n";
         if (has_cmyk_ink) {

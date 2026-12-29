@@ -17,6 +17,7 @@ import {
   type PDFObject,
 } from 'pdf-lib';
 import { getIccProfileId } from '../color/icc-profile.js';
+import { getStandardSrgbIccProfile } from '../icc/index.js';
 import { encodePdfSpotName } from '../pdf/spot-color-space.js';
 import { evaluateDuotoneCurve, type ParsedSpotRaster } from './psd-tiff-spot-parser.js';
 import { convertImageToPdf } from './image-to-pdf.js';
@@ -405,6 +406,7 @@ describe('convertSpotRasterToPdfToFile — CMYK + N spot', () => {
       expect(wrote).toBe(true);
 
       const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+      expect(doc.getPage(0).node.get(PDFName.of('Group'))).toBeUndefined();
       const images = getPageImageXObjects(doc);
       expect(images).toHaveLength(1);
       const image = images[0];
@@ -553,6 +555,11 @@ describe('convertSpotRasterToPdfToFile — duotone / monotone', () => {
       expect(nameText(names.lookup(0, PDFName))).toBe('Black');
       expect(nameText(names.lookup(1, PDFName))).toBe('PANTONE 185 C');
       expect((csArray.lookup(3, PDFStream).dict.get(PDFName.of('FunctionType')) as PDFNumber).asNumber()).toBe(4);
+      const attributes = csArray.lookup(4, PDFDict);
+      const process = attributes.lookup(PDFName.of('Process'), PDFDict);
+      const components = process.lookup(PDFName.of('Components'), PDFArray);
+      expect([...components.asArray()].map((name) => nameText(name as PDFName))).toEqual(['Black']);
+      expect(attributes.has(PDFName.of('Colorants'))).toBe(true);
 
       // density d = [1.0, 0.0]; Black (linear) → 255,0 ; PANTONE (flat 0.5) → 128,128.
       expect([...decodeImageSamples(images[0] as PDFRawStream)]).toEqual([255, 128, 0, 128]);
@@ -626,6 +633,15 @@ describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
     expect(image.dict.lookup(PDFName.of('BitsPerComponent'), PDFNumber).asNumber()).toBe(depth);
     const mask = image.dict.get(PDFName.of('SMask'));
     const samples = decodeImageSamples(image);
+    const pageGroup = doc.getPage(0).node.get(PDFName.of('Group'));
+    if (profile === 'pdfx4' && alpha) {
+      const group = doc.getPage(0).node.lookup(PDFName.of('Group'), PDFDict);
+      expect(group.lookup(PDFName.of('Type'), PDFName).decodeText()).toBe('Group');
+      expect(group.lookup(PDFName.of('S'), PDFName).decodeText()).toBe('Transparency');
+      expect(group.lookup(PDFName.of('CS'), PDFName).decodeText()).toBe('DeviceCMYK');
+    } else {
+      expect(pageGroup).toBeUndefined();
+    }
     if (profile === 'pdfx1a') {
       expect(mask).toBeUndefined();
       expect([...samples]).toEqual(alpha
@@ -719,6 +735,7 @@ describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
             outputIntentIccProfile: ICC_BYTES,
             spotColorPolicy: 'preserve',
             profile: 'pdfx1a',
+            assumeSrgbForUntaggedRgb: mode === 'rgb',
           },
         }),
       ).toBe(true);
@@ -757,6 +774,10 @@ describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
       expect(wrote).toBe(true);
 
       const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+      const group = doc.getPage(0).node.lookup(PDFName.of('Group'), PDFDict);
+      expect(group.lookup(PDFName.of('Type'), PDFName).decodeText()).toBe('Group');
+      expect(group.lookup(PDFName.of('S'), PDFName).decodeText()).toBe('Transparency');
+      expect(group.lookup(PDFName.of('CS'), PDFName).decodeText()).toBe('DeviceCMYK');
       const images = getPageImageXObjects(doc);
       expect(images).toHaveLength(1);
       const image = images[0] as PDFRawStream;
@@ -859,15 +880,16 @@ describe('convertSpotRasterToPdfToFile — Lab alternates', () => {
 });
 
 describe('convertSpotRasterToPdfToFile — RGB/Lab base PSD with spots', () => {
-  const rgbLabIrb = (): Bytes => {
+  const rgbLabIrb = (iccProfile?: Uint8Array): Bytes => {
     const spotComponents = cmykToComponents(PANTONE_185_CMYK);
     return [
+      ...(iccProfile !== undefined ? irbBlock(0x040f, Array.from(iccProfile)) : []),
       ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 }])),
       ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
     ];
   };
 
-  it('converts RGB + spot PSD (from bytes) into a native 5-channel DeviceN image via ICC', async () => {
+  it('converts untagged RGB + spot PSD into a native 5-channel DeviceN image with explicit sRGB opt-in', async () => {
     const psd = buildPsd({
       width: 1,
       height: 1,
@@ -886,6 +908,7 @@ describe('convertSpotRasterToPdfToFile — RGB/Lab base PSD with spots', () => {
         outputIntentIccProfile: ICC_BYTES,
         spotColorPolicy: 'preserve',
         profile: 'pdfx4',
+        assumeSrgbForUntaggedRgb: true,
       },
     });
     expect(wrote).toBe(true);
@@ -901,6 +924,66 @@ describe('convertSpotRasterToPdfToFile — RGB/Lab base PSD with spots', () => {
     expect(samples[4]).toBe(255);
     expect(samples[1] as number).toBeGreaterThan(100);
     expect(samples[2] as number).toBeGreaterThan(100);
+  });
+
+  it('uses embedded PSD IRB 0x040F ICC for RGB base conversion without assumeSrgbForUntaggedRgb', async () => {
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: rgbLabIrb(getStandardSrgbIccProfile()),
+      compression: 0,
+      imageData: [255, 0, 0, 0],
+    });
+    const outputPath = join(testOutDir, 'rgb-spot-embedded-icc.pdf');
+    const wrote = await convertSpotRasterToPdfToFile(psd, outputPath, {
+      dpi: 72,
+      pdfx4: {
+        outputIntentProfileId: ICC_ID,
+        outputIntentIccProfile: ICC_BYTES,
+        spotColorPolicy: 'preserve',
+        profile: 'pdfx4',
+      },
+    });
+    expect(wrote).toBe(true);
+    const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+    const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+    const cs = resolveImageColorSpace(doc, image) as PDFArray;
+    const names = cs.lookup(1, PDFArray).asArray().map((n) => nameText(n as PDFName));
+    expect(names).toEqual(['Cyan', 'Magenta', 'Yellow', 'Black', 'PANTONE 185 C']);
+    const samples = decodeImageSamples(image);
+    expect(samples.length).toBe(5);
+    expect(samples[4]).toBe(255);
+    expect(samples[1] as number).toBeGreaterThan(100);
+    expect(samples[2] as number).toBeGreaterThan(100);
+  });
+
+  it('fails closed for untagged RGB + spot PSD with OutputIntent but without assumeSrgbForUntaggedRgb', async () => {
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: rgbLabIrb(),
+      compression: 0,
+      imageData: [255, 0, 0, 0],
+    });
+    await expect(
+      convertSpotRasterToPdfToFile(psd, join(testOutDir, 'rgb-spot-untagged.pdf'), {
+        dpi: 72,
+        pdfx4: {
+          outputIntentProfileId: ICC_ID,
+          outputIntentIccProfile: ICC_BYTES,
+          spotColorPolicy: 'preserve',
+          profile: 'pdfx4',
+        },
+      }),
+    ).rejects.toThrow(
+      'Untagged RGB PSD/TIFF with spot channels has no embedded ICC profile; embed an RGB ICC profile or explicitly enable assumeSrgbForUntaggedRgb (ISO 15930-7:2010 / ISO 15930-1:2001)',
+    );
   });
 
   it('converts Lab + spot PSD into a native 5-channel DeviceN image via ICC', async () => {

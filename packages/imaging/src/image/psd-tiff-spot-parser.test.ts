@@ -1488,6 +1488,8 @@ describe('PSD/TIFF embedded ICC and Book Color diagnostics (WU-10-10)', () => {
     });
     await withFixture('embedded-icc', 'psd', psd, async (p) => {
       const raster = await parsePsdSpotRaster(p);
+      expect(raster.iccProfile).toBeDefined();
+      expect(Buffer.from(raster.iccProfile as Uint8Array).equals(getStandardSrgbIccProfile())).toBe(true);
       const alternate = raster.spots[0]?.alternate;
       expect(alternate?.model).toBe('lab');
       if (alternate?.model === 'lab') {
@@ -1520,6 +1522,8 @@ describe('PSD/TIFF embedded ICC and Book Color diagnostics (WU-10-10)', () => {
       imageData: [0],
     });
     const raster = parsePsdSpotRasterBytes(psd);
+    expect(raster.iccProfile).toBeDefined();
+    expect(Buffer.from(raster.iccProfile as Uint8Array).equals(getStandardSrgbIccProfile())).toBe(true);
     const rasterAlternate = raster.duotone?.inks[0]?.alternate;
     const meta = await readSpotRasterMetadata(psd, { strict: true });
     const metadataAlternate = meta?.spotChannels[0]?.alternate;
@@ -1532,6 +1536,36 @@ describe('PSD/TIFF embedded ICC and Book Color diagnostics (WU-10-10)', () => {
       || Math.abs(rasterAlternate.lab.a - pure.a) > 1e-6
       || Math.abs(rasterAlternate.lab.b - pure.b) > 1e-6;
     expect(differsFromFallback).toBe(true);
+  });
+
+  it('exposes TIFF tag 34675 ICC profile on the parsed raster', async () => {
+    const profile = getStandardSrgbIccProfile();
+    const spotComponents = cmykToComponents({ c: 0, m: 200, y: 200, k: 0 });
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [1] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [5] },
+        { tag: 277, type: 3, values: [5] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 332, type: 3, values: [1] },
+        { tag: 34377, type: 7, bytes: irbBlock(0x0435, displayInfoV2([
+          { colorSpace: 2, c: spotComponents, opacity: 100, kind: 2 },
+        ])) },
+        { tag: 34675, type: 7, bytes: Array.from(profile) },
+      ],
+      [0, 0, 0, 0, 0],
+    );
+    await withFixture('tiff-icc', 'tif', tif, async (p) => {
+      const raster = await parseTiffSpotRaster(p);
+      expect(raster.spots).toHaveLength(1);
+      expect(raster.iccProfile).toBeDefined();
+      expect(Buffer.from(raster.iccProfile as Uint8Array).equals(profile)).toBe(true);
+    });
   });
 
   it('rejects Book Color (id >= 10) with structured unsupportedColorSpaceId/channelName diagnostics', async () => {

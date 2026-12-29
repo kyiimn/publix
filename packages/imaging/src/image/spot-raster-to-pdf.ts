@@ -377,13 +377,23 @@ const convertBasePlanesToCmyk = async (
       const g = raster.planes[1];
       const b = raster.planes[2];
       if (r === undefined || g === undefined || b === undefined) {
-        throw new Error('RGB PSD is missing a base colour plane');
+        throw new Error('RGB PSD/TIFF is missing a base colour plane');
+      }
+      let sourceIccProfile = raster.iccProfile;
+      if (sourceIccProfile === undefined || sourceIccProfile.byteLength === 0) {
+        if (pdfx4?.assumeSrgbForUntaggedRgb !== true) {
+          throw new Error(
+            'Untagged RGB PSD/TIFF with spot channels has no embedded ICC profile; embed an RGB ICC profile or explicitly enable assumeSrgbForUntaggedRgb (ISO 15930-7:2010 / ISO 15930-1:2001)',
+          );
+        }
+        sourceIccProfile = undefined;
       }
       const cmyk = await transformRgbPlanesToCmykWithIcc(
         { r, g, b },
         raster.width,
         raster.height,
         iccPath,
+        sourceIccProfile !== undefined ? { sourceIccProfile } : undefined,
       );
       return [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
     }
@@ -501,17 +511,21 @@ const buildDeviceNColorSpace = (
   resolved: readonly ResolvedInk[],
   colorantOrder: readonly string[] | undefined,
 ): PDFRef => {
+  const processNames = new Set<string>(PDF_PROCESS_COLORANT_NAMES);
   const colorants: DeviceNColorant[] = [];
   const solidities: Record<string, number> = {};
-
+  const resolvedByName = new Map(resolved.map((ink) => [ink.spotName, ink]));
   const order = colorantOrder ?? resolved.map((ink) => ink.spotName);
-  const spotNames = new Set(resolved.map((ink) => ink.spotName));
+
   for (const name of order) {
-    if (!spotNames.has(name)) {
+    if (processNames.has(name)) {
       colorants.push({ name, type: 'process' });
+      continue;
     }
-  }
-  for (const ink of resolved) {
+    const ink = resolvedByName.get(name);
+    if (ink === undefined) {
+      throw new Error(`DeviceN colorant "${name}" has no resolved ink definition`);
+    }
     colorants.push({
       name: ink.spotName,
       type: 'spot',
@@ -746,9 +760,24 @@ export const emitSpotRasterPdf = async (
 
   const doc = await PDFDocument.create();
   const factory = createPdfColorSpaceFactory(doc, { profile });
-  const { imageRef } = await embedRasterImage(doc, factory, raster, resolved, options?.pdfx4, profile);
+  const { imageRef, smaskRef } = await embedRasterImage(
+    doc,
+    factory,
+    raster,
+    resolved,
+    options?.pdfx4,
+    profile,
+  );
 
   const page = doc.addPage([widthPt, heightPt]);
+  if (profile === 'pdfx4' && smaskRef !== undefined) {
+    const groupDict = doc.context.obj({
+      Type: 'Group',
+      S: 'Transparency',
+      CS: 'DeviceCMYK',
+    });
+    page.node.set(PDFName.of('Group'), groupDict);
+  }
   drawImageOnPage(doc, page, imageRef, widthPt, heightPt);
 
   let succeeded = false;

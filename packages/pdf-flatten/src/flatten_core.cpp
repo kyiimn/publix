@@ -852,6 +852,8 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   std::vector<std::vector<double>> face_colors(nfaces);
   std::vector<std::array<double, 4>> face_cmyk(nfaces);
   std::vector<std::map<std::string, double>> face_spots(nfaces);
+  std::vector<bool> face_has_visual(nfaces, false);
+  std::vector<std::array<double, 4>> face_visual_cmyk(nfaces);
   std::vector<bool> face_overprint(nfaces, false);
   std::vector<int> face_overprint_mode(nfaces, 0);
   std::vector<bool> face_empty(nfaces, true);
@@ -909,7 +911,15 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
             cmyk[i] = (1.0 - o.alpha) * cb + o.alpha * b;
           }
         }
-        // Named spot channels.
+        // Named spot channels (ISO 32000-1:2008 §11.7.4.2):
+        // Only separable, white-preserving blend modes apply to spot colorants.
+        // For Difference, Exclusion, and non-separable blend modes, Normal
+        // shall be substituted on spot channels while process channels keep o.blend.
+        const Blend spot_blend =
+            (o.blend == Blend::kDifference || o.blend == Blend::kExclusion ||
+             IsNonSeparableBlend(o.blend))
+                ? Blend::kNormal
+                : o.blend;
         for (const std::string &sn : spot_names) {
           const auto sit = o.spot_tints.find(sn);
           const bool specified = is_spot_obj && sit != o.spot_tints.end();
@@ -919,9 +929,59 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
           const double cs = specified ? sit->second : 0.0;
           const double cb = spots[sn];
           const double b =
-              o.overprint ? cs
-                          : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
+              o.overprint
+                  ? cs
+                  : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, spot_blend));
           spots[sn] = (1.0 - o.alpha) * cb + o.alpha * b;
+        }
+      }
+      bool needs_visual_cmyk = false;
+      for (const PaintObj &o : stack) {
+        if (o.space == Space::kDeviceN &&
+            (o.blend == Blend::kDifference || o.blend == Blend::kExclusion)) {
+          needs_visual_cmyk = true;
+          break;
+        }
+      }
+      if (needs_visual_cmyk) {
+        std::array<double, 4> visual = {0.0, 0.0, 0.0, 0.0};
+        bool visual_ok = true;
+        for (const PaintObj &o : stack) {
+          std::array<double, 4> src = {0.0, 0.0, 0.0, 0.0};
+          if (o.space == Space::kDeviceN) {
+            if (o.has_process) src = o.cmyk;
+            if (o.alt_space == Space::kCMYK && o.spot_tints.size() == 1 &&
+                o.tint_c0.size() >= 4 && o.tint_c1.size() >= 4) {
+              const double t = o.spot_tints.begin()->second;
+              const double tn = (o.tint_n == 0.0) ? 1.0 : std::pow(t, o.tint_n);
+              for (size_t i = 0; i < 4; ++i) {
+                const double v =
+                    o.tint_c0[i] + (o.tint_c1[i] - o.tint_c0[i]) * tn;
+                src[i] = std::max(0.0, std::min(1.0, src[i] + v));
+              }
+            } else if (!o.has_process) {
+              visual_ok = false;
+              break;
+            }
+          } else {
+            src = o.cmyk;
+          }
+          for (size_t i = 0; i < 4; ++i) {
+            const double cs = src[i];
+            if (o.overprint && o.overprint_mode == 1 && cs == 0.0) {
+              continue;
+            }
+            const double cb = visual[i];
+            const double b =
+                o.overprint
+                    ? cs
+                    : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
+            visual[i] = (1.0 - o.alpha) * cb + o.alpha * b;
+          }
+        }
+        if (visual_ok) {
+          face_visual_cmyk[fid] = visual;
+          face_has_visual[fid] = true;
         }
       }
       face_cmyk[fid] = cmyk;
@@ -1139,6 +1199,8 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       r.is_nchannel = true;
       r.cmyk = face_cmyk[fid];
       r.spot_tints = face_spots[fid];
+      r.has_visual_cmyk = face_has_visual[fid];
+      if (r.has_visual_cmyk) r.visual_cmyk = face_visual_cmyk[fid];
       r.space = Space::kDeviceN;
     } else {
       r.color = face_colors[fid];

@@ -16,9 +16,11 @@ export const PROCESS_COLORANT_ORDER: readonly string[] = Object.freeze([
 ]);
 
 /** Maps a process colourant name to its CMYK channel index (0..3). */
-export const PROCESS_COLORANT_CHANNELS: Readonly<Record<string, 0 | 1 | 2 | 3>> = Object.freeze({
-  Cyan: 0,
-  Magenta: 1,
-  Yellow: 2,
-  Black: 3,
-});
+export const PROCESS_COLORANT_CHANNELS: Readonly<Record<string, 0 | 1 | 2 | 3>> = Object.freeze(
+  Object.assign(Object.create(null) as Record<string, 0 | 1 | 2 | 3>, {
+    Cyan: 0,
+    Magenta: 1,
+    Yellow: 2,
+    Black: 3,
+  }),
+);

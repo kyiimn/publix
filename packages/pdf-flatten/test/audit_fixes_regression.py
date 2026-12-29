@@ -8,6 +8,7 @@ the principled fix in place.
 
 from __future__ import annotations
 
+import glob
 import os
 import re
 import subprocess
@@ -2415,7 +2416,301 @@ def main() -> int:
         assert b"/DeviceCMYK" in q76, "P12.1-5: annotation DeviceRGB was not converted to DeviceCMYK"
         print("PASS [P12.1-5] WU-12.1-03: inherited /Resources page /Annots AP RGB converted to CMYK")
 
-    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 REGRESSION CHECKS PASSED")
+        # ============================================================
+        # Patch 13 regression checks (WU-13-01 ~ WU-13-05)
+        # ============================================================
+
+        # 77. WU-13-01: escaped /Subtype /Im#61ge + /BitsPerComponent 16 is
+        #     recognized as an Image and rejected.
+        pdf77 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q 1 0 0 1 0 0 cm /Im1 Do Q\n"),
+            stream_obj(b"\x00\x00",
+                       b"/Type /XObject /Subtype /Im#61ge /Width 1 /Height 1 "
+                       b"/ColorSpace /DeviceGray /BitsPerComponent 16"),
+        ])
+        r77, _ = run_flatten(bin_path, tmp, "p13_escaped_image_bpc16", pdf77)
+        assert r77.returncode != 0, "P13-1: escaped /Subtype /Im#61ge 16-bit image was accepted"
+        assert "BitsPerComponent" in r77.stderr, (
+            f"P13-1: expected /BitsPerComponent rejection, got: {r77.stderr!r}"
+        )
+        print("PASS [P13-1] WU-13-01: escaped /Subtype /Im#61ge BPC16 rejected")
+
+        # 78. WU-13-01: escaped /Subtype /F#6frm DeviceRGB content is flattened.
+        pdf78 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /XObject << /Fm1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q 1 0 0 1 0 0 cm /Fm1 Do Q\n"),
+            stream_obj(b"q 1 0 0 rg 10 10 60 60 re f Q\n",
+                       b"/Type /XObject /Subtype /F#6frm /BBox [0 0 100 100] "
+                       b"/Resources << >>"),
+        ])
+        r78, out78 = run_flatten(bin_path, tmp, "p13_escaped_form_rgb", pdf78)
+        assert r78.returncode == 0, f"P13-2: escaped /Subtype /F#6frm failed: {r78.stderr}"
+        q78 = to_qdf(tmp, "p13_escaped_form_rgb", out78)
+        assert_x1a_clean("P13-2", q78)
+        assert b"1 0 0 rg" not in q78, "P13-2: escaped Form DeviceRGB content remained"
+        assert b"/DeviceCMYK" in q78, "P13-2: escaped Form DeviceRGB was not converted to CMYK"
+        print("PASS [P13-2] WU-13-01: escaped /Subtype /F#6frm DeviceRGB converted")
+
+        # 79. WU-13-01: escaped Image/Form subtypes and escaped Group /S
+        #     Transparency are all detected as transparent and flattened.
+        smask78 = zlib.compress(bytes([128]))
+        rgb78 = zlib.compress(bytes([255, 0, 0]))
+        pdf79a = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q 60 0 0 60 20 20 cm /Im1 Do Q\n"),
+            stream_obj(rgb78,
+                       b"/Type /XObject /Subtype /Im#61ge /Width 1 /Height 1 "
+                       b"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 6 0 R"),
+            stream_obj(smask78,
+                       b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                       b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+        ])
+        r79a, out79a = run_flatten(bin_path, tmp, "p13_escaped_image_smask", pdf79a)
+        assert r79a.returncode == 0, f"P13-3a escaped image SMask failed: {r79a.stderr}"
+        assert "transparent=1" in r79a.stdout, (
+            f"P13-3a: escaped Image /SMask not detected as transparency: {r79a.stdout!r}"
+        )
+        q79a = to_qdf(tmp, "p13_escaped_image_smask", out79a)
+        assert_x1a_clean("P13-3a", q79a)
+        assert b"/SMask" not in q79a, "P13-3a: escaped Image /SMask remained"
+
+        pdf79b = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /XObject << /Fm1 5 0 R >> /ExtGState << /GS1 7 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(b"q /GS1 gs /Fm1 Do Q\n"),
+            stream_obj(b"q 0 0 0 1 k 10 10 60 60 re f Q\n",
+                       b"/Type /XObject /Subtype /F#6frm /BBox [0 0 100 100] "
+                       b"/Group << /S /Transparency /CS /DeviceGray /I true >> /Resources << >>"),
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r79b, out79b = run_flatten(bin_path, tmp, "p13_escaped_form_group_ca", pdf79b)
+        assert r79b.returncode == 0, f"P13-3b escaped Form Group/ca failed: {r79b.stderr}"
+        assert "transparent=1" in r79b.stdout, (
+            f"P13-3b: escaped Form Group/ca not detected as transparency: {r79b.stdout!r}"
+        )
+        q79b = to_qdf(tmp, "p13_escaped_form_group_ca", out79b)
+        assert_x1a_clean("P13-3b", q79b)
+
+        pdf79c = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> "
+            b"/Group << /S /Tr#61nsparency /I true >> /Contents 4 0 R >>",
+            stream_obj(b"q 0 0 0 1 k 10 10 60 60 re f Q\n"),
+        ])
+        r79c, out79c = run_flatten(bin_path, tmp, "p13_escaped_group_s", pdf79c)
+        assert r79c.returncode == 0, f"P13-3c escaped Group /S failed: {r79c.stderr}"
+        assert "transparent=1" in r79c.stdout, (
+            f"P13-3c: escaped Group /S Transparency not detected: {r79c.stdout!r}"
+        )
+        q79c = to_qdf(tmp, "p13_escaped_group_s", out79c)
+        assert_x1a_clean("P13-3c", q79c)
+        print("PASS [P13-3] WU-13-01: escaped Image/Form/Group transparency detected and flattened")
+
+        # 80. WU-13-02: nested /JS at 20 levels is rejected; 70-level nesting
+        #     exceeds the depth limit and fails closed.
+        for depth, expected_msg in ((20, "JavaScript"), (70, "nesting depth")):
+            nested = b"<< /JS (app.alert(1)) >>"
+            for _ in range(depth):
+                nested = b"<< /A " + nested + b" >>"
+            pdf80 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << >> /Foo " + nested + b" /Contents 4 0 R >>",
+                stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            ])
+            r80, _ = run_flatten(bin_path, tmp, f"p13_nested_js_{depth}", pdf80)
+            assert r80.returncode != 0, f"P13-4: nested /JS depth {depth} was accepted"
+            assert expected_msg in r80.stderr, (
+                f"P13-4 depth {depth}: expected {expected_msg!r}, got: {r80.stderr!r}"
+            )
+        print("PASS [P13-4] WU-13-02: 20-level /JS rejected and 70-level nesting fail-closed")
+
+        # 81. WU-13-03: preserve-mode Difference/Exclusion spot plates survive
+        #     and both tiffsep and tiff32nc match the original GS rendering.
+        def blend_spot_pdf(bm_name: bytes) -> bytes:
+            return build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+                b"/Resources << /ColorSpace << /CS1 5 0 R >> /ExtGState << /GS1 6 0 R >> >> "
+                b"/Contents 4 0 R >>",
+                stream_obj(
+                    b"q 0.5 0 0 0 k 0 0 200 200 re f Q\n"
+                    b"q /GS1 gs /CS1 cs 1 scn 0 0 200 200 re f Q\n"
+                ),
+                b"[/Separation /PANTONE#20485#20C /DeviceCMYK 7 0 R]",
+                b"<< /Type /ExtGState /BM /" + bm_name + b" >>",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+            ])
+
+        for bm_name in (b"Difference", b"Exclusion"):
+            tag = f"p13_blend_{bm_name.decode().lower()}"
+            pdf81 = blend_spot_pdf(bm_name)
+            r81, out81 = run_flatten(
+                bin_path, tmp, tag, pdf81, extra_args=["--spot-policy", "preserve"],
+            )
+            assert r81.returncode == 0, f"P13-5 {bm_name.decode()} failed: {r81.stderr}"
+            q81 = to_qdf(tmp, tag, out81)
+            assert b"0.5 1 1 1 1 scn" in q81, (
+                f"P13-5 {bm_name.decode()}: process C=.5,M=1,Y=1,K=1 + spot 100% missing"
+            )
+            in81_path = os.path.join(tmp, f"{tag}.in.pdf")
+            # tiffsep separation plates: process C=.5/M=Y=K=1 and PANTONE 100%.
+            plate_dirs = {}
+            for label, path in (("in", in81_path), ("out", out81)):
+                d = os.path.join(tmp, f"{tag}_{label}_sep")
+                os.makedirs(d, exist_ok=True)
+                subprocess.run(
+                    ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiffsep", "-r72",
+                     f"-sOutputFile={os.path.join(d, 'o.tif')}", path],
+                    check=True,
+                )
+                plate_dirs[label] = d
+            in_files = sorted(__import__("glob").glob(os.path.join(plate_dirs["in"], "o(*).tif")))
+            out_files = sorted(__import__("glob").glob(os.path.join(plate_dirs["out"], "o(*).tif")))
+            assert [os.path.basename(f) for f in in_files] == [os.path.basename(f) for f in out_files], (
+                f"P13-5 {bm_name.decode()}: separation plate set changed"
+            )
+            for in_f, out_f in zip(in_files, out_files):
+                im_in = Image.open(in_f).convert("L")
+                im_out = Image.open(out_f).convert("L")
+                max_delta = max(abs(a - b) for a, b in zip(im_in.getdata(), im_out.getdata()))
+                assert max_delta <= 1, (
+                    f"P13-5 {bm_name.decode()}: plate {os.path.basename(in_f)} delta {max_delta} > 1/255"
+                )
+            spot_plate = next(
+                f for f in out_files if "PANTONE 485 C" in os.path.basename(f)
+            )
+            spot_px = Image.open(spot_plate).convert("L").getpixel((100, 100))
+            assert spot_px == 0, (
+                f"P13-5 {bm_name.decode()}: PANTONE 485 C plate is not 100% ink: {spot_px}"
+            )
+            # tiff32nc composite must match original GS rendering within 1/255.
+            for label, path in (("in", in81_path), ("out", out81)):
+                tif = os.path.join(tmp, f"{tag}_{label}_32.tif")
+                subprocess.run(
+                    ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+                     f"-sOutputFile={tif}", path],
+                    check=True,
+                )
+            im_in32 = Image.open(os.path.join(tmp, f"{tag}_in_32.tif")).convert("CMYK")
+            im_out32 = Image.open(os.path.join(tmp, f"{tag}_out_32.tif")).convert("CMYK")
+            max_delta32 = max(
+                abs(a - b)
+                for pa, pb in zip(im_in32.getdata(), im_out32.getdata())
+                for a, b in zip(pa, pb)
+            )
+            assert max_delta32 <= 1, (
+                f"P13-5 {bm_name.decode()}: tiff32nc composite delta {max_delta32} > 1/255"
+            )
+        print("PASS [P13-5] WU-13-03: Difference/Exclusion spot plates preserved and composites match GS")
+
+        # 82. WU-13-05: Catalog /Encrypt and duplicate /S keys fail closed.
+        pdf82a = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R /Encrypt 5 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            b"<< >>",
+        ])
+        r82a, _ = run_flatten(bin_path, tmp, "p13_catalog_encrypt", pdf82a)
+        assert r82a.returncode != 0, "P13-6: Catalog /Encrypt was accepted"
+        assert "forbids /Encrypt" in r82a.stderr, (
+            f"P13-6: expected /Encrypt rejection, got: {r82a.stderr!r}"
+        )
+        for tag, open_action in (
+            ("js_uri", b"<< /S /JavaScript /S /URI >>"),
+            ("uri_js", b"<< /S /URI /S /JavaScript >>"),
+        ):
+            pdf82b = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R /OpenAction " + open_action + b" >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>",
+                stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            ])
+            r82b, _ = run_flatten(bin_path, tmp, f"p13_duplicate_s_{tag}", pdf82b)
+            assert r82b.returncode != 0, f"P13-6: duplicate /S ({tag}) was accepted"
+            assert "JavaScript" in r82b.stderr, (
+                f"P13-6 duplicate /S ({tag}): expected JavaScript rejection, got: {r82b.stderr!r}"
+            )
+        print("PASS [P13-6] WU-13-05: Catalog /Encrypt and duplicate /S keys rejected")
+
+        # 83. WU-13-04: inline /Resources without /ColorSpace receives /DN1
+        #     inside /Resources (not at Page top level).
+        img83 = zlib.compress(bytes([0, 255]))
+        smask83 = zlib.compress(bytes([128, 128]))
+        pdf83 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 100] "
+            b"/Resources << /ExtGState << /GS1 9 0 R >> /XObject << /Im1 5 0 R >> "
+            b"/Font << /F1 8 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(
+                b"q 0 0 0 1 k BT /F1 12 Tf 1 0 0 1 200 40 Tm (KEEP) Tj ET Q\n"
+                b"q 20 0 0 20 10 10 cm /Im1 Do Q\n"
+            ),
+            stream_obj(img83,
+                       b"/Type /XObject /Subtype /Image /Width 2 /Height 1 "
+                       b"/ColorSpace [/Separation /PANTONE#20485#20C /DeviceCMYK 6 0 R] "
+                       b"/BitsPerComponent 8 /Filter /FlateDecode /SMask 7 0 R"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+            stream_obj(smask83,
+                       b"/Type /XObject /Subtype /Image /Width 2 /Height 1 "
+                       b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"<< /Type /ExtGState /ca 1 >>",
+        ])
+        r83, out83 = run_flatten(
+            bin_path, tmp, "p13_inline_resources_dn1", pdf83,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r83.returncode == 0, f"P13-7 inline Resources DN1 failed: {r83.stderr}"
+        q83 = to_qdf(tmp, "p13_inline_resources_dn1", out83)
+        page_match = re.search(rb"3 0 obj\n(.*?)\nendobj", q83, re.S)
+        assert page_match is not None, "P13-7: page object missing"
+        page_body = page_match.group(1)
+        res_match = re.search(rb"/Resources <<", page_body)
+        assert res_match is not None, "P13-7: page /Resources missing"
+        res_start = page_body.find(b"<<", res_match.start())
+        res_body = extract_pdf_dict_at(page_body, res_start)
+        depth = 0
+        res_end = res_start
+        while res_end + 1 < len(page_body):
+            if page_body[res_end : res_end + 2] == b"<<":
+                depth += 1
+                res_end += 2
+            elif page_body[res_end : res_end + 2] == b">>":
+                depth -= 1
+                res_end += 2
+                if depth == 0:
+                    break
+            else:
+                res_end += 1
+        assert re.search(rb"/ColorSpace <<(?:(?!>>).)*?/DN\d+ \d+ 0 R", res_body, re.S), (
+            f"P13-7: /DN1 was not inserted inside inline /Resources: {res_body!r}"
+        )
+        page_without_res = page_body[:res_start] + page_body[res_end:]
+        assert b"/ColorSpace" not in page_without_res, (
+            "P13-7: /ColorSpace leaked to Page top level"
+        )
+        print("PASS [P13-7] WU-13-04: inline /Resources receives /DN1 inside /ColorSpace")
+
+    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 REGRESSION CHECKS PASSED")
     return 0
 
 
