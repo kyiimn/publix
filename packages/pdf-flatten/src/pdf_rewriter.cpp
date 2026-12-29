@@ -5312,10 +5312,18 @@ std::string ResolvePdfDictValueCopy(std::string_view val,
 
 
 /// Returns true when a decoded content stream contains a DeviceRGB colour
-/// operator (`rg`/`RG` or `/DeviceRGB cs|CS`), including inline-image headers.
+/// operator (`rg`/`RG`, `/DeviceRGB cs|CS` including 16-hex-escaped names such
+/// as `/Device#52GB`, or `/RGB` abbreviations), including inline-image headers.
 /// String literals and comments are tokenized as single tokens, so payload text
 /// such as `(1 0 0 rg)` cannot trigger a false positive.
+///
+/// @param decoded_stream Decoded PDF content stream bytes.
+/// @returns True when any DeviceRGB colour operator is present.
+/// @throws This function does not throw.
 bool StreamContainsDeviceRgbOp(std::string_view decoded_stream) {
+  const auto unescape_name = [](std::string_view t) -> std::string {
+    return (!t.empty() && t[0] == '/') ? UnescapePdfName(t) : std::string(t);
+  };
   const std::vector<std::string> tokens = Tokenize(decoded_stream);
   std::string prev_token;
   enum class InlineState { kNone, kHeader, kData };
@@ -5332,12 +5340,13 @@ bool StreamContainsDeviceRgbOp(std::string_view decoded_stream) {
         inline_key.clear();
         continue;
       }
-      if (tok == "/CS" || tok == "/ColorSpace") {
-        inline_key = tok;
+      const std::string uname = unescape_name(tok);
+      if (uname == "/CS" || uname == "/ColorSpace") {
+        inline_key = uname;
         continue;
       }
       if (!inline_key.empty() &&
-          (tok == "/DeviceRGB" || tok == "/RGB")) {
+          (uname == "/DeviceRGB" || uname == "/RGB")) {
         return true;
       }
       inline_key.clear();
@@ -5350,8 +5359,10 @@ bool StreamContainsDeviceRgbOp(std::string_view decoded_stream) {
       continue;
     }
     if (tok == "rg" || tok == "RG") return true;
-    if ((tok == "cs" || tok == "CS") && prev_token == "/DeviceRGB") {
-      return true;
+    if ((tok == "cs" || tok == "CS") && !prev_token.empty() &&
+        prev_token[0] == '/') {
+      const std::string prev_name = UnescapePdfName(prev_token);
+      if (prev_name == "/DeviceRGB" || prev_name == "/RGB") return true;
     }
     prev_token = tok;
   }
@@ -5713,18 +5724,19 @@ bool ScanAnnotAppearanceValueForSpot(
 bool PageResourcesContainSpot(int page_oid, std::vector<Obj>* objs,
                               std::map<std::string, ColorSpaceInfo>* discovered = nullptr) {
   if (objs == nullptr) return false;
-  Obj* cur = FindObj(objs, page_oid);
-  if (cur == nullptr) return false;
+  Obj* const page_obj = FindObj(objs, page_oid);
+  if (page_obj == nullptr) return false;
   std::string res_raw;
-  for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+  Obj* res_cur = page_obj;
+  for (int depth = 0; depth < 32 && res_cur != nullptr; ++depth) {
     size_t rvs = 0, rve = 0;
-    if (FindTopLevelDictValue(cur->dict, "/Resources", &rvs, &rve)) {
-      res_raw = cur->dict.substr(rvs, rve - rvs);
+    if (FindTopLevelDictValue(res_cur->dict, "/Resources", &rvs, &rve)) {
+      res_raw = res_cur->dict.substr(rvs, rve - rvs);
       break;
     }
-    const int parent = FindRef(cur->dict, "/Parent");
+    const int parent = FindRef(res_cur->dict, "/Parent");
     if (parent < 0) break;
-    cur = FindObj(objs, parent);
+    res_cur = FindObj(objs, parent);
   }
   bool any_found = false;
   std::unordered_set<int> visited;
@@ -5733,7 +5745,7 @@ bool PageResourcesContainSpot(int page_oid, std::vector<Obj>* objs,
         ScanResourceTreeForSpot(res_raw, objs, &visited, 0, discovered);
   }
   std::vector<std::string> annots;
-  if (GetPageAnnotationEntries(cur->dict, objs, &annots)) {
+  if (GetPageAnnotationEntries(page_obj->dict, objs, &annots)) {
     for (const std::string& entry : annots) {
       int annot_oid = -1;
       const std::string annot_dict =
@@ -5899,12 +5911,17 @@ bool ScanAnnotAppearanceValueForDeviceRgb(std::string_view ap_val,
 
 /// True when a page's content stream, reachable Form/Pattern resources, or
 /// annotation appearance streams contain DeviceRGB operators.
+///
+/// @param page_oid OID of the page object.
+/// @param objs     Parsed document objects.
+/// @returns True when any page content/resource/annotation stream uses DeviceRGB.
+/// @throws This function does not throw.
 bool PageUsesDeviceRgb(int page_oid, std::vector<Obj>* objs) {
   if (objs == nullptr) return false;
-  Obj* cur = FindObj(objs, page_oid);
-  if (cur == nullptr) return false;
+  Obj* const page_obj = FindObj(objs, page_oid);
+  if (page_obj == nullptr) return false;
   std::set<int> content_oids;
-  CollectPageContentStreamOids(cur->dict, objs, &content_oids);
+  CollectPageContentStreamOids(page_obj->dict, objs, &content_oids);
   for (const int oid : content_oids) {
     Obj* co = FindObj(objs, oid);
     if (co == nullptr || !co->is_stream) continue;
@@ -5915,23 +5932,23 @@ bool PageUsesDeviceRgb(int page_oid, std::vector<Obj>* objs) {
     }
   }
   std::string res_raw;
-  for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+  Obj* res_cur = page_obj;
+  for (int depth = 0; depth < 32 && res_cur != nullptr; ++depth) {
     size_t rvs = 0, rve = 0;
-    if (FindTopLevelDictValue(cur->dict, "/Resources", &rvs, &rve)) {
-      res_raw = cur->dict.substr(rvs, rve - rvs);
+    if (FindTopLevelDictValue(res_cur->dict, "/Resources", &rvs, &rve)) {
+      res_raw = res_cur->dict.substr(rvs, rve - rvs);
       break;
     }
-    const int parent = FindRef(cur->dict, "/Parent");
+    const int parent = FindRef(res_cur->dict, "/Parent");
     if (parent < 0) break;
-    cur = FindObj(objs, parent);
+    res_cur = FindObj(objs, parent);
   }
   if (!res_raw.empty()) {
     std::unordered_set<int> visited;
     if (ResourceTreeUsesDeviceRgb(res_raw, objs, &visited, 0)) return true;
   }
   std::vector<std::string> annots;
-  if (GetPageAnnotationEntries(cur != nullptr ? cur->dict : std::string_view(),
-                               objs, &annots)) {
+  if (GetPageAnnotationEntries(page_obj->dict, objs, &annots)) {
     for (const std::string& entry : annots) {
       int annot_oid = -1;
       const std::string annot_dict =
@@ -6447,8 +6464,8 @@ bool ValidateNoDanglingColorSpaceRefs(const std::vector<Obj>* objs,
       if ((tok == "cs" || tok == "CS") && !prev.empty() && prev[0] == '/') {
         const std::string name = UnescapePdfName(prev);
         const bool standard = name == "/DeviceGray" || name == "/DeviceCMYK" ||
-                              name == "/DeviceRGB" || name == "/Pattern" ||
-                              name == "/G" || name == "/RGB" || name == "/CMYK";
+                              name == "/Pattern" || name == "/G" ||
+                              name == "/CMYK";
         if (!standard &&
             !ResourceColorSpaceMapContainsName(
                 res, name, const_cast<std::vector<Obj>*>(objs))) {
@@ -6506,6 +6523,77 @@ bool ValidatePdfx1aNoDeviceRgbOps(const std::vector<Obj>& objs,
       }
       return false;
     }
+  }
+  return true;
+}
+
+/// Recursively checks a direct PDF dictionary/array value for PDF/X-1a
+/// forbidden structure keys: `/OPI`, `/JS`, `/S /JavaScript` (including
+/// 16-hex-escaped action names), and `/XFA`.
+///
+/// @param val       Direct PDF value bytes (leading whitespace/comments allowed).
+/// @param depth     Current recursion depth (bounded to 16 to stop malformed recursion).
+/// @param error_out Receives an explicit failure reason when a forbidden key is found.
+/// @returns True when no forbidden keys are present (or depth exceeds the guard).
+/// @throws This function does not throw.
+bool ValidateDictOrArrayNoForbiddenKeys(std::string_view val, int depth,
+                                        std::string* error_out) {
+  if (depth > 16) return true;
+  const size_t p = SkipPdfSpacesAndComments(val, 0);
+  if (p >= val.size()) return true;
+  const std::string_view view = val.substr(p);
+  if (view.size() >= 2 && view[0] == '<' && view[1] == '<') {
+    size_t vs = 0, ve = 0;
+    if (FindTopLevelDictValue(view, "/OPI", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /OPI entries (ISO 15930-1:2001 §6.1.12)";
+      }
+      return false;
+    }
+    if (FindTopLevelDictValue(view, "/JS", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
+      }
+      return false;
+    }
+    std::string action_name;
+    if (TopLevelDictName(view, "/S", &action_name) &&
+        UnescapePdfName("/" + action_name) == "/JavaScript") {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
+      }
+      return false;
+    }
+    if (FindTopLevelDictValue(view, "/XFA", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /AcroForm /XFA (ISO 15930-1:2001)";
+      }
+      return false;
+    }
+    bool forbidden_found = false;
+    VisitContainerValues(view, [&](std::string_view child) {
+      if (!ValidateDictOrArrayNoForbiddenKeys(child, depth + 1, error_out)) {
+        forbidden_found = true;
+        return false;
+      }
+      return true;
+    });
+    return !forbidden_found;
+  }
+  if (view[0] == '[') {
+    bool forbidden_found = false;
+    VisitContainerValues(view, [&](std::string_view elem) {
+      if (!ValidateDictOrArrayNoForbiddenKeys(elem, depth + 1, error_out)) {
+        forbidden_found = true;
+        return false;
+      }
+      return true;
+    });
+    return !forbidden_found;
   }
   return true;
 }
@@ -6571,28 +6659,7 @@ bool ValidatePdfx1aForbiddenStructures(const std::vector<Obj>* objs,
     }
   }
   for (const Obj& o : *objs) {
-    size_t vs = 0, ve = 0;
-    if (FindTopLevelDictValue(o.dict, "/OPI", &vs, &ve)) {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /OPI entries (ISO 15930-1:2001 §6.1.12)";
-      }
-      return false;
-    }
-    if (FindTopLevelDictValue(o.dict, "/JS", &vs, &ve)) {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
-      }
-      return false;
-    }
-    std::string action_name;
-    if (TopLevelDictName(o.dict, "/S", &action_name) &&
-        action_name == "JavaScript") {
-      if (error_out != nullptr) {
-        *error_out =
-            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
-      }
+    if (!ValidateDictOrArrayNoForbiddenKeys(o.dict, 0, error_out)) {
       return false;
     }
     std::string subtype;

@@ -137,7 +137,14 @@ export type Pdfx4Options = {
   missingFontPolicy?: MissingFontPolicy;
   /** Defaults to `convert-to-process` (CTS 4-plate TIFF compatible). */
   spotColorPolicy?: SpotColorPolicy;
-  /** Assign standard IEC 61966-2.1 sRGB ICC profile to untagged RGB rasters before CMYK conversion. Defaults to `true`. */
+  /**
+   * Assign standard IEC 61966-2.1 sRGB ICC profile to untagged RGB rasters before
+   * CMYK conversion, logging structured warning `R-ARTWORK-UNTAGGED-RGB`.
+   * `renderPdf` defaults this to `true` as the DTP publication pipeline default
+   * for ordinary unprofiled web/photo RGB images. Low-level APIs
+   * (`image-to-pdf.ts`, `psd-tiff-spot-parser.ts`) default to `false`
+   * (fail-closed) and require explicit opt-in.
+   */
   assumeSrgbForUntaggedRgb?: boolean;
   /** Reject non-PDF legacy Adobe Illustrator (.ai) files instead of bypassing AD-7 RGB probe. Defaults to `false`. */
   rejectLegacyAi?: boolean;

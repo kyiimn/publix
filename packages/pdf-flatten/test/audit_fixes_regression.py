@@ -2319,7 +2319,103 @@ def main() -> int:
             assert f"/{tag}".encode() not in q71, f"WU-12-06: inline /{tag} was not removed"
         print("PASS [P12-11] WU-12-06: inline ExtGState /HT /RI /HTP scrubbed")
 
-    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 REGRESSION CHECKS PASSED")
+        # ============================================================
+        # Patch 12.1 hotfix regression checks (WU-12.1-01 ~ WU-12.1-04)
+        # ============================================================
+
+        # 72. WU-12.1-01: 16-hex-escaped DeviceRGB name in `cs` is detected
+        #     and converted to CMYK instead of taking the opaque fast path.
+        pdf72 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q /Device#52GB cs 1 0 0 sc 10 10 80 80 re f Q\n"),
+        ])
+        r72, out72 = run_flatten(bin_path, tmp, "p121_escaped_device_rgb_cs", pdf72)
+        assert r72.returncode == 0, f"P12.1-1 escaped /DeviceRGB cs failed: {r72.stderr}"
+        q72 = to_qdf(tmp, "p121_escaped_device_rgb_cs", out72)
+        assert_x1a_clean("P12.1-1", q72)
+        assert b"/DeviceRGB" not in q72, "P12.1-1: /DeviceRGB remained in output"
+        assert b"/Device#52GB" not in q72, "P12.1-1: escaped /Device#52GB remained in output"
+        assert b"/DeviceCMYK" in q72, "P12.1-1: escaped DeviceRGB page was not converted to DeviceCMYK"
+        im72 = render_tiff32nc(tmp, "p121_escaped_device_rgb_cs", out72)
+        px72 = list(im72.getpixel((50, 50)))
+        assert px72[1] > 50 and px72[2] > 50, (
+            f"P12.1-1: RGB red was not converted to CMYK magenta/yellow: {px72}"
+        )
+        print("PASS [P12.1-1] WU-12.1-01: escaped /Device#52GB cs converted to CMYK")
+
+        # 73. WU-12.1-01: escaped inline-image CS/DeviceRGB is detected/rejected.
+        pdf73 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q BI /W 1 /H 1 /C#53 /Device#52GB /BPC 8 ID \xff\x01\x02 EI Q\n"),
+        ])
+        r73, _ = run_flatten(bin_path, tmp, "p121_inline_escaped_rgb", pdf73)
+        assert r73.returncode != 0, "P12.1-2: escaped inline image DeviceRGB was accepted"
+        assert "inline image" in r73.stderr, (
+            f"P12.1-2: expected inline image rejection, got: {r73.stderr!r}"
+        )
+        print("PASS [P12.1-2] WU-12.1-01: escaped inline image /C#53 /Device#52GB rejected")
+
+        # 74. WU-12.1-02: nested inline annotation /A JavaScript action is rejected.
+        pdf74 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Annots [5 0 R] /Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            b"<< /Type /Annot /Subtype /Square /Rect [20 20 80 80] "
+            b"/A << /S /JavaScript /JS (app.alert(1)) >> >>",
+        ])
+        r74, _ = run_flatten(bin_path, tmp, "p121_annot_inline_action", pdf74)
+        assert r74.returncode != 0, "P12.1-3: inline annotation /A JavaScript was accepted"
+        assert "JavaScript" in r74.stderr, (
+            f"P12.1-3: expected JavaScript rejection, got: {r74.stderr!r}"
+        )
+        print("PASS [P12.1-3] WU-12.1-02: annotation inline /A JavaScript rejected")
+
+        # 75. WU-12.1-02: page inline /AA with escaped /S /Java#53cript is rejected.
+        pdf75 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/AA << /O << /S /Java#53cript /JS (1) >> >> "
+            b"/Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+        ])
+        r75, _ = run_flatten(bin_path, tmp, "p121_page_inline_aa", pdf75)
+        assert r75.returncode != 0, "P12.1-4: page inline /AA JavaScript was accepted"
+        assert "JavaScript" in r75.stderr, (
+            f"P12.1-4: expected JavaScript rejection, got: {r75.stderr!r}"
+        )
+        print("PASS [P12.1-4] WU-12.1-02: page inline /AA escaped /S /Java#53cript rejected")
+
+        # 76. WU-12.1-03: page inheriting /Resources from parent /Pages still has
+        #     its /Annots /AP /N DeviceRGB checked and converted to CMYK.
+        pdf76 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << >> >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Annots [5 0 R] /Contents 4 0 R >>",
+            stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            b"<< /Type /Annot /Subtype /Square /Rect [20 20 80 80] /F 4 "
+            b"/AP << /N 6 0 R >> >>",
+            stream_obj(b"q 1 0 0 rg 20 20 60 60 re f Q\n",
+                       b"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << >>"),
+        ])
+        r76, out76 = run_flatten(bin_path, tmp, "p121_inherited_res_annot_rgb", pdf76)
+        assert r76.returncode == 0, f"P12.1-5 inherited resources annot RGB failed: {r76.stderr}"
+        q76 = to_qdf(tmp, "p121_inherited_res_annot_rgb", out76)
+        assert_x1a_clean("P12.1-5", q76)
+        assert b"/DeviceRGB" not in q76, "P12.1-5: /DeviceRGB remained in output"
+        assert b"/DeviceCMYK" in q76, "P12.1-5: annotation DeviceRGB was not converted to DeviceCMYK"
+        print("PASS [P12.1-5] WU-12.1-03: inherited /Resources page /Annots AP RGB converted to CMYK")
+
+    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 REGRESSION CHECKS PASSED")
     return 0
 
 

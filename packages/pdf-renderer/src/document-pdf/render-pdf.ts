@@ -2142,6 +2142,9 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       spotColorPolicy: pdfxMode.spotColorPolicy ?? 'convert-to-process',
       missingGlyphPolicy: pdfxMode.missingGlyphPolicy ?? 'error',
       missingFontPolicy: pdfx?.missingFontPolicy ?? pdfx1a?.missingFontPolicy ?? 'fallback',
+      // renderPdf intentionally defaults untagged RGB to sRGB ICC -> OutputIntent
+      // CMYK (with R-ARTWORK-UNTAGGED-RGB warning), unlike the low-level
+      // image-to-pdf/psd-tiff parsers whose default is false (fail-closed).
       assumeSrgbForUntaggedRgb: (pdfx?.assumeSrgbForUntaggedRgb ?? pdfx1a?.assumeSrgbForUntaggedRgb) ?? true,
       rejectLegacyAi: (pdfx?.rejectLegacyAi ?? pdfx1a?.rejectLegacyAi) ?? false,
       jpxPolicy: pdfx?.jpxPolicy ?? 'reencode',

@@ -1467,16 +1467,22 @@ const buildColorizedSnippet = async (
   const image = buildColorizedImage(pdfDoc, source, resolved, inkPlan, profile);
 
   const saveAndLintColorized = async (doc: PDFDocument): Promise<string> => {
+    const pdfx4OutputIntentProfileId = profile === 'pdfx4'
+      ? lintArtwork?.outputIntentProfileId
+      : undefined;
+    if (profile === 'pdfx4' && (pdfx4OutputIntentProfileId === undefined || pdfx4OutputIntentProfileId.trim() === '')) {
+      throw new Error('PDF/X-4 colorized snippet linting requires artwork.pdfx4.outputIntentProfileId');
+    }
     const finalBytes = await doc.save();
     await fs.writeFile(finalPdfPath, finalBytes);
-    if (profile === 'pdfx4') {
+    if (profile === 'pdfx4' && pdfx4OutputIntentProfileId !== undefined) {
       const lintColorSpace = lintArtwork?.targetColorSpace === 'Gray'
         ? 'DeviceGray'
         : lintArtwork?.targetColorSpace === 'RGB'
           ? 'DeviceRGB'
           : 'DeviceCMYK';
       const violations = await lintPdfx4ArtworkFile(finalBytes, {
-        outputIntentProfileId: lintArtwork?.outputIntentProfileId ?? '',
+        outputIntentProfileId: pdfx4OutputIntentProfileId,
         profile: 'pdfx4',
         outputIntentColorSpace: lintColorSpace,
         ...(lintArtwork?.spotColorPolicy !== undefined && { spotColorPolicy: lintArtwork.spotColorPolicy }),

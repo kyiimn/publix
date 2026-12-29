@@ -1612,6 +1612,87 @@ int main() {
       return fail("WU-10.1-08: wrapped spot resource was not pruned");
     }
   }
+  {
+    // WU-12.1-01: escaped PDF names and /RGB abbreviations in cs/CS and
+    // inline-image headers must be detected as DeviceRGB operators.
+    if (!StreamContainsDeviceRgbOp("q /Device#52GB cs 1 0 0 sc 0 0 10 10 re f Q") ||
+        !StreamContainsDeviceRgbOp("q /RGB cs 1 0 0 sc 0 0 10 10 re f Q") ||
+        !StreamContainsDeviceRgbOp("q /Device#52GB CS 1 0 0 SC 0 0 10 10 re S Q") ||
+        !StreamContainsDeviceRgbOp("BI /W 1 /H 1 /C#53 /Device#52GB /BPC 8 ID \x01\x02\x03 EI") ||
+        !StreamContainsDeviceRgbOp("BI /W 1 /H 1 /CS /RGB /BPC 8 ID \x01\x02\x03 EI") ||
+        StreamContainsDeviceRgbOp("q 0 0 0 1 k (1 0 0 rg) Tj Q")) {
+      return fail("WU-12.1-01: escaped/abbreviated DeviceRGB detection failed");
+    }
+  }
+  {
+    // WU-12.1-02: forbidden structure keys nested in dictionaries/arrays must
+    // be rejected; malformed containers remain safe (no false rejection).
+    std::vector<Obj> objs;
+    Obj annot;
+    annot.oid = 1;
+    annot.dict =
+        "<< /Type /Annot /A << /S /JavaScript /JS (app.alert(1)) >> >>";
+    objs = {annot};
+    std::string err;
+    if (ValidatePdfx1aForbiddenStructures(&objs, -1, &err) ||
+        err.find("JavaScript") == std::string::npos) {
+      return fail("WU-12.1-02: nested /A JavaScript was not rejected");
+    }
+    Obj page;
+    page.oid = 2;
+    page.dict = "<< /Type /Page /AA << /O << /S /Java#53cript >> >> >>";
+    objs = {page};
+    err.clear();
+    if (ValidatePdfx1aForbiddenStructures(&objs, -1, &err) ||
+        err.find("JavaScript") == std::string::npos) {
+      return fail("WU-12.1-02: nested /AA escaped /S was not rejected");
+    }
+    Obj opi;
+    opi.oid = 3;
+    opi.dict = "<< /Foo [ << /Bar << /OPI << /1.3 << >> >> >> >> ] >>";
+    objs = {opi};
+    err.clear();
+    if (ValidatePdfx1aForbiddenStructures(&objs, -1, &err) ||
+        err.find("/OPI") == std::string::npos) {
+      return fail("WU-12.1-02: nested /OPI array entry was not rejected");
+    }
+    Obj bad_ap;
+    bad_ap.oid = 4;
+    bad_ap.dict = "<< /Type /Annot /AP << /N << >>";
+    objs = {bad_ap};
+    err.clear();
+    if (!ValidatePdfx1aForbiddenStructures(&objs, -1, &err)) {
+      return fail("WU-12.1-02: malformed annotation AP was wrongly rejected");
+    }
+  }
+  {
+    // WU-12.1-03: inherited /Resources must not lose the original page /Annots.
+    Obj pages;
+    pages.oid = 2;
+    pages.dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 /Resources << >> >>";
+    Obj page;
+    page.oid = 3;
+    page.dict =
+        "<< /Type /Page /Parent 2 0 R /Annots [5 0 R] /Contents 4 0 R >>";
+    Obj content;
+    content.oid = 4;
+    content.is_stream = true;
+    content.dict = "<< /Length 16 >>";
+    content.raw_stream = "q 0 0 0 1 k Q\n";
+    Obj annot;
+    annot.oid = 5;
+    annot.dict = "<< /Type /Annot /AP << /N 6 0 R >> >>";
+    Obj form;
+    form.oid = 6;
+    form.is_stream = true;
+    form.dict =
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Length 29 >>";
+    form.raw_stream = "q 1 0 0 rg 0 0 10 10 re f Q\n";
+    std::vector<Obj> objs{pages, page, content, annot, form};
+    if (!PageUsesDeviceRgb(3, &objs)) {
+      return fail("WU-12.1-03: inherited-resources page annotation RGB missed");
+    }
+  }
   std::cout << "pdf_rewriter_test: PASS\n";
   return 0;
 }

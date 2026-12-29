@@ -528,6 +528,7 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — 그레이스케일·1비트
       allowDeferredX1aFlatten: true,
     });
     expect(existsSync(x1aPath)).toBe(true);
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
     // A pdfx4 colorized alpha snippet is not a valid standalone PDF/X-4
     // artwork page (missing page /Group /CS for /SMask), so lint must reject it.
     await expect(imageToPdfSnippet(tiffPath, input, {
@@ -536,15 +537,14 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — 그레이스케일·1비트
       profile: 'pdfx4',
       artwork: {
         pdfx4: {
-          outputIntentProfileId: '',
-          outputIntentIccProfile: new Uint8Array(),
+          outputIntentProfileId: getIccProfileId(intent.iccProfile),
+          outputIntentIccProfile: intent.iccProfile,
           spotColorPolicy: 'preserve',
         },
       },
     })).rejects.toThrow(/R-TRANSPARENCY-GROUP|R-GROUP/);
     const opaqueTiffPath = join(outputDir, 'gray8.tif');
     await writeFile(opaqueTiffPath, buildGrayTiff());
-    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
     const x4Path = await imageToPdfSnippet(opaqueTiffPath, input, {
       inkPlan,
       colorizeColorSpec: spotSpec,
@@ -558,6 +558,62 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — 그레이스케일·1비트
       },
     });
     expect(existsSync(x4Path)).toBe(true);
+  });
+
+  it('WU-12.1-07: pdfx4 colorized snippet은 outputIntentProfileId가 비어 있거나 없으면 린트 전에 명시적 에러를 던진다', async () => {
+    const outputDir = await makeOutputDir('colorize-snippet-profile-id-');
+    const tiffPath = join(outputDir, 'gray8.tif');
+    await writeFile(tiffPath, buildGrayTiff());
+    const spotSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'PANTONE 185 C',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    };
+    const imageItem: PrintPostData<ImageData> = {
+      rect: { x: 0, y: 0, width: PAGE_SIZE_MM, height: PAGE_SIZE_MM },
+      colorizeColorSpec: spotSpec,
+      data: {
+        type: 'image',
+        id: 'gray8',
+        dpi: 300,
+        url: '',
+        x: 0,
+        y: 0,
+        width: PAGE_SIZE_MM,
+        height: PAGE_SIZE_MM,
+      },
+    };
+    const inkPlan = await resolveInkPlan({
+      pages: [[imageItem]],
+      spotColorPolicy: 'preserve',
+      pdfStandard: 'PDFX4',
+    });
+    const input = {
+      pageWidthMm: PAGE_SIZE_MM,
+      pageHeightMm: PAGE_SIZE_MM,
+      imageX: 0,
+      imageY: 0,
+      imageWidth: PAGE_SIZE_MM,
+      imageHeight: PAGE_SIZE_MM,
+    };
+    await expect(imageToPdfSnippet(tiffPath, input, {
+      inkPlan,
+      colorizeColorSpec: spotSpec,
+      profile: 'pdfx4',
+      artwork: {
+        pdfx4: {
+          outputIntentProfileId: '',
+          outputIntentIccProfile: new Uint8Array(),
+          spotColorPolicy: 'preserve',
+        },
+      },
+    })).rejects.toThrow('PDF/X-4 colorized snippet linting requires artwork.pdfx4.outputIntentProfileId');
+    await expect(imageToPdfSnippet(tiffPath, input, {
+      inkPlan,
+      colorizeColorSpec: spotSpec,
+      profile: 'pdfx4',
+    })).rejects.toThrow('PDF/X-4 colorized snippet linting requires artwork.pdfx4.outputIntentProfileId');
   });
 });
 

@@ -638,3 +638,14 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
 | 전체 검증 | ✅ | layout tsc 0, **130 files / 1,423 tests PASS**; core tsc 0, **14 files / 104 tests PASS** |
 | Git | ✅ | 서브모듈 단독 커밋 `18b4b3a`; 메인 저장소는 서브모듈 포인터를 후속 커밋으로 갱신. |
+
+### 6.11.16 별색 패치 12.1 핫픽스 로그 — 2026-12-29 (WU-12.1-06 / 통합 게이트, layout-element)
+
+> **기준선:** 서브모듈 `18b4b3a` → 최종 `2fe4977` (`Patch 12.1: block prototype-polluting ink keys in normalizeInkManager`). Core/ACB(`2026122802`) 변경 없음.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-12.1-06 (`LOW`) | ✅ | `document-normalize.ts`에 `FORBIDDEN_INK_KEYS`(`__proto__`, `constructor`, `prototype`)를 도입해 `normalizeInkManager`의 `inks` 키 순회에서 프로토타입 오염 키를 건너뛰고 `aliasTo` 대상에서도 차단. `document-normalize-ink.test.ts`에 `JSON.parse`로 own `__proto__`/`constructor`/`prototype` 키 주입 + `aliasTo` 차단 + `Object.getPrototypeOf(normalized.inkManager?.inks) === Object.prototype` 및 `Pantone 485C` 보존 테스트 추가. |
+| DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 전체 검증 | ✅ | layout tsc 0 / **130 files / 1,424 tests PASS**; core tsc 0 / **14 files / 104 tests PASS** |
+| Git | ✅ | 서브모듈 단독 커밋 `2fe4977`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 12.1 로그·기타 수정 반영. |
