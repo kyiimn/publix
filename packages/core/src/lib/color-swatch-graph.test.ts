@@ -809,4 +809,10 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     ) as CMYKColorSet;
     expect(collectSwatchDependents('Spot', parsed)).not.toContain('__proto__');
   });
+
+  it('rejects forbidden and padded keys in isValidMixedInkSpotComponent (WU-P17-04 / W2-M1)', () => {
+    const set: CMYKColorSet = { SpotA: makeSpotBase('PANTONE 185 C') };
+    expect(isValidMixedInkSpotComponent(set, 'constructor')).toBe(false);
+    expect(isValidMixedInkSpotComponent(set, ' SpotA ')).toBe(false);
+  });
 });

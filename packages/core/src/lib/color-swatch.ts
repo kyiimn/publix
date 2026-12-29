@@ -329,7 +329,7 @@ export const normalizeSwatchEntry = (
  *
  * @param entry - Swatch entry to sanitize.
  * @returns Legacy `{ c, m, y, k }` for plain CMYK swatches, otherwise the sanitized swatch clone.
- * @throws This function does not throw.
+ * @throws {RangeError} CMYK 채널에 비유한 수(`NaN`/`Infinity`)가 포함된 경우.
  *
  * @example
  * ```ts

@@ -27,6 +27,9 @@ export const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
+// Note (W2-L2): Remaining ISO 32000-1 Table 2 delimiters `( ) < > [ ] { } %` and
+// internal spaces are intentionally allowed here and escaped as `#XX` by
+// `encodePdfSpotName` when serialized to a PDF Name token.
 const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
 
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
@@ -944,6 +947,8 @@ export const isValidMixedInkSpotComponent = (
   if (
     typeof componentName !== 'string' ||
     componentName.trim().length === 0 ||
+    componentName !== componentName.trim() ||
+    FORBIDDEN_SWATCH_KEYS.has(componentName) ||
     SYSTEM_SWATCH_SPEC_BY_NAME.has(componentName)
   ) {
     return false;

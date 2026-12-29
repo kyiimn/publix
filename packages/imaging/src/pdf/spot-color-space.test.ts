@@ -1100,4 +1100,50 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).not.toThrow();
   });
+
+  it('detects 3-node transitive /PrintingOrder cycles, null bytes, reserved PrintingOrder/Solidities, and avoids orphan refs (WU-P17-05~07)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const mk = (name: string) => ({ name, type: 'spot' as const, alternate: alt });
+
+    // 3-node cycle: A < B, B < C, then C < A must throw
+    factory.getDeviceNArray({ colorants: [mk('SpotA'), mk('SpotB')], printingOrder: ['SpotA', 'SpotB'] });
+    factory.getDeviceNArray({ colorants: [mk('SpotB'), mk('SpotC')], printingOrder: ['SpotB', 'SpotC'] });
+    expect(() =>
+      factory.getDeviceNArray({ colorants: [mk('SpotC'), mk('SpotA')], printingOrder: ['SpotC', 'SpotA'] }),
+    ).toThrow(/Conflicting \/PrintingOrder/);
+
+    // Null byte rejected (W2-H3)
+    expect(() => factory.getSeparationRef({ spotName: 'Spot\0Name', alternate: alt })).toThrow(/null byte/);
+
+    // Reserved All/None rejected in PrintingOrder & Solidities (W2-L4, W2-L6)
+    expect(() =>
+      factory.getDeviceNArray({ colorants: [mk('SpotA')], printingOrder: ['SpotA', 'All'] }),
+    ).toThrow(/reserved/);
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [mk('SpotA')],
+        printingOrder: ['SpotA'],
+        solidities: { None: 0.5 },
+      }),
+    ).toThrow(/DeviceN Solidities.*reserved/);
+
+    // Failed MixingHints must not register SpotX in factory separations (W2-M3)
+    const doc2 = await PDFDocument.create();
+    const factory2 = createPdfColorSpaceFactory(doc2);
+    expect(() =>
+      factory2.getDeviceNArray({
+        colorants: [{ name: 'SpotX', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 100, y: 0, k: 0 } } }],
+        printingOrder: ['SpotX'],
+        solidities: { SpotX: 2 },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      factory2.getSeparationRef({
+        spotName: 'SpotX',
+        alternate: { model: 'cmyk', cmyk: { c: 0, m: 50, y: 0, k: 0 } },
+      }),
+    ).not.toThrow();
+  });
 });

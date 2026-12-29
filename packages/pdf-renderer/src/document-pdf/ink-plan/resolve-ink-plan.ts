@@ -625,15 +625,17 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const solidities: Record<string, number> = Object.create(null) as Record<string, number>;
   for (const [name, def] of canonicalSeparations) {
     if (FORBIDDEN_INK_KEYS.has(name)) continue;
+    if (processConvertedSpots.has(name)) continue;
     if (def.solidity !== undefined) solidities[name] = def.solidity;
   }
 
-  const processColorantsUsed = new Set<string>();
-  for (const spec of deviceNSpecs) {
-    for (const colorant of spec.colorants) {
-      if (colorant.type === 'process') processColorantsUsed.add(colorant.name);
-    }
-  }
+  const hasProcessInAnyDeviceN = deviceNSpecs.some((spec) =>
+    spec.colorants.some((c) => {
+      if (c.type === 'process') return true;
+      const resolvedTarget = aliasMap.get(c.name) ?? c.name;
+      return processConvertedSpots.has(resolvedTarget);
+    }),
+  );
 
   const spotNames = [...canonicalSeparations.keys()].filter(
     (name) => !processConvertedSpots.has(name),
@@ -647,10 +649,10 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   }
 
   const printingOrder: string[] = [];
-  if (orderedSpots.length > 0) {
+  if (orderedSpots.length > 0 || Object.keys(solidities).length > 0) {
     const orderSeen = new Set<string>();
-    for (const name of PROCESS_COLORANT_ORDER) {
-      if (processColorantsUsed.has(name)) {
+    if (hasProcessInAnyDeviceN) {
+      for (const name of PROCESS_COLORANT_ORDER) {
         printingOrder.push(name);
         orderSeen.add(name);
       }

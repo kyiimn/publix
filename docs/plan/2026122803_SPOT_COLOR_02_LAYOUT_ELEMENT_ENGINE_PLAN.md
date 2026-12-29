@@ -753,3 +753,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * `packages/layout-element`: `tsc --noEmit` PASS
 * `vitest` (`swatch-core-parity`, `color-resolver`, `spot-color-engine`): **59/59 PASS**
 * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS
+
+---
+
+## Patch 17 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/layout-element` 서브모듈 (`HEAD: 7482750`, 미커밋 — 사용자 명시 지시 시 커밋)
+* `WU-P17-01` (`W2-H1`): `src/engine/document-normalize.ts` — `normalizeColorSet`에서 `sanitizeSwatchForSerialization`의 `RangeError`를 `try/catch`로 격리해 손상된 스와치 엔트리만 소거.
+* `WU-P17-02` (`W2-M1`): `normalizeMixedInkGroups(raw, colors)`에 필터 전 `MAX_DEVICEN_CHANNELS(16)` 검사, `isValidMixedInkSpotComponent` 기반 `spot` 참조 검증 및 해석된 `spotName` 중복 제거 추가; `color-resolver.ts` `isValidMixedInkSpotComponent`에 금지키·앞뒤 공백 가드 추가.
+* `WU-P17-03` (`W2-M2`, `W2-L3`): `color-resolver.ts` — `_resolveBaseRgb` 비유한 `lab` 가드(`@throws 없음` 준수), `_collectMergedMixedInkComponents` 선언 순서 보존(단일 `ordered` 리스트), `_resolveSpotBaseAndTint` 도달 불가 재귀 `tint` 데드코드 제거, 미사용 `visited` 파라미터 정리.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS
+* `vitest` (`swatch-core-parity`, `color-resolver`, `spot-color-engine`): **62/62 PASS**
+* `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS

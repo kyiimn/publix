@@ -405,18 +405,44 @@ const validateAlternateLab = (
  * exact `PDF_RESERVED_SPOT_NAMES` (`'All'`, `'None'`), whereas `@publix/core`
  * applies stricter case-insensitive checks at swatch authoring time.
  */
+const hasDirectedPath = (
+  adj: ReadonlyMap<string, ReadonlySet<string>>,
+  start: string,
+  target: string,
+): boolean => {
+  if (start === target) return true;
+  const visited = new Set<string>([start]);
+  const stack: string[] = [start];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const neighbors = adj.get(current);
+    if (!neighbors) continue;
+    for (const next of neighbors) {
+      if (next === target) return true;
+      if (!visited.has(next)) {
+        visited.add(next);
+        stack.push(next);
+      }
+    }
+  }
+  return false;
+};
+
 const validateSpotColorantName = (
   rawName: string,
-  context: 'Separation' | 'DeviceN' | 'DeviceN PrintingOrder',
+  context: 'Separation' | 'DeviceN' | 'DeviceN PrintingOrder' | 'DeviceN Solidities',
 ): void => {
   if (typeof rawName !== 'string' || rawName.trim().length === 0) {
     throw new Error(`${context} colorant name must not be empty or whitespace-only`);
   }
+  if (rawName.includes('\0')) {
+    throw new Error(`${context} colorant name must not contain null byte (ISO 32000-1 §7.3.5)`);
+  }
   if (rawName !== rawName.trim()) {
     throw new Error(`${context} colorant name "${rawName}" must not have leading or trailing whitespace`);
   }
-  if (context === 'DeviceN' && PDF_RESERVED_SPOT_NAMES.has(rawName)) {
-    throw new Error(`DeviceN colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
+  if (context !== 'Separation' && PDF_RESERVED_SPOT_NAMES.has(rawName)) {
+    throw new Error(`${context} colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
   }
   if (Buffer.byteLength(encodePdfSpotName(rawName), 'ascii') > MAX_PDF_NAME_ENCODED_BYTES) {
     throw new Error(
@@ -603,7 +629,7 @@ export const createPdfColorSpaceFactory = (
   const profile: PdfSpotProfile = defaultOptions.profile ?? 'pdfx4';
   const separations = new Map<string, { ref: PDFRef; signature: string }>();
   const recordedSolidities = new Map<string, number>();
-  const recordedPrintingOrderPairs = new Set<string>();
+  const printingOrderAdj = new Map<string, Set<string>>();
 
   const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
     validateSpotColorantName(def.spotName, 'Separation');
@@ -683,8 +709,75 @@ export const createPdfColorSpaceFactory = (
     }
 
     const hasProcess = processColorants.length > 0;
-
     const ps = buildDeviceNTintTransformPs(weights);
+
+    // Pre-validate all PDF/X-4 MixingHints BEFORE registering tintStream or any
+    // /Separation ref so failed calls never leave orphan objects or partial state (W2-M3).
+    const pendingEdges: Array<[string, string]> = [];
+    const pendingSolidities: Array<[string, number]> = [];
+    let resolvedMixingHints: {
+      hasOrder: boolean;
+      hasSolidities: boolean;
+      printingOrder: readonly string[] | undefined;
+      solidities: Record<string, number> | undefined;
+    } | undefined;
+    if (profile !== 'pdfx1a') {
+      const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
+      const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
+      const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
+      if (hasOrder) {
+        const seenOrder = new Set<string>();
+        for (const name of printingOrder) {
+          validateSpotColorantName(name, 'DeviceN PrintingOrder');
+          if (seenOrder.has(name)) {
+            throw new Error(`DeviceN MixingHints /PrintingOrder contains duplicate colorant "${name}"`);
+          }
+          seenOrder.add(name);
+        }
+        for (const c of def.colorants) {
+          if (!seenOrder.has(c.name)) {
+            throw new Error(
+              'DeviceN MixingHints /PrintingOrder must include every colorant in DeviceN names array (ISO 32000-1 Table 73)',
+            );
+          }
+        }
+        // Check transitive DAG acyclicity (including 3+ node cycles, ISO 15930-7 §6.4.3.4).
+        for (let i = 0; i + 1 < printingOrder.length; i += 1) {
+          const u = printingOrder[i]!;
+          const v = printingOrder[i + 1]!;
+          if (hasDirectedPath(printingOrderAdj, v, u)) {
+            throw new Error(
+              'Conflicting /PrintingOrder across DeviceN MixingHints in the same PDF/X-4 document (ISO 15930-7 §6.4.3.4)',
+            );
+          }
+          pendingEdges.push([u, v]);
+        }
+      }
+      if (hasSolidities) {
+        for (const [name, value] of Object.entries(solidities ?? {})) {
+          validateSpotColorantName(name, 'DeviceN Solidities');
+          if (!Number.isFinite(value) || value < 0 || value > 1) {
+            throw new RangeError(
+              `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
+            );
+          }
+          const prev = recordedSolidities.get(name);
+          if (prev !== undefined && prev !== value) {
+            throw new Error(
+              `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
+            );
+          }
+          pendingSolidities.push([name, value]);
+        }
+        if (!hasOrder) {
+          throw new Error(
+            'DeviceN MixingHints /Solidities requires /PrintingOrder (ISO 32000-1 Table 73)',
+          );
+        }
+      }
+      resolvedMixingHints = { hasOrder, hasSolidities, printingOrder, solidities };
+    }
+
     const domain: number[] = [];
     for (let i = 0; i < def.colorants.length; i += 1) domain.push(0, 1);
     const tintStream = doc.context.stream(ps, {
@@ -702,10 +795,8 @@ export const createPdfColorSpaceFactory = (
       }
       attributesDict.set(PDFName.of('Colorants'), colorantsDict);
     }
-    if (profile !== 'pdfx1a') {
-      const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
-      const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
-      const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
+    if (profile !== 'pdfx1a' && resolvedMixingHints !== undefined) {
+      const { hasOrder, hasSolidities, printingOrder } = resolvedMixingHints;
       const needsNChannel = hasProcess || hasOrder || hasSolidities;
       attributesDict.set(PDFName.of('Subtype'), PDFName.of(needsNChannel ? 'NChannel' : 'DeviceN'));
       if (hasProcess) {
@@ -721,36 +812,7 @@ export const createPdfColorSpaceFactory = (
 
       if (hasOrder || hasSolidities) {
         const mixingHints = PDFDict.withContext(doc.context);
-        const pendingOrderPairs: string[] = [];
-        const pendingSolidities: Array<[string, number]> = [];
-        if (hasOrder) {
-          const seenOrder = new Set<string>();
-          for (const name of printingOrder) {
-            validateSpotColorantName(name, 'DeviceN PrintingOrder');
-            if (seenOrder.has(name)) {
-              throw new Error(`DeviceN MixingHints /PrintingOrder contains duplicate colorant "${name}"`);
-            }
-            seenOrder.add(name);
-          }
-          for (const c of def.colorants) {
-            if (!seenOrder.has(c.name)) {
-              throw new Error(
-                'DeviceN MixingHints /PrintingOrder must include every colorant in DeviceN names array (ISO 32000-1 Table 73)',
-              );
-            }
-          }
-          for (let i = 0; i < printingOrder.length; i += 1) {
-            for (let j = i + 1; j < printingOrder.length; j += 1) {
-              const first = printingOrder[i]!;
-              const second = printingOrder[j]!;
-              if (recordedPrintingOrderPairs.has(`${second}\0${first}`)) {
-                throw new Error(
-                  'Conflicting /PrintingOrder across DeviceN MixingHints in the same PDF/X-4 document (ISO 15930-7 §6.4.3.4)',
-                );
-              }
-              pendingOrderPairs.push(`${first}\0${second}`);
-            }
-          }
+        if (hasOrder && printingOrder !== undefined) {
           mixingHints.set(
             PDFName.of('PrintingOrder'),
             doc.context.obj(printingOrder.map((name) => PDFName.of(encodePdfSpotName(name)))),
@@ -758,35 +820,19 @@ export const createPdfColorSpaceFactory = (
         }
         if (hasSolidities) {
           const soliditiesDict = PDFDict.withContext(doc.context);
-          for (const [name, value] of Object.entries(solidities ?? {})) {
-            validateSpotColorantName(name, 'DeviceN PrintingOrder');
-            if (!Number.isFinite(value) || value < 0 || value > 1) {
-              throw new RangeError(
-                `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
-              );
-            }
-            const prev = recordedSolidities.get(name);
-            if (prev !== undefined && prev !== value) {
-              throw new Error(
-                `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
-              );
-            }
-            pendingSolidities.push([name, value]);
+          for (const [name, value] of pendingSolidities) {
             soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
-          }
-          if (!hasOrder) {
-            // ISO 32000-1 Table 73: `/Solidities` shall be accompanied by
-            // `/PrintingOrder`. Validate values above first so invalid
-            // solidities retain their RangeError contract.
-            throw new Error(
-              'DeviceN MixingHints /Solidities requires /PrintingOrder (ISO 32000-1 Table 73)',
-            );
           }
           mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
         }
-        // Commit document-wide MixingHints state atomically only after all validation passes.
-        for (const pair of pendingOrderPairs) {
-          recordedPrintingOrderPairs.add(pair);
+        // Commit document-wide MixingHints state atomically after all validation & object creation.
+        for (const [u, v] of pendingEdges) {
+          let neighbors = printingOrderAdj.get(u);
+          if (!neighbors) {
+            neighbors = new Set<string>();
+            printingOrderAdj.set(u, neighbors);
+          }
+          neighbors.add(v);
         }
         for (const [name, value] of pendingSolidities) {
           recordedSolidities.set(name, value);

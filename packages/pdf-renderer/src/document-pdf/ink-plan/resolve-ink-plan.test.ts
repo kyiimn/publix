@@ -483,7 +483,7 @@ describe('resolveInkPlan — mixing hints', () => {
       inkManager: { inks: { Gold: { printingOrder: 2 }, Silver: { printingOrder: 1 } } },
     });
 
-    expect(plan.printingOrder).toEqual(['Cyan', 'Silver', 'Gold']);
+    expect(plan.printingOrder).toEqual(['Cyan', 'Magenta', 'Yellow', 'Black', 'Silver', 'Gold']);
   });
 
   it('emits an empty printing order when there are no spots or process colourants', async () => {
@@ -724,5 +724,38 @@ describe('Patch 15 WU-P15-20 & WU-P15-26: spotName & validateSwatchGraph fail-cl
         },
       }),
     ).rejects.toThrow(/Invalid document swatch graph/);
+  });
+
+  it('auto-populates printingOrder for solidity-only spots, includes all 4 CMYK channels for process DeviceN, and excludes processConvertedSpots from solidities (WU-P17-08)', async () => {
+    const pageSpec: PrintColorSpec = {
+      kind: 'devicen',
+      colorants: [
+        { name: 'Cyan', type: 'process', tint: 50 },
+        {
+          name: 'SpotA',
+          type: 'spot',
+          tint: 80,
+          alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+          solidity: 0.5,
+        },
+        {
+          name: 'SpotConv',
+          type: 'spot',
+          tint: 40,
+          alternate: { model: 'cmyk', cmyk: { c: 255, m: 0, y: 0, k: 0 } },
+        },
+      ],
+    };
+    const plan = await resolveInkPlan({
+      ...baseInput([makePage({ colorSpec: pageSpec })]),
+      inkManager: {
+        inks: {
+          SpotConv: { convertToProcess: true, solidity: 0.7 },
+        },
+      },
+    });
+    expect(plan.solidities.SpotA).toBe(0.5);
+    expect(plan.solidities.SpotConv).toBeUndefined();
+    expect(plan.printingOrder).toEqual(['Cyan', 'Magenta', 'Yellow', 'Black', 'SpotA']);
   });
 });

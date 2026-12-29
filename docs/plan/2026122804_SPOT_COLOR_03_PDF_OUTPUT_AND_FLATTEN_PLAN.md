@@ -1027,3 +1027,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **56/56 PASS**
 * `@publix/pdf-renderer`: `tsc --noEmit` PASS, `resolve-ink-plan.test.ts` **47/47 PASS**
+
+---
+
+## Patch 17 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/pdf-renderer/src/document-pdf/ink-plan/resolve-ink-plan.ts`
+* `WU-P17-05` (`W2-H2`): `printingOrderAdj` 인접 리스트 + `hasDirectedPath` DFS로 `/DeviceN` `/PrintingOrder` 3-노드 이상 전이적 순환(DAG) 검출(ISO 15930-7 §6.4.3.4).
+* `WU-P17-06` (`W2-H3`, `W2-L4`, `W2-L6`): `validateSpotColorantName` null 바이트(`\0`) 차단, `'DeviceN'`/`'DeviceN PrintingOrder'`/`'DeviceN Solidities'` 전체에서 `All`/`None` 예약어 차단, `hasSolidities` 컨텍스트 오기 교정.
+* `WU-P17-07` (`W2-M3`): `getDeviceNArray` `/MixingHints` 전체 검증을 `tintStream`·`getSeparationRef` 등록 이전으로 이동하고 검증·객체 생성 완료 후 원자적 커밋.
+* `WU-P17-08` (`W2-H7`, `W2-H8`, `W2-L5`): `resolveInkPlan` `solidities`에서 `processConvertedSpots` 제외, `solidity` 존재 시 `printingOrder` 자동 생성, `hasProcessInAnyDeviceN`일 때 4개 `PROCESS_COLORANT_ORDER` 채널 모두 `printingOrder` 선두에 포함.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`spot-color-space`, `lab-conversion`, `icc-profile`, `acb-parser`, `acb-writer`) **188/188 PASS**
+* `@publix/pdf-renderer`: `tsc --noEmit` PASS, `vitest` (`resolve-ink-plan`) **48/48 PASS**

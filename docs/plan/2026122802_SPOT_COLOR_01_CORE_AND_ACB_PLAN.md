@@ -824,3 +824,18 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`lab-conversion`, `icc-profile`, `acb-parser`, `acb-writer`) **130/130 PASS**
 * `@publix/layout-editor`: `vitest` (`color-rules` **15/15**, `layout-editor-utils` **55/55**) **70/70 PASS**
 * `apps/dtp/api`: `tsc --noEmit` PASS
+
+---
+
+## Patch 17 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `b2b8fb6e` / `packages/layout-element` `7482750` (미커밋 — 사용자 명시 지시 시 커밋)
+* **제외 구간 무변경**: `git diff --stat -- apps/cts packages/cts packages/layout-editor` 출력 0줄 확인
+
+### 적용 내역 (`@publix/core`)
+* `WU-P17-04` (`W2-M1`, `W2-L1`, `W2-L2`):
+  * `packages/core/src/lib/color-swatch-graph.ts`: `isValidMixedInkSpotComponent`에 금지 키(`__proto__`, `constructor`, `prototype`) 및 앞뒤 공백 `componentName` 차단 추가, `INVALID_SPOT_NAME_CHAR_RE`에 ISO 32000-1 Table 2 나머지 구분자/`#XX` 이스케이프 경계 주석 명시.
+  * `packages/core/src/lib/color-swatch.ts`: `sanitizeSwatchForSerialization` JSDoc `@throws {RangeError}` 교정.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` PASS, `vitest` (`color-swatch`, `color-swatch-graph`, `cross-package-ssot-parity`) **77/77 PASS**
