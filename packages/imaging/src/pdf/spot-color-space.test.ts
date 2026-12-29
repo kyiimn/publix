@@ -377,6 +377,20 @@ describe('createPdfColorSpaceFactory', () => {
     expect([...colorants.keys()].map((key) => key.decodeText())).toEqual(['SpotA']);
   });
 
+  it('omits /Colorants for a process-only DeviceN color space', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const array = factory.getDeviceNArray({
+      colorants: [
+        { name: 'Cyan', type: 'process' },
+        { name: 'Black', type: 'process' },
+      ],
+    });
+    const attributes = array.lookup(4, PDFDict);
+    expect(attributes.has(PDFName.of('Process'))).toBe(true);
+    expect(attributes.has(PDFName.of('Colorants'))).toBe(false);
+  });
+
   it('uses /Subtype /DeviceN and no /Process for spot-only DeviceN', async () => {
     const doc = await PDFDocument.create();
     const factory = createPdfColorSpaceFactory(doc);

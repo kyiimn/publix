@@ -1295,7 +1295,37 @@ export const transformRgbPlanesToCmykWithIcc = async (
     writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
     writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
   }
-  const inputRgbProfile = options?.sourceIccProfile ?? getStandardSrgbIccProfile();
+  let inputRgbProfile: Uint8Array;
+  if (options?.sourceIccProfile !== undefined) {
+    if (options.sourceIccProfile.byteLength === 0) {
+      throw new IccTransformError('Embedded RGB source ICC profile is empty', {
+        code: 'INVALID_ICC_PROFILE',
+        profilePath: iccProfilePath,
+      });
+    }
+    let info: IccProfileInfo;
+    try {
+      info = inspectIccProfile(options.sourceIccProfile, { allowNewerVersion: true });
+    } catch (error) {
+      throw new IccTransformError(
+        `Invalid embedded RGB source ICC profile: ${error instanceof Error ? error.message : String(error)}`,
+        {
+          code: 'INVALID_ICC_PROFILE',
+          profilePath: iccProfilePath,
+          cause: error,
+        },
+      );
+    }
+    if (info.colorSpace.trim().toUpperCase() !== 'RGB') {
+      throw new IccTransformError(
+        `Embedded source ICC profile for RGB planes must be a valid RGB profile (got "${info.colorSpace.trim()}")`,
+        { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath },
+      );
+    }
+    inputRgbProfile = options.sourceIccProfile;
+  } else {
+    inputRgbProfile = getStandardSrgbIccProfile();
+  }
   const stdout = await runMagickBatch(
     rawInput,
     (rawPath, srcProfilePath) => [

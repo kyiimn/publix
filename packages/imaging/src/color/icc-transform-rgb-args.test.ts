@@ -69,9 +69,33 @@ describe('transformRgbPlanesToCmykWithIcc ICC high-res option (WU-10-09)', () =>
     expect(capturedSourceProfiles[0]?.equals(getStandardSrgbIccProfile())).toBe(true);
 
     capturedSourceProfiles.length = 0;
-    const embedded = Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    const embedded = getStandardSrgbIccProfile();
     await transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC, { sourceIccProfile: embedded });
     expect(capturedSourceProfiles).toHaveLength(1);
-    expect([...(capturedSourceProfiles[0] ?? [])]).toEqual([...embedded]);
+    expect(capturedSourceProfiles[0]?.equals(embedded)).toBe(true);
+  });
+
+  it('fails closed for empty, corrupt, and non-RGB sourceIccProfile inputs', async () => {
+    const { transformRgbPlanesToCmykWithIcc, clearIccTransformCache } = await import('./icc-transform.js');
+    clearIccTransformCache();
+    const planes = {
+      r: new Uint8Array([255]),
+      g: new Uint8Array([0]),
+      b: new Uint8Array([0]),
+    };
+    await expect(
+      transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC, { sourceIccProfile: new Uint8Array(0) }),
+    ).rejects.toMatchObject({ code: 'INVALID_ICC_PROFILE' });
+    await expect(
+      transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC, {
+        sourceIccProfile: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8]),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_ICC_PROFILE' });
+    await expect(
+      transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC, {
+        sourceIccProfile: new Uint8Array(readFileSync(ICC)),
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_ICC_PROFILE' });
+    expect(capturedSourceProfiles).toHaveLength(0);
   });
 });

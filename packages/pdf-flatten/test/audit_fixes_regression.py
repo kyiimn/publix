@@ -2710,7 +2710,272 @@ def main() -> int:
         )
         print("PASS [P13-7] WU-13-04: inline /Resources receives /DN1 inside /ColorSpace")
 
-    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 REGRESSION CHECKS PASSED")
+        # ============================================================
+        # Patch 13.1 regression checks (WU-13.1-01 ~ WU-13.1-05)
+        # ============================================================
+
+        def render_gs_plates(label: str, pdf_path: str) -> dict[str, Image.Image]:
+            sep_dir = os.path.join(tmp, f"p131_{label}_sep")
+            os.makedirs(sep_dir, exist_ok=True)
+            subprocess.run(
+                ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiffsep", "-r72",
+                 f"-sOutputFile={os.path.join(sep_dir, 'o.tif')}", pdf_path],
+                check=True,
+                capture_output=True,
+            )
+            plate_files = sorted(
+                __import__("glob").glob(os.path.join(sep_dir, "o(*).tif"))
+            )
+            return {
+                os.path.basename(path): Image.open(path).convert("L").copy()
+                for path in plate_files
+            }
+
+        def compare_gs_plates(label: str, in_pdf: str, out_pdf: str) -> dict[str, Image.Image]:
+            in_plates = render_gs_plates(f"{label}_in", in_pdf)
+            out_plates = render_gs_plates(f"{label}_out", out_pdf)
+            assert sorted(in_plates) == sorted(out_plates), (
+                f"P13.1 {label}: separation plate set changed: {sorted(in_plates)} != {sorted(out_plates)}"
+            )
+            for name in sorted(in_plates):
+                im_in = in_plates[name]
+                im_out = out_plates[name]
+                assert im_in.size == im_out.size, (
+                    f"P13.1 {label}: plate {name} size mismatch"
+                )
+                max_delta = max(
+                    abs(a - b) for a, b in zip(im_in.getdata(), im_out.getdata())
+                )
+                assert max_delta <= 1, (
+                    f"P13.1 {label}: plate {name} delta {max_delta} > 1/255"
+                )
+            return out_plates
+
+        def compare_gs_tiff32(label: str, in_pdf: str, out_pdf: str) -> Image.Image:
+            out_im = None
+            for tag, path in (("in", in_pdf), ("out", out_pdf)):
+                tif = os.path.join(tmp, f"p131_{label}_{tag}_32.tif")
+                subprocess.run(
+                    ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+                     f"-sOutputFile={tif}", path],
+                    check=True,
+                    capture_output=True,
+                )
+                im = Image.open(tif).convert("CMYK")
+                if tag == "in":
+                    in_im = im
+                else:
+                    out_im = im
+            assert in_im.size == out_im.size
+            max_delta = max(
+                abs(a - b)
+                for pa, pb in zip(in_im.getdata(), out_im.getdata())
+                for a, b in zip(pa, pb)
+            )
+            assert max_delta <= 1, (
+                f"P13.1 {label}: tiff32nc composite delta {max_delta} > 1/255"
+            )
+            return out_im
+
+        # [P13.1-1] Same-spot Difference/Exclusion must enter n-channel mode and
+        # preserve the 50% spot plate and GS visual composite.
+        for bm_name in (b"Difference", b"Exclusion"):
+            tag = f"p131_same_spot_{bm_name.decode().lower()}"
+            pdf_same = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+                b"/Resources << /ColorSpace << /CS1 5 0 R >> /ExtGState << /GS1 6 0 R >> >> "
+                b"/Contents 4 0 R >>",
+                stream_obj(
+                    b"q /CS1 cs 0.5 scn 0 0 200 200 re f Q\n"
+                    b"q /GS1 gs /CS1 cs 0.5 scn 0 0 200 200 re f Q\n"
+                ),
+                b"[/Separation /PANTONE#20485#20C /DeviceCMYK 7 0 R]",
+                b"<< /Type /ExtGState /BM /" + bm_name + b" >>",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+            ])
+            r_same, out_same = run_flatten(
+                bin_path, tmp, tag, pdf_same,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r_same.returncode == 0, (
+                f"P13.1-1 {bm_name.decode()}: flatten failed: {r_same.stderr}"
+            )
+            q_same = to_qdf(tmp, tag, out_same)
+            assert_x1a_clean(f"P13.1-1 {bm_name.decode()}", q_same)
+            in_same = os.path.join(tmp, f"{tag}.in.pdf")
+            out_plates_same = compare_gs_plates(tag, in_same, out_same)
+            spot_plate_name = next(
+                name for name in out_plates_same if "PANTONE 485 C" in name
+            )
+            spot_val = out_plates_same[spot_plate_name].getpixel((100, 100))
+            assert abs(spot_val - 128) <= 1, (
+                f"P13.1-1 {bm_name.decode()}: expected 50% PANTONE 485 C plate, got {spot_val}"
+            )
+            compare_gs_tiff32(tag, in_same, out_same)
+        print("PASS [P13.1-1] WU-13.1-01: same-spot Difference/Exclusion preserves 50% plate and matches GS")
+
+        # [P13.1-2] Two-spot Difference/Exclusion: overlap, top_only, and
+        # bottom_only regions match GS (including zero process ink in top_only).
+        for bm_name in (b"Difference", b"Exclusion"):
+            tag = f"p131_two_spot_{bm_name.decode().lower()}"
+            pdf_two = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+                b"/Resources << /ColorSpace << /CS1 5 0 R /CS2 8 0 R >> "
+                b"/ExtGState << /GS1 6 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(
+                    b"q /CS2 cs 1 scn 0 0 120 120 re f Q\n"
+                    b"q /GS1 gs /CS1 cs 1 scn 60 60 140 140 re f Q\n"
+                ),
+                b"[/Separation /PANTONE#20485#20C /DeviceCMYK 7 0 R]",
+                b"<< /Type /ExtGState /BM /" + bm_name + b" >>",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+                b"[/Separation /PANTONE#20300#20C /DeviceCMYK 9 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+            ])
+            r_two, out_two = run_flatten(
+                bin_path, tmp, tag, pdf_two,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r_two.returncode == 0, (
+                f"P13.1-2 {bm_name.decode()}: flatten failed: {r_two.stderr}"
+            )
+            q_two = to_qdf(tmp, tag, out_two)
+            assert_x1a_clean(f"P13.1-2 {bm_name.decode()}", q_two)
+            in_two = os.path.join(tmp, f"{tag}.in.pdf")
+            out_plates_two = compare_gs_plates(tag, in_two, out_two)
+            compare_gs_tiff32(tag, in_two, out_two)
+            spot485 = next(img for name, img in out_plates_two.items() if "PANTONE 485 C" in name)
+            spot300 = next(img for name, img in out_plates_two.items() if "PANTONE 300 C" in name)
+            overlap_pt = (90, 110)
+            top_only_pt = (160, 69)
+            bottom_only_pt = (30, 170)
+            assert spot485.getpixel(top_only_pt) <= 1
+            assert spot485.getpixel(overlap_pt) <= 1
+            assert spot300.getpixel(bottom_only_pt) <= 1
+            assert spot300.getpixel(overlap_pt) >= 254
+            for process_name in ("Cyan", "Magenta", "Yellow", "Black"):
+                process_plate = out_plates_two[f"o({process_name}).tif"]
+                assert process_plate.getpixel(top_only_pt) >= 254, (
+                    f"P13.1-2 {bm_name.decode()}: top_only {process_name} process ink polluted"
+                )
+        print("PASS [P13.1-2] WU-13.1-02: two-spot Difference/Exclusion regions match GS with clean top_only process")
+
+        # [P13.1-3] /Pages-inherited /Resources: transparency detection must see
+        # inherited /ExtGState, and DeviceN resource insertion must preserve
+        # inherited /Font and /ColorSpace in a page-private resources object.
+        font_obj = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        pdf_inh = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 "
+            b"/Resources << /Font << /F1 8 0 R >> /ColorSpace << /CS1 5 0 R >> "
+            b"/ExtGState << /GS1 6 0 R >> >> >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R >>",
+            stream_obj(
+                b"q 0.5 0 0 0 k 0 0 100 100 re f Q\n"
+                b"q /GS1 gs /CS1 cs 1 scn 50 0 100 100 re f Q\n"
+                b"BT /F1 12 Tf 1 0 0 1 120 40 Tm (KEEP) Tj ET\n"
+            ),
+            b"[/Separation /PANTONE#20485#20C /DeviceCMYK 7 0 R]",
+            b"<< /Type /ExtGState /BM /Difference >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+            font_obj,
+        ])
+        r_inh, out_inh = run_flatten(
+            bin_path, tmp, "p131_inherited_resources", pdf_inh,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r_inh.returncode == 0, (
+            f"P13.1-3 inherited resources failed: {r_inh.stderr}"
+        )
+        assert "transparent=1" in r_inh.stdout, (
+            f"P13.1-3: inherited /ExtGState transparency not detected: {r_inh.stdout!r}"
+        )
+        q_inh = to_qdf(tmp, "p131_inherited_resources", out_inh)
+        assert_x1a_clean("P13.1-3", q_inh)
+        page_inh = object_body(q_inh, 3)
+        res_ref = re.search(rb"/Resources\s+(\d+)\s+0\s+R", page_inh)
+        assert res_ref is not None, (
+            "P13.1-3: page did not receive a page-private indirect /Resources object"
+        )
+        res_body_inh = object_body(q_inh, int(res_ref.group(1)))
+        assert b"/F1" in res_body_inh, (
+            f"P13.1-3: inherited /Font /F1 was shadowed: {res_body_inh!r}"
+        )
+        assert re.search(rb"/DN\d+\s+\d+\s+0\s+R", res_body_inh), (
+            f"P13.1-3: /DN resource missing from page /ColorSpace: {res_body_inh!r}"
+        )
+        assert b"/ExtGState" in res_body_inh, (
+            f"P13.1-3: inherited /ExtGState was not copied: {res_body_inh!r}"
+        )
+        gs_tif = os.path.join(tmp, "p131_inherited_resources.tif")
+        gs_inh = subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+             f"-sOutputFile={gs_tif}", out_inh],
+            capture_output=True,
+            text=True,
+        )
+        assert gs_inh.returncode == 0, (
+            f"P13.1-3: Ghostscript render failed: {gs_inh.stderr}"
+        )
+        assert "Couldn't find named resource" not in gs_inh.stderr, (
+            f"P13.1-3: Ghostscript missing-resource warning: {gs_inh.stderr}"
+        )
+        print("PASS [P13.1-3] WU-13.1-03: inherited Resources transparency detection and page-private copy preserve /F1+/DN")
+
+        # [P13.1-4] Duplicate keys inside ExtGState must fail before scrub/rewrite.
+        for tag, gs_body, key_name in (
+            ("dup_ca", b"<< /Type /ExtGState /ca 1 /ca 0.5 >>", b"/ca"),
+            ("dup_bm", b"<< /Type /ExtGState /BM /Difference /BM /Normal >>", b"/BM"),
+        ):
+            pdf_dup_gs = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"q /GS1 gs 0 0 0 1 k 10 10 20 20 re f Q\n"),
+                gs_body,
+            ])
+            r_dup_gs, _ = run_flatten(bin_path, tmp, f"p131_{tag}", pdf_dup_gs)
+            assert r_dup_gs.returncode != 0, (
+                f"P13.1-4: duplicate ExtGState key {key_name.decode()} was accepted"
+            )
+            assert "duplicate dictionary key" in r_dup_gs.stderr, (
+                f"P13.1-4 {tag}: expected duplicate-key rejection, got: {r_dup_gs.stderr!r}"
+            )
+        print("PASS [P13.1-4] WU-13.1-04: duplicate ExtGState keys rejected before scrub")
+
+        # [P13.1-5] Trailer dictionaries with /JS or duplicate /Info keys fail closed.
+        trailer_pdf = lambda extra: build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            b"(info-a)",
+            b"(info-b)",
+        ], extra_trailer=extra)
+        r_tr_js, _ = run_flatten(
+            bin_path, tmp, "p131_trailer_js",
+            trailer_pdf(b" /JS (app.alert(1))"),
+        )
+        assert r_tr_js.returncode != 0, "P13.1-5: trailer /JS was accepted"
+        assert "JavaScript" in r_tr_js.stderr, (
+            f"P13.1-5 trailer /JS: expected JavaScript rejection, got: {r_tr_js.stderr!r}"
+        )
+        r_tr_dup, _ = run_flatten(
+            bin_path, tmp, "p131_trailer_duplicate_info",
+            trailer_pdf(b" /Info 5 0 R /Info 6 0 R"),
+        )
+        assert r_tr_dup.returncode != 0, "P13.1-5: duplicate trailer /Info was accepted"
+        assert "duplicate dictionary key" in r_tr_dup.stderr, (
+            f"P13.1-5 trailer duplicate /Info: expected duplicate-key rejection, got: {r_tr_dup.stderr!r}"
+        )
+        print("PASS [P13.1-5] WU-13.1-04: trailer /JS and duplicate /Info rejected")
+
+    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 / 13.1 REGRESSION CHECKS PASSED")
     return 0
 
 

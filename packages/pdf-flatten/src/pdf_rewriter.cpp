@@ -635,6 +635,7 @@ struct ParsedPdf {
   std::vector<Obj> objs;
   std::string info;   // raw trailer `/Info` value (e.g. "12 0 R")
   std::string id;     // raw trailer `/ID` value (e.g. "[<..> <..>]")
+  std::string trailer_dict;  // raw root trailer dictionary including `<<` `>>`
   bool encrypted = false;
   bool unsupported = false;  // xref/object streams present
   bool ok = false;
@@ -799,6 +800,9 @@ ParsedPdf ParsePdf(std::string_view data) {
     size_t tp = FindKeyword(data, xref_off, "trailer");
     std::string_view tdict;
     if (tp != std::string_view::npos && ExtractTrailerDict(data, tp, &tdict)) {
+      r.trailer_dict.assign("<<");
+      r.trailer_dict.append(tdict.data(), tdict.size());
+      r.trailer_dict += ">>";
       size_t evs = 0, eve = 0;
       if (FindTopLevelDictValue(tdict, "/Encrypt", &evs, &eve)) {
         r.encrypted = true;
@@ -3712,6 +3716,46 @@ InterpResult InterpretContent(
 /// so adjacent same-colour faces merged in the plane map carry no shared edge.
 Obj* FindObj(std::vector<Obj>* objs, int oid);
 
+/// Finds the nearest `/Resources` dictionary on a page or its `/Pages`
+/// ancestors (ISO 32000-1 §7.7.3.4). Returns the resolved dictionary text and,
+/// for an indirect `/Resources N 0 R`, its target object id; inline resources
+/// report `out_res_oid = -1`.
+bool FindInheritedPageResources(std::vector<Obj>* objs, const Obj* page,
+                                std::string* out_res_dict,
+                                int* out_res_oid) {
+  if (out_res_dict != nullptr) out_res_dict->clear();
+  if (out_res_oid != nullptr) *out_res_oid = -1;
+  if (objs == nullptr || page == nullptr) return false;
+  std::set<int> visited;
+  const Obj* cur = page;
+  for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+    if (cur->oid > 0 && !visited.insert(cur->oid).second) break;
+    size_t rvs = 0, rve = 0;
+    if (FindTopLevelDictValue(cur->dict, "/Resources", &rvs, &rve)) {
+      const std::string_view rval =
+          std::string_view(cur->dict).substr(rvs, rve - rvs);
+      const size_t p = SkipPdfSpacesAndComments(rval, 0);
+      if (p + 1 < rval.size() && rval[p] == '<' && rval[p + 1] == '<') {
+        if (out_res_dict != nullptr) *out_res_dict = Trim(rval.substr(p));
+        if (out_res_oid != nullptr) *out_res_oid = -1;
+        return true;
+      }
+      const int roid = ParseRefToken(rval.substr(p));
+      if (roid > 0) {
+        if (Obj* ro = FindObj(objs, roid)) {
+          if (out_res_dict != nullptr) *out_res_dict = Trim(ro->dict);
+          if (out_res_oid != nullptr) *out_res_oid = roid;
+          return true;
+        }
+      }
+    }
+    const int parent = FindRef(cur->dict, "/Parent");
+    if (parent <= 0) break;
+    cur = FindObj(objs, parent);
+  }
+  return false;
+}
+
 /// Registers a `/DeviceN` colour space (plus its `/FunctionType 4` tint
 /// transform) in `page`'s `/Resources /ColorSpace` dictionary and returns the
 /// assigned resource name (without leading slash).
@@ -4113,12 +4157,54 @@ std::string RegisterDeviceNColorSpace(
       collect_color_space_keys(target_res->dict);
     }
   }
+  std::string inherited_res;
+  int inherited_res_oid = -1;
+  if (!has_resources &&
+      FindInheritedPageResources(objs, page, &inherited_res,
+                                 &inherited_res_oid) &&
+      !inherited_res.empty()) {
+    collect_color_space_keys(inherited_res);
+  }
   std::string cs_name;
   for (size_t k = cache->size() + 1;; ++k) {
     cs_name = "DN" + std::to_string(k);
     if (existing_keys.count(cs_name) == 0) break;
   }
   const std::string entry = "/" + cs_name + " " + std::to_string(dn_oid) + " 0 R ";
+  auto insert_entry_into_res_dict = [&](std::string* res_dict) -> bool {
+    if (res_dict == nullptr) return false;
+    size_t cvs = 0, cve = 0;
+    if (FindTopLevelDictValue(*res_dict, "/ColorSpace", &cvs, &cve)) {
+      const std::string_view cval =
+          std::string_view(*res_dict).substr(cvs, cve - cvs);
+      const size_t cp = SkipPdfSpacesAndComments(cval, 0);
+      if (cp + 1 < cval.size() && cval[cp] == '<' && cval[cp + 1] == '<') {
+        res_dict->insert(cvs + cp + 2, " " + entry);
+        return true;
+      }
+      const int coid = ParseRefToken(cval.substr(cp));
+      if (coid < 0) return false;
+      Obj* co = FindObj(objs, coid);
+      if (co == nullptr) return false;
+      std::string cloned = co->dict;
+      const size_t open = cloned.find("<<");
+      if (open == std::string::npos) return false;
+      cloned.insert(open + 2, " " + entry);
+      const int new_co_oid = next_oid++;
+      Obj new_co;
+      new_co.oid = new_co_oid;
+      new_co.gen = 0;
+      new_co.dict = std::move(cloned);
+      objs->push_back(std::move(new_co));
+      res_dict->replace(cvs, cve - cvs,
+                        " " + std::to_string(new_co_oid) + " 0 R ");
+      return true;
+    }
+    const size_t open = res_dict->find("<<");
+    if (open == std::string::npos) return false;
+    res_dict->insert(open + 2, " /ColorSpace << " + entry + ">> ");
+    return true;
+  };
   if (resources_inline) {
     const std::string_view rval =
         std::string_view(page->dict).substr(rvs, rve - rvs);
@@ -4168,6 +4254,33 @@ std::string RegisterDeviceNColorSpace(
       }
     }
   } else {
+    if (!inherited_res.empty()) {
+      std::string copied = inherited_res;
+      if (!insert_entry_into_res_dict(&copied)) {
+        if (error_out != nullptr) {
+          *error_out =
+              "Cannot attach DeviceN color space to inherited page resources";
+        }
+        return "";
+      }
+      const int new_res_oid = next_oid++;
+      Obj new_res;
+      new_res.oid = new_res_oid;
+      new_res.gen = 0;
+      new_res.dict = std::move(copied);
+      objs->push_back(std::move(new_res));
+      Obj* fresh_page = FindObj(objs, page_oid);
+      if (fresh_page != nullptr) {
+        const size_t open = fresh_page->dict.find("<<");
+        if (open != std::string::npos) {
+          fresh_page->dict.insert(
+              open + 2,
+              " /Resources " + std::to_string(new_res_oid) + " 0 R ");
+        }
+      }
+      (*cache)[key] = cs_name;
+      return cs_name;
+    }
     const size_t p = page->dict.find("<<");
     if (p != std::string::npos) {
       page->dict.insert(p + 2,
@@ -8713,6 +8826,16 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     if (report.pages_failed == 0) report.pages_failed = 1;
     return report;
   };
+  std::string input_validation_error;
+  if (!ValidatePdfx1aForbiddenStructures(&objs, catalog_oid,
+                                        &input_validation_error)) {
+    return fail_report(input_validation_error);
+  }
+  if (!parsed.trailer_dict.empty() &&
+      !ValidateDictOrArrayNoForbiddenKeys(parsed.trailer_dict, 0,
+                                          &input_validation_error)) {
+    return fail_report(input_validation_error);
+  }
   ScopedTempIccFile extracted_icc_guard;
   if (effective_icc_path.empty()) {
     const std::vector<uint8_t> embedded_icc =
@@ -9008,10 +9131,14 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     if (page == nullptr) {
       continue;
     }
-    const std::string_view res = resolve_resources(page->dict);
-    if (res.empty()) {
+    std::string inherited_res;
+    int inherited_res_oid = -1;
+    if (!FindInheritedPageResources(&objs, page, &inherited_res,
+                                    &inherited_res_oid) ||
+        inherited_res.empty()) {
       continue;
     }
+    const std::string_view res = inherited_res;
     std::map<std::string, int> refs;
     std::map<std::string, ExtGState> inls;
     collect_extgstates(res, &refs, &inls);

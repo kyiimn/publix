@@ -662,3 +662,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
 | 전체 검증 | ✅ | layout tsc 0 / **130 files / 1,433 tests PASS**; core tsc 0 / **14 files / 104 tests PASS** |
 | Git | ✅ | 서브모듈 단독 커밋 `4841923`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 13 로그 반영. |
+
+### 6.11.18 별색 패치 13.1 로그 — 2026-12-29 (WU-13.1-06~08, layout-element)
+
+> **기준선:** 서브모듈 `4841923` → 최종 `b941ef4` (`Patch 13.1: unify decoration and preview paint resolution and block forbidden color keys`). Core/ACB(`2026122802`) 변경 없음. 메인 후속 커밋에 서브모듈 포인터와 Patch 13.1 로그 반영.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-13.1-06 (`P13-H1`, `P13-M2`) | ✅ 완료 | `text-color-inheritance.ts`에 `TextDecorationKind`/`resolveTextDecorationPaint` SSOT를 추가해 명시적 장식색 승리 레이어에서 tint/overprint를 확정하고 하위 레이어 누출을 차단, 암묵 장식색은 본문 색상 결정 레이어 경계를 공유. `text-frame-engine.ts`의 `_computeDecorations`와 `getCompositionMarkerRects` 중복 폴백을 제거하고 공용 헬퍼로 통일(각주 장식선도 `decorationRects` 경유 SSOT 상속). 장식 명시 색상·암묵 바인딩·각주 explicit deco 누출 테스트 추가. |
+| WU-13.1-07 (`P13-M1`, `P13-M2`) | ✅ 완료 | `column.element.ts` `_applyInlineOverrides`가 `declaredTextStyle`/`inheritStyle`과 `resolveTextRunPaint`를 사용해 화면 채움·외곽선·`data-overprint`를 SSOT로 계산(명시 색상 오버라이드 시 하위 tint/overprint 누출 차단). `text-frame-engine.ts`의 `_charStyleKey`·`genCharStyle`·`genCharStyleFlat` 외곽선 색상 해석을 `effectiveTextStyle`에서 `declaredTextStyle`+`inheritStyle`로 전환. `resolveTextOutlineOverprintActive`가 선택적 `inherit` 레이어를 수용. |
+| WU-13.1-08 (`P13-M3`) | ✅ 완료 | `color-references.ts` `renameColorSetKey`가 금지 대상 키(`__proto__`/`constructor`/`prototype`)를 거부하고 금지 소스 키를 건너뛰며, `book-sync.ts` `planColors`가 source/target 양쪽의 금지 키를 필터링하고 own-property 조회로 충돌을 방지, `document-normalize.ts` `normalizeColorSet`이 금지 키를 소거. 전용 테스트 3건 추가. |
+| DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 전체 검증 | ✅ | layout tsc 0 / **130 files / 1,441 tests PASS**; core tsc 0 / **14 files / 104 tests PASS** |
+| Git | ✅ | 서브모듈 단독 커밋 `b941ef4`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 13.1 로그 반영. |

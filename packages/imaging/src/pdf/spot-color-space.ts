@@ -605,13 +605,14 @@ export const createPdfColorSpaceFactory = (
     });
     const tintRef = doc.context.register(tintStream);
 
-    const colorantsDict = PDFDict.withContext(doc.context);
-    for (const spotDef of spotColorantDefs) {
-      colorantsDict.set(PDFName.of(encodePdfSpotName(spotDef.spotName)), getSeparationRef(spotDef));
-    }
-
     const attributesDict = PDFDict.withContext(doc.context);
-    attributesDict.set(PDFName.of('Colorants'), colorantsDict);
+    if (spotColorantDefs.length > 0) {
+      const colorantsDict = PDFDict.withContext(doc.context);
+      for (const spotDef of spotColorantDefs) {
+        colorantsDict.set(PDFName.of(encodePdfSpotName(spotDef.spotName)), getSeparationRef(spotDef));
+      }
+      attributesDict.set(PDFName.of('Colorants'), colorantsDict);
+    }
     if (profile !== 'pdfx1a') {
       const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
       const hasOrder = printingOrder !== undefined && printingOrder.length > 0;

@@ -752,6 +752,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   bool has_rgb = false;
   bool has_devicen = false;
   bool has_devicen_process = false;
+  bool has_non_white_preserving_spot_blend = false;
   std::set<std::string> spot_names;
   for (const PaintObj &o : objects) {
     switch (o.space) {
@@ -767,6 +768,9 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
     case Space::kDeviceN:
       has_devicen = true;
       if (o.has_process) has_devicen_process = true;
+      if (o.blend == Blend::kDifference || o.blend == Blend::kExclusion) {
+        has_non_white_preserving_spot_blend = true;
+      }
       if (!o.spot_name.empty()) {
         spot_names.insert(o.spot_name);
       }
@@ -778,7 +782,8 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   }
   const bool nchannel_mode =
       preserve_spots && has_devicen && !has_rgb &&
-      (has_cmyk || has_gray || spot_names.size() > 1 || has_devicen_process);
+      (has_cmyk || has_gray || spot_names.size() > 1 || has_devicen_process ||
+       has_non_white_preserving_spot_blend);
 
   // Without spot preservation, any DeviceN object that survived conversion to
   // process (e.g. a multi-colourant mixed-ink `/DeviceN` whose tint transform
@@ -837,7 +842,10 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       return {};
     }
     if (o.space == Space::kDeviceN && IsNonSeparableBlend(o.blend)) {
-      return {}; // non-separable blend on a spot tint is undefined — rasterize
+      // Non-separable spot blends are intentionally delegated to the caller's
+      // Ghostscript raster path; the visual compositor below also handles them
+      // defensively if this guard is ever relaxed.
+      return {};
     }
   }
 
@@ -882,16 +890,18 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
     if (nchannel_mode) {
       std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
       std::map<std::string, double> spots;
+      double backdrop_alpha = 0.0;
       for (const std::string &sn : spot_names) {
         spots[sn] = 0.0;
       }
       for (const PaintObj &o : stack) {
+        const bool has_backdrop = backdrop_alpha > 1e-9;
         const bool is_spot_obj = (o.space == Space::kDeviceN);
         const bool devicen_has_process = is_spot_obj && o.has_process;
         // Process channels C, M, Y, K.
         const bool process_specified = !is_spot_obj || devicen_has_process;
-        if (IsNonSeparableBlend(o.blend) && !o.overprint &&
-            process_specified) {
+        if (IsNonSeparableBlend(o.blend) && !o.overprint && process_specified &&
+            has_backdrop) {
           CompositeNonSeparableColor(cmyk.data(), o.cmyk.data(), 4, o.alpha,
                                      o.blend, /*is_cmyk=*/true);
         } else {
@@ -906,8 +916,9 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
             }
             const double cb = cmyk[i];
             const double b =
-                o.overprint ? cs
-                            : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
+                (o.overprint || !has_backdrop)
+                    ? cs
+                    : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
             cmyk[i] = (1.0 - o.alpha) * cb + o.alpha * b;
           }
         }
@@ -929,14 +940,16 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
           const double cs = specified ? sit->second : 0.0;
           const double cb = spots[sn];
           const double b =
-              o.overprint
+              (o.overprint || !has_backdrop)
                   ? cs
                   : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, spot_blend));
           spots[sn] = (1.0 - o.alpha) * cb + o.alpha * b;
         }
+        backdrop_alpha = backdrop_alpha + o.alpha - backdrop_alpha * o.alpha;
       }
       bool needs_visual_cmyk = false;
-      for (const PaintObj &o : stack) {
+      for (size_t si = 1; si < stack.size(); ++si) {
+        const PaintObj &o = stack[si];
         if (o.space == Space::kDeviceN &&
             (o.blend == Blend::kDifference || o.blend == Blend::kExclusion)) {
           needs_visual_cmyk = true;
@@ -946,7 +959,8 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       if (needs_visual_cmyk) {
         std::array<double, 4> visual = {0.0, 0.0, 0.0, 0.0};
         bool visual_ok = true;
-        for (const PaintObj &o : stack) {
+        for (size_t si = 0; si < stack.size(); ++si) {
+          const PaintObj &o = stack[si];
           std::array<double, 4> src = {0.0, 0.0, 0.0, 0.0};
           if (o.space == Space::kDeviceN) {
             if (o.has_process) src = o.cmyk;
@@ -966,6 +980,15 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
           } else {
             src = o.cmyk;
           }
+          if (IsNonSeparableBlend(o.blend) && !o.overprint) {
+            if (si == 0) {
+              for (size_t i = 0; i < 4; ++i) visual[i] = o.alpha * src[i];
+            } else {
+              CompositeNonSeparableColor(visual.data(), src.data(), 4, o.alpha,
+                                         o.blend, /*is_cmyk=*/true);
+            }
+            continue;
+          }
           for (size_t i = 0; i < 4; ++i) {
             const double cs = src[i];
             if (o.overprint && o.overprint_mode == 1 && cs == 0.0) {
@@ -973,7 +996,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
             }
             const double cb = visual[i];
             const double b =
-                o.overprint
+                o.overprint || si == 0
                     ? cs
                     : (1.0 - BlendChannel(1.0 - cb, 1.0 - cs, o.blend));
             visual[i] = (1.0 - o.alpha) * cb + o.alpha * b;
@@ -1033,6 +1056,14 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
         face_overprint_mode[a] != face_overprint_mode[b])
       return false;
     if (nchannel_mode) {
+      if (face_has_visual[a] != face_has_visual[b])
+        return false;
+      if (face_has_visual[a]) {
+        for (size_t i = 0; i < 4; ++i) {
+          if (std::fabs(face_visual_cmyk[a][i] - face_visual_cmyk[b][i]) > 1e-9)
+            return false;
+        }
+      }
       for (size_t i = 0; i < 4; ++i) {
         if (std::fabs(face_cmyk[a][i] - face_cmyk[b][i]) > 1e-9)
           return false;
