@@ -618,9 +618,9 @@ export const createColorEmitter = (
   const targetColorSpace: PdfColorTargetSpace = ink?.targetColorSpace ?? colorSpace;
   return {
     targetColorSpace,
-    color: (color: SourceColor): Color => toPdfTargetColor(color, targetColorSpace),
-    fill: (color: SourceColor) => setFillingColor(toPdfTargetColor(color, targetColorSpace)),
-    stroke: (color: SourceColor) => setStrokingColor(toPdfTargetColor(color, targetColorSpace)),
+    color: (color: SourceColor): Color => toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback: true }),
+    fill: (color: SourceColor) => setFillingColor(toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback: true })),
+    stroke: (color: SourceColor) => setStrokingColor(toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback: true })),
   };
 };
 

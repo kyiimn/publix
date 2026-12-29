@@ -628,6 +628,38 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
  * @returns `true` for custom spot bases, tints of spot bases and mixed inks with a spot component.
  * @throws This function does not throw.
  */
+/**
+ * Mixed Ink의 spot 성분이 Base 별색 또는 그 Tint 체인인지 판정한다.
+ * 다른 Mixed Ink 중첩은 허용하지 않으며 layout-element의 동일 계약과 정합한다.
+ */
+export const isValidMixedInkSpotComponent = (
+  set: CMYKColorSet,
+  componentName: string,
+): boolean => {
+  let name = componentName;
+  const visited = new Set<string>();
+  while (true) {
+    if (!name || visited.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
+    visited.add(name);
+    const entry = getOwnSwatch(set, name);
+    if (entry === undefined || isLegacyCmykColor(entry) || typeof entry !== 'object' || entry === null) {
+      return false;
+    }
+    if (entry.kind === 'base') {
+      const effectiveSpotName = entry.spotName ?? name;
+      return (
+        entry.colorType === 'spot' &&
+        entry.systemRole === undefined &&
+        !PDF_RESERVED_SPOT_NAMES.has(effectiveSpotName) &&
+        !PDF_PROCESS_COLORANT_NAMES.has(effectiveSpotName)
+      );
+    }
+    if (entry.kind !== 'tint') return false;
+    if (typeof entry.parentName !== 'string') return false;
+    name = entry.parentName;
+  }
+};
+
 const isSpotEntry = (
   entry: ColorSwatchEntry,
   set: CMYKColorSet,
@@ -649,13 +681,11 @@ const isSpotEntry = (
     case 'mixed-ink':
       return (
         Array.isArray(entry.components) &&
-        entry.components.some((component) => {
-          if (component?.type !== 'spot' || typeof component.name !== 'string') return false;
-          const name = component.name;
-          if (visited.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
-          const target = getOwnSwatch(set, name);
-          return target !== undefined && isSpotEntry(target, set, new Set([...visited, name]), name);
-        })
+        entry.components.some((component) =>
+          component?.type === 'spot' &&
+          typeof component.name === 'string' &&
+          isValidMixedInkSpotComponent(set, component.name),
+        )
       );
     case 'tint': {
       const parentName = entry.parentName;

@@ -1701,7 +1701,239 @@ def main() -> int:
         )
         print("PASS [46/46] WU-10.1-12: preserve-mode non-separable spot locally isolated")
 
-    print("ALL 46 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 47. WU-11-13 (D11-01): Form XObject + /SMask group carrying a spot
+        #     colour must preserve spot plates under preserve policy.
+        s47_page = b"q 1 0 0 1 0 0 cm /Fm1 Do Q\n"
+        s47_form = b"q /GS1 gs /CS1 cs 1 scn 0 0 100 100 re f Q\n"
+        s47_mask = b"q /CS1 cs 1 scn 0 0 100 100 re f Q\n"
+        pdf47 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /XObject << /Fm1 5 0 R >> /ExtGState << /GS1 7 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s47_page),
+            stream_obj(s47_form, b"/Type /XObject /Subtype /Form /BBox [0 0 100 100] "
+                       b"/Resources << /ColorSpace << /CS1 8 0 R >> /ExtGState << /GS1 7 0 R >> >>"),
+            stream_obj(s47_mask, b"/Type /XObject /Subtype /Form /BBox [0 0 100 100] "
+                       b"/Group << /S /Transparency /CS /DeviceGray >> "
+                       b"/Resources << /ColorSpace << /CS1 8 0 R >> >>"),
+            b"<< /Type /ExtGState /ca 0.5 /SMask << /S /Alpha /G 6 0 R >> >>",
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 9 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r47, out47 = run_flatten(
+            bin_path, tmp, "p11_form_smask_spot", pdf47,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r47.returncode == 0, f"WU-11-13 Form/SMask spot failed: {r47.stderr}"
+        q47 = to_qdf(tmp, "p11_form_smask_spot", out47)
+        assert (b"/Separation" in q47 or b"/DeviceN" in q47) and b"PANTONE#20185#20C" in q47, (
+            "WU-11-13: Form/SMask spot plate disappeared (silent CMYK fallback)"
+        )
+        print("PASS [47/58] WU-11-13: Form/SMask nested spot preserved")
+
+        # 48. WU-11-13: PaintType 1 Tiling Pattern spot + transparency preserve.
+        s48_page = b"q /GS1 gs /Pattern cs /P1 scn 0 0 200 200 re f Q\n"
+        s48_pat = b"q /CS1 cs 1 scn 0 0 20 20 re f Q\n"
+        pdf48 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /Pattern << /P1 5 0 R >> /ExtGState << /GS1 7 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(s48_page),
+            stream_obj(s48_pat, b"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 "
+                       b"/BBox [0 0 20 20] /XStep 20 /YStep 20 "
+                       b"/Resources << /ColorSpace << /CS1 6 0 R >> >>"),
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 8 0 R]",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r48, out48 = run_flatten(
+            bin_path, tmp, "p11_pattern_pt1_spot", pdf48,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r48.returncode == 0, f"WU-11-13 PaintType 1 pattern failed: {r48.stderr}"
+        q48 = to_qdf(tmp, "p11_pattern_pt1_spot", out48)
+        assert (b"/Separation" in q48 or b"/DeviceN" in q48) and b"PANTONE#20185#20C" in q48, (
+            "WU-11-13: PaintType 1 tiling pattern spot disappeared"
+        )
+        print("PASS [48/58] WU-11-13: PaintType 1 tiling pattern spot preserved")
+
+        # 49. WU-11-13 (D11-09): PaintType 2 uncolored tiling pattern with
+        #     /Pattern [/Separation] base must preserve pattern geometry + spot.
+        s49_page = b"q /GS1 gs /CS1 cs 1 /P1 scn 0 0 200 200 re f Q\n"
+        s49_pat = b"q 0 0 20 20 re f Q\n"
+        pdf49 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /Pattern << /P1 5 0 R >> "
+            b"/ColorSpace << /CS1 [/Pattern [/Separation /PANTONE#20185#20C /DeviceCMYK 6 0 R]] >> "
+            b"/ExtGState << /GS1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s49_page),
+            stream_obj(s49_pat, b"/Type /Pattern /PatternType 1 /PaintType 2 /TilingType 1 "
+                       b"/BBox [0 0 20 20] /XStep 20 /YStep 20 /Resources << >>"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r49, out49 = run_flatten(
+            bin_path, tmp, "p11_pattern_pt2_spot", pdf49,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r49.returncode == 0, f"WU-11-13 PaintType 2 pattern failed: {r49.stderr}"
+        q49 = to_qdf(tmp, "p11_pattern_pt2_spot", out49)
+        assert (b"/Separation" in q49 or b"/DeviceN" in q49) and b"PANTONE#20185#20C" in q49, (
+            "WU-11-13: PaintType 2 pattern spot was flattened to CMYK"
+        )
+        print("PASS [49/58] WU-11-13: PaintType 2 pattern spot preserved")
+
+        # 50-54. WU-11-14: forbidden /Filter validation (indirect, escaped value,
+        # escaped key, LZW, page content stream escaped key) must fail closed.
+        def make_filter_pdf(filter_dict: bytes, content_extra: bytes = b"") -> bytes:
+            return build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"q 1 0 0 1 0 0 cm /Im1 Do Q\n", content_extra),
+                stream_obj(b"not-real-image-data", b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                           b"/ColorSpace /DeviceRGB /BitsPerComponent 8 " + filter_dict),
+                b"/JPXDecode",
+            ])
+        filter_cases = [
+            ("indirect", b"/Filter 6 0 R"),
+            ("escaped-value", b"/Filter /JPX#44ecode"),
+            ("escaped-key", b"/F#69lter /JPXDecode"),
+            ("lzw", b"/Filter /LZWDecode"),
+        ]
+        for idx, (tag, fdict) in enumerate(filter_cases, start=50):
+            pdff = make_filter_pdf(fdict)
+            rf, _ = run_flatten(bin_path, tmp, f"p11_filter_{tag}", pdff)
+            assert rf.returncode != 0, (
+                f"WU-11-14: forbidden filter case {tag} unexpectedly succeeded"
+            )
+        pdf58 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q Q\n", b"/F#69lter /JPXDecode"),
+        ])
+        rf58, _ = run_flatten(bin_path, tmp, "p11_filter_page_content_escaped", pdf58)
+        assert rf58.returncode != 0, "WU-11-14: escaped key on page content stream succeeded"
+        print("PASS [50-54/58] WU-11-14: forbidden stream filter variants fail closed")
+
+        # 55. WU-11-15: 1 Tr spot stroke + alpha + preserve must not use 7 Tr
+        #     clip-fill plane-map replacement and must preserve spot coverage.
+        s55 = (
+            b"q 0 0 0 1 k 10 10 180 180 re f Q\n"
+            b"q /GS1 gs /CS1 CS 3 w BT /F1 24 Tf 1 Tr 20 80 Td (STR) Tj ET Q\n"
+        )
+        pdf55 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /ColorSpace << /CS1 5 0 R >> /ExtGState << /GS1 6 0 R >> "
+            b"/Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s55),
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 8 0 R]",
+            b"<< /Type /ExtGState /ca 0.5 /CA 0.5 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r55, out55 = run_flatten(
+            bin_path, tmp, "p11_text_tr1_spot", pdf55,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r55.returncode == 0, f"WU-11-15 Tr1 spot text failed: {r55.stderr}"
+        q55 = to_qdf(tmp, "p11_text_tr1_spot", out55)
+        assert b"7 Tr" not in q55, "WU-11-15: 1 Tr spot stroke was replaced by 7 Tr fill clip"
+        assert (b"/Separation" in q55 or b"/DeviceN" in q55) and b"PANTONE#20185#20C" in q55, (
+            "WU-11-15: 1 Tr spot stroke spot plate disappeared"
+        )
+        print("PASS [55/58] WU-11-15: 1 Tr spot stroke preserved without 7 Tr replacement")
+
+        # 56. WU-11-15: 2 Tr stroke+fill overprint + alpha must preserve ink.
+        s56 = (
+            b"q 0 0 0 1 k 10 10 180 100 re f Q\n"
+            b"q /GS1 gs /GS2 gs BT /F1 24 Tf 2 Tr 2 w 0 1 1 0 k 0 1 0 0 K "
+            b"20 80 Td (OV) Tj ET Q\n"
+        )
+        pdf56 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /ExtGState << /GS1 5 0 R /GS2 6 0 R >> "
+            b"/Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s56),
+            b"<< /Type /ExtGState /ca 0.5 /CA 0.5 >>",
+            b"<< /Type /ExtGState /op true /OP true /OPM 1 >>",
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r56, out56 = run_flatten(
+            bin_path, tmp, "p11_text_tr2_overprint", pdf56,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r56.returncode == 0, f"WU-11-15 Tr2 overprint failed: {r56.stderr}"
+        q56 = to_qdf(tmp, "p11_text_tr2_overprint", out56)
+        assert b"7 Tr" not in q56, "WU-11-15: 2 Tr text was replaced by 7 Tr fill clip"
+        tif56 = os.path.join(tmp, "p11_text_tr2_overprint.tif")
+        subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+             f"-sOutputFile={tif56}", out56],
+            check=True,
+        )
+        im56 = Image.open(tif56)
+        m_max = max(im56.getdata(band=1))
+        y_max = max(im56.getdata(band=2))
+        assert m_max > 0 and y_max > 0, (
+            f"WU-11-15: 2 Tr stroke overprint lost M/Y ink (M={m_max}, Y={y_max})"
+        )
+        print("PASS [56/58] WU-11-15: 2 Tr stroke overprint ink preserved")
+
+        # 57. WU-11-16: escaped /Sep#61ration is detected by DocumentContainsSpotColor
+        #     and converted to process without leaving a spot.
+        s57 = b"q /CS1 cs 1 scn 20 20 60 60 re f Q\n"
+        pdf57 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /ColorSpace << /CS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s57),
+            b"[/Sep#61ration /SpotEsc /DeviceCMYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r57, out57 = run_flatten(
+            bin_path, tmp, "p11_escaped_separation", pdf57,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r57.returncode == 0, f"WU-11-16 escaped Separation failed: {r57.stderr}"
+        q57 = to_qdf(tmp, "p11_escaped_separation", out57)
+        assert b"/Separation" not in q57 and b"SpotEsc" not in q57, (
+            "WU-11-16: escaped /Sep#61ration spot remained after convert-to-process"
+        )
+        print("PASS [57/58] WU-11-16: escaped /Sep#61ration detected and converted")
+
+        # 58. WU-11-16: cyclic /ColorSpace indirect chain must fail closed (rc != 0).
+        pdf58_cycle = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace 5 0 R >> /Contents 4 0 R >>",
+            stream_obj(b"q Q\n"),
+            b"6 0 R",
+            b"5 0 R",
+        ])
+        r58c, _ = run_flatten(
+            bin_path, tmp, "p11_cyclic_colorspace", pdf58_cycle,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r58c.returncode != 0, "WU-11-16: cyclic /ColorSpace chain unexpectedly succeeded"
+        print("PASS [58/58] WU-11-16: cyclic /ColorSpace fails closed")
+
+    print("ALL 58 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

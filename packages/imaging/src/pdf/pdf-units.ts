@@ -32,6 +32,8 @@ export type PdfColorTargetSpace = 'CMYK' | 'Gray' | 'RGB';
 export type PdfColorEmitOptions = {
   /** Target OutputIntent colour space for process (`cmyk`/`paper`) colours. */
   targetColorSpace?: PdfColorTargetSpace | undefined;
+  /** Opt into the legacy unprofiled Gray/RGB arithmetic fallback (legacy callers only). */
+  allowUnprofiledFallback?: boolean | undefined;
 };
 
 const clampUnit = (value: number): number => Math.max(0, Math.min(1, value));
@@ -52,25 +54,37 @@ export const toPdfCmyk = (color: CMYKColor): ReturnType<typeof cmyk> =>
  * Converts 0–255 CMYK source colour values into a pdf-lib colour object in the
  * requested OutputIntent colour space (byte-identical CMYK by default).
  *
+ * Non-CMYK Gray/RGB arithmetic conversion is an **unprofiled screen/debug
+ * approximation** only and is disabled by default for PDF/X output. PDF/X
+ * paths must supply ICC-converted colours or explicitly opt into the legacy
+ * unprofiled fallback via `allowUnprofiledFallback: true` (never for print).
+ *
  * @param color - 0–255 CMYK source colour.
  * @param targetColorSpace - Target colour space (default `'CMYK'`).
+ * @param options - `allowUnprofiledFallback` opts into the legacy approximation.
  * @returns pdf-lib CMYK, Grayscale, or RGB colour object.
- * @throws This function does not throw.
+ * @throws {Error} For Gray/RGB unless `allowUnprofiledFallback` is true.
  *
  * @example
  * ```ts
- * toPdfTargetColor({ c: 0, m: 0, y: 0, k: 255 }, 'Gray'); // grayscale(0)
- * toPdfTargetColor({ c: 0, m: 255, y: 255, k: 0 }, 'RGB'); // rgb(1, 0, 0)
+ * toPdfTargetColor({ c: 0, m: 0, y: 0, k: 255 }, 'Gray', { allowUnprofiledFallback: true });
  * ```
  */
 export const toPdfTargetColor = (
   color: CMYKColor,
   targetColorSpace: PdfColorTargetSpace = 'CMYK',
+  options: { allowUnprofiledFallback?: boolean } = {},
 ): Color => {
   const c = color.c / 255;
   const m = color.m / 255;
   const y = color.y / 255;
   const k = color.k / 255;
+  if ((targetColorSpace === 'Gray' || targetColorSpace === 'RGB') &&
+      options.allowUnprofiledFallback !== true) {
+    throw new Error(
+      `Unprofiled ${targetColorSpace} colour conversion is not allowed for PDF/X output; use ICC-converted colours`,
+    );
+  }
   if (targetColorSpace === 'Gray') {
     const gray = 1 - Math.min(1, k + 0.30 * c + 0.59 * m + 0.11 * y);
     return grayscale(clampUnit(gray));
@@ -151,6 +165,7 @@ const emitColorOps = (
   registry: PdfColorSpaceRegistry | undefined,
   targetColorSpace: PdfColorTargetSpace,
   fill: boolean,
+  allowUnprofiledFallback = true,
 ): PDFOperator[] | null => {
   const setProcessColor = fill ? setFillingColor : setStrokingColor;
   const colorspaceName = fill
@@ -164,9 +179,9 @@ const emitColorOps = (
     case 'none':
       return null;
     case 'paper':
-      return [setProcessColor(toPdfTargetColor({ c: 0, m: 0, y: 0, k: 0 }, targetColorSpace))];
+      return [setProcessColor(toPdfTargetColor({ c: 0, m: 0, y: 0, k: 0 }, targetColorSpace, { allowUnprofiledFallback }))];
     case 'cmyk':
-      return [setProcessColor(toPdfTargetColor(color.cmyk, targetColorSpace))];
+      return [setProcessColor(toPdfTargetColor(color.cmyk, targetColorSpace, { allowUnprofiledFallback }))];
     case 'registration': {
       const key = requireRegistry(registry, 'registration').registerRegistration();
       return [
@@ -234,7 +249,7 @@ export const emitFillColorOps = (
   registry?: PdfColorSpaceRegistry,
   options?: PdfColorEmitOptions,
 ): PDFOperator[] | null =>
-  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', true);
+  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', true, options?.allowUnprofiledFallback ?? true);
 
 /**
  * Returns operators to select the stroke colour, or `null` when drawing must be
@@ -259,7 +274,7 @@ export const emitStrokeColorOps = (
   registry?: PdfColorSpaceRegistry,
   options?: PdfColorEmitOptions,
 ): PDFOperator[] | null =>
-  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', false);
+  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', false, options?.allowUnprofiledFallback ?? true);
 
 /**
  * Extracts the effective overprint flag from a resolved colour (`true` only when

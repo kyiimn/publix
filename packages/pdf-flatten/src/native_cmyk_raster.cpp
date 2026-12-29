@@ -245,7 +245,15 @@ bool ReadTiffGray8(const std::string& path, int* w, int* h,
     if (err != nullptr) *err = "unsupported tiffsep plate format";
     return false;
   }
-  plane->resize(static_cast<size_t>(width) * static_cast<size_t>(height));
+  constexpr uint64_t kMaxPlatePixels = 268435456ULL;
+  const uint64_t pixel_count =
+      static_cast<uint64_t>(width) * static_cast<uint64_t>(height);
+  if (pixel_count == 0 || pixel_count > kMaxPlatePixels) {
+    TIFFClose(tif);
+    if (err != nullptr) *err = "tiffsep plate dimensions exceed safety limit";
+    return false;
+  }
+  plane->resize(static_cast<size_t>(pixel_count));
   for (uint32_t y = 0; y < height; ++y) {
     uint8_t* row = plane->data() + static_cast<size_t>(y) * width;
     if (TIFFReadScanline(tif, row, y) < 0) {

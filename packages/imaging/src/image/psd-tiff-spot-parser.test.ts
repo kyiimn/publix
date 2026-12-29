@@ -826,6 +826,37 @@ describe('parsePsdSpotRaster', () => {
 });
 
 describe('parseTiffSpotRaster', () => {
+  it('applies TIFF Tag 333 InkNames process-channel offset without IRB names (WU-11-09)', async () => {
+    const inkNames = 'Cyan\0Magenta\0Yellow\0Black\0PANTONE 185 C\0';
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [2] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [5] },
+        { tag: 277, type: 3, values: [5] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 332, type: 3, values: [1] },
+        { tag: 333, type: 2, ascii: inkNames },
+        { tag: 34377, type: 7, bytes: irbBlock(0x0435, displayInfoV2([
+          { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+        ])) },
+      ],
+      [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+    );
+    await withFixture('inknames-offset', 'tif', tif, async (p) => {
+      const raster = await parseTiffSpotRaster(p);
+      expect(raster.spots).toHaveLength(1);
+      expect(raster.spots[0]?.spotName).toBe('PANTONE 185 C');
+      const meta = await readSpotRasterMetadata(tif, { strict: true });
+      expect(meta?.spotChannels).toHaveLength(1);
+      expect(meta?.spotChannels[0]?.spotName).toBe('PANTONE 185 C');
+    });
+  });
+
   it('parses an uncompressed CMYK + 2 spot TIFF (little-endian)', async () => {
     const s1 = cmykToComponents(PANTONE_185_CMYK);
     const s2 = cmykToComponents(PANTONE_300_CMYK);

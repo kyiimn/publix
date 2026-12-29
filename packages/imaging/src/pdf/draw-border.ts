@@ -437,7 +437,7 @@ export const drawBorder = (
       config.resolvedColor?.kind === 'cmyk'
         ? config.resolvedColor.cmyk
         : config.color;
-    const borderColor = toPdfTargetColor(legacySourceColor, config.targetColorSpace);
+    const borderColor = toPdfTargetColor(legacySourceColor, config.targetColorSpace, { allowUnprofiledFallback: true });
 
     // 회전 존재 (docs/ENGINE.md § 13.3): rect.x/y = 변환 적용 원점(T·로컬 (0,0)).
     if (config.shape === 'ellipse') {

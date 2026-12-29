@@ -686,3 +686,25 @@ pnpm --dir packages/pdf-renderer test
 | WU-10.2-02 (`DEF-10.2-L1`) | ✅ | `spot-color-registry.ts` `/Process /Components` 표준 순서 검증을 공통 `standardOrder` 테이블로 대칭화: `DeviceCMYK` `[Cyan/Magenta/Yellow/Black]` + `DeviceRGB` `[Red/Green/Blue]`; 두 공간 모두 커스텀 프로세스명은 허용하되 DeviceN `/Names`의 프로세스 이름은 `/Components`에 존재해야 함. `DeviceRGB` 순서 위반/정상/커스텀 테스트 추가. |
 | WU-10.2-05 게이트 | ✅ | G-01 DOM-free exit 0; G-02 core tsc 0 / **14 files / 101 tests PASS**; G-03 renderer tsc 0 / **77 files / 985 passed · 1 skipped**; G-04 CMake Release build + ctest **13/13 PASS**; G-05 Python 회귀 **46/46 PASS**; G-06 CTS diff 0 및 `/home/` grep 0. |
 | Git | ✅ | 서브모듈 변경 없음(`be083fb` 유지), 메인 후속 커밋에 패치 반영. |
+
+### 7.24 별색 패치 11 로그 — 2026-12-29 (WU-11-01~17 교차 패키지 핫픽스)
+
+> **기준선:** 메인 `e93fa85d` / 서브모듈 `be083fb`. 최종 서브모듈 `c1c67db`, 메인 후속 커밋에 포인터 갱신.
+
+#### Phase A/B — layout-element / core / imaging / pdf-renderer
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-11-01 (`D11-04`) | ✅ | `colorizeGrayscalePixels`가 `clampTintPercent(tintPct)/100`을 사용하도록 수정(기존 `clampUnitTint`가 0–100 입력을 1%로 잘라 100% 고정 렌더). `image-engine.test.ts`에 50%/0%/100%/NaN/-10/150 케이스 추가. |
+| WU-11-02 (`D11-10`) | ✅ | `mergeFrameLayoutFromMaster`에 `borderTint`/`borderOverprint`/`backgroundTint`/`backgroundOverprint`/`lineStyle` 동기화 추가; `lineStyle`은 얕은 참조 공유를 피해 복제하고 undefined 시 삭제. `master-ops.test.ts` 추가. |
+| WU-11-03 (`D11-11`) | ✅ | 각주 글리프 채움을 `resolveTextRunPaintColor` SSOT로 통합; 외곽선 색상 미지정 시 `effectiveOlColorName = chOlColorName || chColName`로 `outlineColor`/`outlineColorSpec`이 동일 별색을 참조. `paragraph-print.spot.test.ts`에 별색 각주 외곽선 폴백/명시 색상 테스트 2건 추가. |
+| WU-11-04 (`D11-12`) | ✅ | 순환 tint 체인 fallback이 `_resolveProcessSpec`을 호출해 overprint/overprintMode를 보존. `isValidMixedInkSpotComponent` 헬퍼를 layout(`color-resolver.ts` export → `isSpot`/`color-references`)과 core(`color-swatch-graph.ts` export → `isSpotSwatch`)에 동일 계약으로 구현해 중첩 mixed-ink를 비허용(SSOT parity). layout/core 테스트 추가. |
+| WU-11-05 (`D11-13`) | ✅ | `tint.ts`에 `normalizeOptionalTint` 추가(undefined→undefined, non-finite→0, 100/>100→undefined, [0,100)→값). `utils/normalize-tint.ts`, `frame-engine.ts`, `image-engine.ts`, `document-normalize.ts`의 style/columnRule/image/table/cell/frame/lineStyle/note tint 경로를 헬퍼로 통일. explicit 100 override 보존이 필요한 style 레이어는 `stripDefaultTint` 옵션으로 기존 계약 유지. DOM 비유한 테스트 기대값 갱신 및 tint/document-normalize/frame/image 테스트 추가. |
+| WU-11-06 (`D11-16/17`) | ✅ | `firstTint`를 `paragraph-text-utils.ts`로 승격해 `text-frame-engine.ts`의 underline/breakline `firstFinite([...tint])` 8곳을 교체. `cleanupMixedInksAfterReplacement`가 `isValidMixedInkSpotComponent`를 사용하고, `collectAffectedMixedInkKeys`를 전이적 의존성까지 확장해 중첩 mixed-ink 정리. 중복 상수는 layout 독립 배포(서브모듈) 경계 때문에 런타임 의존을 만들지 않고 기존 parity 테스트로 1:1 계약 검증. |
+| WU-11-07 (`D11-05`) | ✅ | `spot-raster-to-pdf.ts` PDF/X-1a flatten 샘플을 항상 8-bit로 양자화(`outBits/outBpc = 8`, 16-bit는 PDF/X-4에서만 유지). 테스트 기대값을 8-bit 샘플로 갱신. |
+| WU-11-08 (`D11-06`) | ✅ | `buildGhostscriptPdfx4Args`: `profile==='pdfx1a'`이면 `-dCompatibilityLevel=1.3`, `preserveJpx=false` 강제. `image-to-pdf.test.ts`에 1.3/JPX false 테스트 추가 및 profile pdfx1a 비교 기대값 조정. |
+| WU-11-09 (`D11-08`) | ✅ | TIFF Tag 333 `InkNames`의 프로세스 채널 오프셋을 `resolveTiffExtraInkName` 공통 헬퍼로 교정(spot/alpha 이름 모두 적용). CMYK+1 spot(IRB 이름 없이 DisplayInfo 대체색만 제공) 테스트에서 raster/metadata 모두 `PANTONE 185 C` 추출 확인. (IRB 대체색 자체가 없는 TIFF는 기존 fail-closed 계약 유지.) |
+| WU-11-10 (`D11-07`) | ✅ | `handleShadingColorSpace` DeviceN에 `!rebuild.isIdentityMapping` fail-closed 가드 추가; 채널 수가 같아도 순서/틴트 재매핑이면 명시적 에러. 테스트 추가. |
+| WU-11-11 (`D11-14/18`) | ✅ | 페이지 자원이 없어도 Annotation `/AP`를 빈 fallback scope로 처리; 정규 Separation/DeviceN 비교를 scratch 문서/팩토리로 수행해 불필요한 `changed`와 고아 tint/Separation 등록 방지. 두 회귀 테스트 추가. |
+| WU-11-12 (`D11-19`) | ✅ | 저장소 전체 `toPdfTargetColor` 호출부 감사; JSDoc에 Gray/RGB 산술 변환이 비인쇄 화면/디버그 전용임을 명시하고 `allowUnprofiledFallback` 옵션 가드 추가(직접 호출 시 기본 fail-closed, 명시적 opt-in만 허용). 기존 Gray/RGB OutputIntent 계약을 유지하기 위해 draw helper/render emitter가 명시적으로 opt-in하도록 수정함(정직 비고 참조). 테스트 추가. |
+| G-04/G-05 | ✅ | imaging tsc 0 / **38 files / 557 passed · 1 skipped**; renderer tsc 0 / **77 files / 988 passed · 1 skipped**. |
+| 정직 비고 | ℹ️ | WU-11-12는 계획서의 “PDF/X 출력은 ICC 변환” 이상과 기존 Gray/RGB OutputIntent E2E 계약이 충돌하여, 직접 unprofiled 호출은 기본 차단하되 기존 draw/render 경로는 `allowUnprofiledFallback: true`를 명시적으로 넘겨 기존 테스트/동작을 보존함. 향후 ICC 동기 변환 경로가 생기면 이 opt-in을 제거해야 함. |

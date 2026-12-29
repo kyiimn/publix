@@ -597,3 +597,19 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | DOM-Free 불변식 | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
 | 서브모듈 상태 | ✅ | 변경/커밋 없음 (`be083fb` clean) |
 | 비고 | ℹ️ | WU-10.2-01~04는 모두 `pdf-renderer`·`pdf-flatten` 영역이며 layout-element 수정은 없음. |
+
+### 6.11.13 별색 패치 11 로그 — 2026-12-29 (WU-11-01~06, Phase A 서브모듈)
+
+> **기준선:** 서브모듈 `be083fb` → 최종 `c1c67db` (`Patch 11: fix spot color tint preview, master sync, footnote SSOT, and non-finite tint normalization`).
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-11-01 | ✅ | `image-engine.ts` `colorizeGrayscalePixels`가 `clampTintPercent/100` 사용; 50% 테스트 `(255,128,128,255)` 포함 3 test(6 case). |
+| WU-11-02 | ✅ | `master-ops.ts` 5개 필드 동기화 + `lineStyle` clone/delete; `master-ops.test.ts` 2 tests. |
+| WU-11-03 | ✅ | 각주 채움 SSOT 및 외곽선 `effectiveOlColorName`; `paragraph-print.spot.test.ts` 7 tests. |
+| WU-11-04 | ✅ | 순환 tint overprint 보존, `isValidMixedInkSpotComponent` 공유 계약(중첩 mixed-ink 거부); `color-resolver.test.ts` 31 tests. |
+| WU-11-05 | ✅ | `normalizeOptionalTint` + `normalizeTint`/frame/image/document-normalize SSOT; 신규 `tint.test.ts`, `image-engine.test.ts`, nonfinite document/frame/DOM 테스트. |
+| WU-11-06 | ✅ | `firstTint` 공유 승격 및 text-frame 8곳 교체; `collectAffectedMixedInkKeys` 전이 폐쇄 및 `isValidMixedInkSpotComponent` cleanup; `color-references.test.ts` 30 tests. |
+| DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 전체 검증 | ✅ | layout tsc 0, **129 files / 1,416 tests PASS** |
+| Git | ✅ | 서브모듈 단독 커밋 `c1c67db`; 메인 저장소는 서브모듈 포인터를 별도 후속 커밋으로 갱신. |

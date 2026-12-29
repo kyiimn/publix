@@ -128,7 +128,7 @@ export const drawTextDecorations = (
     if (isLegacy) {
       const legacyColor =
         deco.resolvedColor?.kind === 'cmyk' ? deco.resolvedColor.cmyk : deco.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),

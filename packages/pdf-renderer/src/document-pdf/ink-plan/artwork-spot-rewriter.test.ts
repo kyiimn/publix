@@ -449,6 +449,83 @@ describe('rewriteArtworkSpots', () => {
     await expect(rewriteArtworkSpots(doc, plan)).rejects.toThrow(/sc\/SC/);
   });
 
+  it('rejects Shading DeviceN channel reordering even when channel count is unchanged (WU-11-10)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const cmyk = { c: 10, m: 20, y: 30, k: 40 };
+    const dnRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['SpotA', 'Cyan', 'Magenta', 'Yellow', 'Black'],
+      'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+      { Subtype: 'NChannel', Colorants: {} },
+    ]));
+    page.node.set(PDFName.of('Resources'), ctx.obj({
+      Shading: {
+        Sh1: ctx.obj({ ShadingType: 2, ColorSpace: dnRef, Coords: [0, 0, 10, 10] }),
+      },
+    }));
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', cmyk)]]),
+      printingOrder: ['Cyan', 'Magenta', 'Yellow', 'Black', 'SpotA'],
+    });
+    await expect(rewriteArtworkSpots(doc, plan))
+      .rejects.toThrow(/Shading DeviceN channel reordering or tint remapping/);
+  });
+
+  it('processes annotation appearances when page has no own /Resources (WU-11-11)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sep = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+    ]));
+    const apRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10],
+        Resources: ctx.obj({ ColorSpace: { CS1: sep } }),
+      }),
+      Buffer.from('/CS1 cs 0.25 scn 0 0 10 10 re f', 'latin1'),
+    ));
+    const annotRef = ctx.register(ctx.obj({
+      Type: 'Annot', Subtype: 'Widget', Rect: [0, 0, 10, 10], AP: { N: apRef },
+    }));
+    page.node.set(PDFName.of('Annots'), ctx.obj([annotRef]));
+    // Deliberately no page /Resources.
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 0, m: 255, y: 0, k: 0 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const ap = ctx.lookup(apRef) as PDFRawStream;
+    expect(Buffer.from(decodePdfRawStreamBounded(ap)).toString('latin1')).toMatch(/\bk\b/);
+    const apCs = ap.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)
+      ?.lookupMaybe(PDFName.of('ColorSpace'), PDFDict)?.get(PDFName.of('CS1'));
+    expect(apCs).toEqual(PDFName.of('DeviceCMYK'));
+  });
+
+  it('does not mark an already-canonical Separation resource as changed (WU-11-11)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const cmyk = { c: 10, m: 20, y: 30, k: 40 };
+    const factory = createPdfColorSpaceFactory(doc, { printingOrder: [], solidities: {} });
+    const sepRef = factory.getSeparationRef({
+      spotName: 'SpotA',
+      alternate: { model: 'cmyk', cmyk },
+    });
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: sepRef } }));
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', cmyk)]]),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(false);
+  });
+
   it('rewrites ExtGState /SMask /G group and page annotation /AP streams (WU-10-12)', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([100, 100]);

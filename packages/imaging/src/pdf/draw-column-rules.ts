@@ -108,7 +108,7 @@ export const drawColumnRules = (
     if (isLegacy) {
       const legacyColor =
         rule.resolvedColor?.kind === 'cmyk' ? rule.resolvedColor.cmyk : rule.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),

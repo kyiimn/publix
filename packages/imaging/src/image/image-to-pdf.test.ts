@@ -214,6 +214,14 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
       inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', jpxPolicy: 'reencode',
     })).toContain('-dPassThroughJPXImages=false');
 
+    const pdfx1aPreserveJpx = buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',
+      profile: 'pdfx1a', jpxPolicy: 'preserve',
+    });
+    expect(pdfx1aPreserveJpx).toContain('-dCompatibilityLevel=1.3');
+    expect(pdfx1aPreserveJpx).not.toContain('-dCompatibilityLevel=1.6');
+    expect(pdfx1aPreserveJpx).toContain('-dPassThroughJPXImages=false');
+
     const grayArgs = buildGhostscriptPdfx4Args({
       inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', targetColorSpace: 'Gray',
     });
@@ -307,7 +315,7 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     const x1a = buildGhostscriptPdfx4Args({ ...base, profile: 'pdfx1a' });
 
     expect(x4Explicit).toEqual(x4);
-    expect(x1a).toEqual(x4);
+    expect(x1a).toEqual(x4.map((arg) => arg === '-dCompatibilityLevel=1.6' ? '-dCompatibilityLevel=1.3' : arg));
     expect(x1a).toContain('-sOutputICCProfile=/tmp/out.icc');
     expect(x1a).toContain('-sDefaultCMYKProfile=/tmp/out.icc');
     expect(x1a).toContain('--permit-file-read=/tmp/out.icc');

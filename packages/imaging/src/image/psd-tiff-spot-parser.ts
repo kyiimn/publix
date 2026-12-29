@@ -1980,6 +1980,29 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
  * @returns The lossless planar raster.
  * @throws {Error} On invalid TIFF structure, unsupported compression, or truncation.
  */
+/**
+ * Resolves a TIFF extra ink name from Tag 333 /InkNames.
+ *
+ * TIFF 6.0 stores all ink names in channel order (process inks first when
+ * InkSet=1); some nonstandard files store only extra names (InkSet=2 / partial).
+ */
+const resolveTiffExtraInkName = (
+  inkNames: readonly string[],
+  processChannels: number,
+  extraCount: number,
+  extraIndex: number,
+  spotOrdinal: number,
+): string | undefined => {
+  if (inkNames.length === 0) return undefined;
+  if (processChannels > 0 && inkNames.length >= processChannels + extraCount) {
+    return inkNames[processChannels + extraIndex];
+  }
+  if (processChannels === 0) {
+    return inkNames[extraIndex] ?? inkNames[spotOrdinal];
+  }
+  return inkNames[processChannels + extraIndex];
+};
+
 export const parseTiffSpotRasterBytes = async (
   data: Uint8Array,
   inputLabel = '<memory>',
@@ -2104,7 +2127,9 @@ export const parseTiffSpotRasterBytes = async (
     if (isSpot) {
       // Spot channel.
       const name =
-        alignedIrbNames[i] ?? inkNames[spotOrdinal] ?? inkNames[i] ?? `Spot ${spotOrdinal + 1}`;
+        alignedIrbNames[i] ??
+        resolveTiffExtraInkName(inkNames, processChannels, extraCount, i, spotOrdinal) ??
+        `Spot ${spotOrdinal + 1}`;
       const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
       spots.push({
         spotName: name,
@@ -2114,7 +2139,10 @@ export const parseTiffSpotRasterBytes = async (
       });
       spotOrdinal += 1;
     } else {
-      const name = alignedIrbNames[i] ?? inkNames[i] ?? `Alpha ${alphas.length + 1}`;
+      const name =
+        alignedIrbNames[i] ??
+        resolveTiffExtraInkName(inkNames, processChannels, extraCount, i, alphas.length) ??
+        `Alpha ${alphas.length + 1}`;
       alphas.push({
         ...(name !== undefined && { name }),
         isTransparency: false,
@@ -2580,7 +2608,9 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
           const isSpot = display?.kind === 2 || (display === undefined && extraSample === undefined);
           if (isSpot) {
             const name =
-              alignedNames[i] ?? inkNames[spotOrdinal] ?? inkNames[i] ?? `Spot ${spotOrdinal + 1}`;
+              alignedNames[i] ??
+              resolveTiffExtraInkName(inkNames, processChannels, extraCount, i, spotOrdinal) ??
+              `Spot ${spotOrdinal + 1}`;
             const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
             spots.push({ spotName: name, alternate, ...(display !== undefined && { solidity: display.opacity / 100 }) });
             spotOrdinal += 1;

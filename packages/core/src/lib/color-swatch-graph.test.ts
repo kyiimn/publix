@@ -475,3 +475,26 @@ describe('isSpotSwatch', () => {
     expect(isSpotSwatch('Cyclic A', set)).toBe(false);
   });
 });
+
+describe('isValidMixedInkSpotComponent nested rejection (WU-11-04)', () => {
+  it('rejects a mixed-ink component that targets another mixed-ink', () => {
+    const set: CMYKColorSet = {
+      Spot: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      },
+      Inner: {
+        kind: 'mixed-ink',
+        components: [{ name: 'Spot', type: 'spot', tint: 100 }],
+      },
+      Outer: {
+        kind: 'mixed-ink',
+        components: [{ name: 'Inner', type: 'spot', tint: 100 }],
+      },
+    };
+    expect(isSpotSwatch('Inner', set)).toBe(true);
+    expect(isSpotSwatch('Outer', set)).toBe(false);
+  });
+});

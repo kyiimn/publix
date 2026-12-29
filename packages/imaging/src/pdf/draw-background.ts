@@ -202,7 +202,7 @@ export const drawBackground = (
     config.resolvedColor?.kind === 'cmyk'
       ? config.resolvedColor.cmyk
       : config.color;
-  const color = toPdfTargetColor(legacySourceColor, config.targetColorSpace);
+  const color = toPdfTargetColor(legacySourceColor, config.targetColorSpace, { allowUnprofiledFallback: true });
 
   if (config.shape === 'ellipse') {
     // 타원 채움 경로 — 회전 로컬 프레임은 둥근 경로와 동일하게

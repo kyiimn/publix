@@ -850,3 +850,23 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | WU-10.2-04 (`DEF-10.2-L3`) | ✅ | `RewriteStream`의 `cur.has_blend` 페인트 연산자 목록에 `Do` 추가; `q /GS1 gs /Im1 Do Q` 비정상 blend 상태에서 `unsupported` 반환 테스트 추가·통과. |
 | WU-10.2-05 게이트 | ✅ | G-01 DOM-free exit 0; G-02 core 101 tests; G-03 renderer **985 passed · 1 skipped**, tsc 0; G-04 CMake Release build + **ctest 13/13 PASS**; G-05 `audit_fixes_regression.py` **ALL 46 CHECKS PASSED**; G-06 `apps/cts`·`packages/cts` diff 0 및 `/home/` grep 0. |
 | 정직 비고 | ℹ️ | G-05 실행 후 G-06 `/home/` grep 0건 조건을 위해 `packages/pdf-flatten/build`와 `test/__pycache__`를 정리함(재실행 시 CMake rebuild 필요). 서브모듈 `layout-element`는 변경하지 않음. WU-10.2-02 테스트에서 커스텀 RGB `/Names`가 `/Components`에 존재해야 한다는 Table 72 필수 조건에 맞춰 `['R1']` names 케이스로 검증함. |
+
+### 6.23 별색 패치 11 로그 — 2026-12-29 (WU-11-07~17, PDF/flatten)
+
+> **기준선:** 메인 `e93fa85d` / 서브모듈 `be083fb` → `c1c67db`. 대상 규격: ISO 32000-1:2008, ISO 15930-1:2001, ISO 15930-7:2010.
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-11-07 | ✅ | `spot-raster-to-pdf.ts` PDF/X-1a 16-bit 입력 flatten을 8-bit로 강제; PDF/X-4는 16-bit 유지; 관련 테스트 기대값 갱신. |
+| WU-11-08 | ✅ | PDF/X-1a Ghostscript 인자 `CompatibilityLevel=1.3` + JPX passthrough 금지; 테스트 추가. |
+| WU-11-09 | ✅ | TIFF Tag 333 `InkNames` process offset 공통 헬퍼; raster/metadata 테스트 추가. |
+| WU-11-10 | ✅ | Shading DeviceN identity mapping 가드; 채널 수 동일 재정렬 시 명시적 에러. |
+| WU-11-11 | ✅ | resource 없는 페이지 Annotation AP 처리, canonical Separation/DeviceN no-op 시 scratch 비교로 changed/고아 등록 방지. 테스트 3건 추가. |
+| WU-11-12 | ✅ | `toPdfTargetColor` unprofiled Gray/RGB 기본 fail-closed + `allowUnprofiledFallback` opt-in, JSDoc 경고; 호출부 전수 감사 후 기존 Gray/RGB OutputIntent 경로는 명시적 legacy opt-in. `pdf-units.test.ts` 추가. |
+| WU-11-13 (`D11-01/09`) | ✅ | `PageResourcesContainSpot`가 ColorSpace/XObject(Form/Image)/ExtGState SMask/Pattern/Shading/Resources를 visited+깊이16으로 재귀 탐색하고, 발견된 nested spot 정의를 `name_to_cs`에 수집(tiffsep 등록용). `InterpretContent`에서 Pattern cs/이름 scn을 만나면 `vectorizable=false`로 차단해 PaintType 2 패턴을 보존. Python 회귀 47~49 PASS. |
+| WU-11-14 (`D11-02`) | ✅ | `FindTopLevelDictValue`가 PDF Name 16진 이스케이프 키를 디코드; `ValidatePdfx1aFilters`가 간접 참조·배열·순환/과깊이를 재귀 검사하고 `/LZWDecode`/`/JPXDecode`/`/JBIG2Decode`/`/Crypt`를 fail-closed. Python 회귀 50~54 PASS. |
+| WU-11-15 (`D11-03`) | ✅ | Plane-map `7 Tr` 경로에 text stroke mode(1/2/5/6)·fill/stroke overprint 가드 추가로 전체 fidelity raster fallback 유도. Python 회귀 55~56 PASS(1 Tr 별색 스트로크 비소실, 2 Tr overprint M/Y 잉크 유지). |
+| WU-11-16 (`D11-15`) | ✅ | `DocumentContainsSpotColor`가 `/Sep#61ration`·`/Devic#65N` Name 이스케이프를 디코드 탐지; Normalize의 color-space 순환 참조 fail-closed 검증. Python 회귀 57~58 PASS. |
+| WU-11-17 (`D11-20`) | ✅ | `ReadTiffGray8` 256M pixel 상한 가드, `HasExtGStateKeys` ExtGState 타입 시그니처 판정, `PruneSpotColorSpacesForConvert` dead pass 제거, DeviceN `fn_slice_for_conv` 중복 초기화 제거. CTest 13/13 PASS. |
+| Phase B/C 게이트 | ✅ | imaging tsc 0 / **557 passed · 1 skipped**; renderer tsc 0 / **988 passed · 1 skipped**; CMake Release build + **ctest 13/13 PASS**; `audit_fixes_regression.py` **ALL 58 CHECKS PASSED**(기존 46 + Patch 11 신규 12); CTS diff 0; source/test `/home/` 하드코딩 0(ignored build/__pycache__ 제외). |
+| 정직 비고 | ℹ️ | 실제 회귀 스크립트 경로는 계획서의 `test/audit_fixes_regression.py`(repo 실제 경로)이며 `tests/`가 아님. WU-11-09 테스트는 IRB 이름 없이 `InkNames`를 검증하되, IRB 대체색이 전혀 없는 TIFF는 기존 fail-closed 테스트 계약 유지를 위해 DisplayInfo 대체색만 포함한 픽스처를 사용함. WU-11-12의 기존 Gray/RGB OutputIntent 경로는 `allowUnprofiledFallback: true` legacy opt-in을 명시적으로 유지하여 기존 E2E 테스트를 보존함(직접 unprofiled 호출은 throw). WU-11-13/14/15/16의 확장 테스트는 `packages/pdf-flatten/test/audit_fixes_regression.py`에 추가함. |

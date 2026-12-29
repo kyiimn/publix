@@ -1099,6 +1099,25 @@ const handleColorSpaceArray = async (
       };
       return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature: JSON.stringify(['Separation', canonical]), channels: 1, toCmyk } };
     }
+    // Compare against an isolated scratch separation so already-canonical
+    // resources don't register a new ref or flip state.changed.
+    let scratchAlternate: SpotAlternateSpec = def.alternate;
+    if (state.profile === 'pdfx1a' && scratchAlternate.model === 'lab') {
+      const cmyk = await resolveCmyk(def, canonical, state);
+      scratchAlternate = { model: 'cmyk', cmyk };
+    }
+    const scratchDoc = await PDFDocument.create();
+    const scratchFactory = createPdfColorSpaceFactory(scratchDoc, state.factoryOptions);
+    const scratchRef = scratchFactory.getSeparationRef({
+      spotName: canonical,
+      alternate: scratchAlternate,
+      ...(def.solidity !== undefined && { solidity: def.solidity }),
+      ...(def.inkType !== undefined && { inkType: def.inkType }),
+    });
+    const scratchArray = deref(scratchDoc, scratchRef);
+    if (scratchArray instanceof PDFArray && pdfValuesEqual(state.doc, array, scratchArray, scratchDoc)) {
+      return null;
+    }
     const ref = await canonicalSeparationRef(def, canonical, state);
     return { newValue: ref };
   }
@@ -1117,10 +1136,15 @@ const handleColorSpaceArray = async (
       };
       return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature, channels: devicen.names.length, toCmyk } };
     }
-    const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
-    if (rebuild.isIdentityMapping && pdfValuesEqual(state.doc, array, deviceNArray)) {
-      return null;
+    if (rebuild.isIdentityMapping) {
+      const scratchDoc = await PDFDocument.create();
+      const scratchFactory = createPdfColorSpaceFactory(scratchDoc, state.factoryOptions);
+      const scratchArray = scratchFactory.getDeviceNArray({ colorants: rebuild.colorants });
+      if (pdfValuesEqual(state.doc, array, scratchArray, scratchDoc)) {
+        return null;
+      }
     }
+    const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
     const ref = state.doc.context.register(deviceNArray);
     return {
       newValue: ref,
@@ -1294,8 +1318,14 @@ const handleShadingColorSpace = async (
     if (newChannels !== devicen.names.length) {
       throw new Error('artworkSpotRewriter: Shading DeviceN channel-count change is not supported');
     }
+    if (!rebuild.isIdentityMapping) {
+      throw new Error('artworkSpotRewriter: Shading DeviceN channel reordering or tint remapping is not supported');
+    }
+    const scratchDoc = await PDFDocument.create();
+    const scratchFactory = createPdfColorSpaceFactory(scratchDoc, state.factoryOptions);
+    const scratchArray = scratchFactory.getDeviceNArray({ colorants: rebuild.colorants });
+    if (pdfValuesEqual(state.doc, cs, scratchArray, scratchDoc)) return;
     const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
-    if (pdfValuesEqual(state.doc, cs, deviceNArray)) return;
     shadingDict.set(PDFName.of('ColorSpace'), state.doc.context.register(deviceNArray));
     state.changed = true;
   }
@@ -1873,10 +1903,13 @@ export const rewriteArtworkSpots = async (
 
     for (const page of doc.getPages()) {
       const resources = page.node.Resources();
-      if (resources === undefined) continue;
-      const scope = await processResources(state, resources);
-      processContentStreams(state, page.node.get(PDFName.of('Contents')), scope);
-      await processPageAnnotations(state, page, scope);
+      if (resources !== undefined) {
+        const scope = await processResources(state, resources);
+        processContentStreams(state, page.node.get(PDFName.of('Contents')), scope);
+        await processPageAnnotations(state, page, scope);
+      } else {
+        await processPageAnnotations(state, page, new Map<string, ContentColorRewrite>());
+      }
     }
 
     return { changed: state.changed };

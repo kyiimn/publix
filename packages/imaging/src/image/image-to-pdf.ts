@@ -260,7 +260,8 @@ export const buildGhostscriptPdfx4Args = (options: {
   const safeOutputPath = assertSafeGsOutputPath(options.outputPath);
   const safeOutputIccPath = assertSafeGsPermitPath(options.outputIccPath);
   const preserve = options.spotColorPolicy === 'preserve';
-  const preserveJpx = options.jpxPolicy === 'preserve';
+  const isPdfx1a = options.profile === 'pdfx1a';
+  const preserveJpx = !isPdfx1a && options.jpxPolicy === 'preserve';
   const targetColorSpace = options.targetColorSpace ?? 'CMYK';
   const isPdfInput = options.isPdfLike ?? (path.extname(safeInputPath).toLowerCase() === '.pdf');
   const conversionFlags = targetColorSpace === 'Gray'
@@ -280,7 +281,7 @@ export const buildGhostscriptPdfx4Args = (options: {
     '-dNOPAUSE',
     '-sDEVICE=pdfwrite',
     ...(isPdfInput ? ['-dFirstPage=1', '-dLastPage=1'] : ['-dEPSCrop']),
-    '-dCompatibilityLevel=1.6',
+    `-dCompatibilityLevel=${isPdfx1a ? '1.3' : '1.6'}`,
     ...conversionFlags,
     `--permit-file-read=${safeOutputIccPath}`,
     `-sOutputICCProfile=${safeOutputIccPath}`,

@@ -129,7 +129,7 @@ export const drawDiagonals = (
     if (isLegacy) {
       const legacyColor =
         diag.resolvedColor?.kind === 'cmyk' ? diag.resolvedColor.cmyk : diag.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),

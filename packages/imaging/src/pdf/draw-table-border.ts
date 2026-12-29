@@ -187,7 +187,7 @@ export const drawTableBorderEdges = (
     if (isLegacy) {
       const legacyColor =
         edge.resolvedColor?.kind === 'cmyk' ? edge.resolvedColor.cmyk : edge.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace);
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),

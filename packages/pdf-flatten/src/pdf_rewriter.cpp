@@ -39,6 +39,8 @@ namespace pdf_flatten {
 
 namespace {
 
+std::string UnescapePdfName(std::string_view name);
+
 /// One parsed indirect object.
 struct Obj {
   int oid = 0;
@@ -150,7 +152,7 @@ bool FindTopLevelDictValue(std::string_view dict, std::string_view key,
     }
     const size_t ve = SkipPdfValue(dict, vs);
     if (ve <= vs) break;
-    if (name == key) {
+    if (UnescapePdfName(name) == key) {
       *value_start = vs;
       *value_end = ve;
       found = true;
@@ -1308,6 +1310,9 @@ struct ColorSpaceInfo {
   std::vector<double> tint_c0;
   std::vector<double> tint_c1;
   double tint_n = 1.0;
+  // Pattern colour space (`[/Pattern base]`) is not representable by the
+  // constant-fill plane map; route pages using it to rasterization.
+  bool is_pattern = false;
   // FU-03: `/Indexed base hival lookup` lookup table support.
   bool is_indexed = false;
   int indexed_hival = 0;
@@ -3092,6 +3097,7 @@ InterpResult InterpretContent(
         g.is_indexed = it->second.is_indexed;
         g.indexed_hival = it->second.indexed_hival;
         g.indexed_lookup = it->second.indexed_lookup;
+        if (it->second.is_pattern) r.vectorizable = false;
       } else {
         r.vectorizable = false;
       }
@@ -3483,10 +3489,17 @@ InterpResult InterpretContent(
         g.stroke_is_indexed = it->second.is_indexed;
         g.stroke_indexed_hival = it->second.indexed_hival;
         g.stroke_indexed_lookup = it->second.indexed_lookup;
+        if (it->second.is_pattern) r.vectorizable = false;
       } else {
         r.vectorizable = false;
       }
     } else if ((tok == "SC" || tok == "SCN") && !operands.empty()) {
+      for (const auto& operand : operands) {
+        if (!operand.empty() && operand[0] == '/') {
+          r.vectorizable = false;
+          break;
+        }
+      }
       if (g.stroke_is_indexed && IsNumber(operands.back())) {
         const int idx = std::clamp(static_cast<int>(num(0)), 0, g.stroke_indexed_hival);
         const size_t nch = (g.stroke_space == Space::kCMYK)
@@ -3523,6 +3536,12 @@ InterpResult InterpretContent(
         g.stroke_color = {num(0)};
       }
     } else if ((tok == "sc" || tok == "scn") && !operands.empty()) {
+      for (const auto& operand : operands) {
+        if (!operand.empty() && operand[0] == '/') {
+          r.vectorizable = false;
+          break;
+        }
+      }
       if (g.is_indexed && IsNumber(operands.back())) {
         const int idx = std::clamp(static_cast<int>(num(0)), 0, g.indexed_hival);
         const size_t nch =
@@ -4354,15 +4373,10 @@ bool NormalizeDeviceNArrayString(const std::string& arr,
     // Convert non-CMYK alternate (RGB/Lab/CalGray/CalRGB/ICCBased) to CMYK
     // by replacing the DeviceN alternate space with /DeviceCMYK and creating a
     // new Type-2 tint function from converted endpoints.
-    std::string fn_slice_for_conv(arr.data() + item_start,
-                                  item_end - item_start);
-    // `fn_slice_for_conv` is the tint function item captured by next_item()
-    // above (item_start/item_end were overwritten by alt; parse directly from
-    // the array position after alt_end).
-    size_t fn_pos = SkipPdfSpacesAndComments(arr, alt_end);
+    const size_t fn_pos = SkipPdfSpacesAndComments(arr, alt_end);
     const size_t fn_end2 = SkipPdfValue(arr, fn_pos);
     if (fn_end2 <= fn_pos) return fail_malformed();
-    fn_slice_for_conv.assign(arr.data() + fn_pos, fn_end2 - fn_pos);
+    const std::string fn_slice_for_conv(arr.data() + fn_pos, fn_end2 - fn_pos);
     std::vector<double> out_c0, out_c1;
     double out_n = 1.0;
     if (!ConvertAlternateType2ToCmyk(alt_details, fn_slice_for_conv, objs,
@@ -5237,14 +5251,273 @@ bool ColorSpaceValueIsSpot(std::string_view value, std::vector<Obj>* objs) {
   return ColorSpaceValueIsSpotImpl(value, objs, 0, &visited);
 }
 
+/// Resolves a direct PDF dictionary or an indirect dictionary/stream target.
+std::string ResolvePdfDictValueCopy(std::string_view val,
+                                    std::vector<Obj>* objs,
+                                    int* out_oid = nullptr) {
+  if (out_oid != nullptr) *out_oid = -1;
+  const size_t p = SkipPdfSpacesAndComments(val, 0);
+  if (p >= val.size()) return {};
+  if (p + 1 < val.size() && val[p] == '<' && val[p + 1] == '<') {
+    const size_t end = SkipPdfValue(val, p);
+    if (end <= p) return {};
+    return std::string(val.substr(p, end - p));
+  }
+  const int oid = ParseRefToken(val.substr(p));
+  if (out_oid != nullptr) *out_oid = oid;
+  if (oid >= 0 && objs != nullptr) {
+    const Obj* target = FindObj(objs, oid);
+    if (target != nullptr) return target->dict;
+  }
+  return {};
+}
+
+/// Adds a spot colour-space definition found in nested Form/Pattern/SMask
+/// resources to the page's resource map so tiffsep output can register it.
+void AddNestedSpotColorSpaceDefinition(
+    std::string_view val, std::vector<Obj>* objs,
+    std::map<std::string, ColorSpaceInfo>* discovered, int depth) {
+  if (discovered == nullptr || objs == nullptr || depth > 8) return;
+  size_t p = SkipPdfSpacesAndComments(val, 0);
+  if (p >= val.size()) return;
+  std::string d;
+  if (val[p] == '[') {
+    const size_t end = SkipPdfValue(val, p);
+    if (end <= p) return;
+    d.assign(val.substr(p, end - p));
+  } else {
+    const int oid = ParseRefToken(val.substr(p));
+    if (oid < 0) return;
+    const Obj* target = FindObj(objs, oid);
+    if (target == nullptr) return;
+    d = target->dict;
+  }
+  std::string leading;
+  size_t after = 0;
+  if (!ReadLeadingColorSpaceName(d, &leading, &after)) return;
+  if (leading == "Indexed" || leading == "Pattern") {
+    size_t bp = SkipPdfSpacesAndComments(d, after);
+    if (bp >= d.size()) return;
+    const size_t be = SkipPdfValue(d, bp);
+    if (be <= bp) return;
+    AddNestedSpotColorSpaceDefinition(
+        std::string_view(d).substr(bp, be - bp), objs, discovered, depth + 1);
+    return;
+  }
+  ColorSpaceInfo info;
+  if (leading == "Separation") {
+    info.space = Space::kDeviceN;
+    SeparationElements el;
+    if (ParseSeparationElements(d, &el)) {
+      info.spot_name = d.substr(el.name_start + 1, el.name_end - el.name_start - 1);
+      ParseSeparation(d, objs, &info.alt_space, &info.tint_c0, &info.tint_c1,
+                      &info.tint_n, &info.sep_fn_oid);
+    }
+  } else if (leading == "DeviceN") {
+    if (!ParseDeviceNColorSpace(d, objs, &info)) return;
+  } else {
+    return;
+  }
+  const std::string key = "__nested_cs_" + std::to_string(discovered->size());
+  (*discovered)[key] = std::move(info);
+}
+
+/// Recursively inspects a page/Form resource tree for spot colour usage.
+bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
+                             std::unordered_set<int>* visited, int depth,
+                             std::map<std::string, ColorSpaceInfo>* discovered = nullptr) {
+  if (depth > 16 || objs == nullptr) return false;
+  const std::string res = ResolvePdfDictValueCopy(res_raw, objs);
+  if (res.empty()) return false;
+  auto map_for = [&](const char* key) -> std::string {
+    size_t vs = 0, ve = 0;
+    if (!FindTopLevelDictValue(res, key, &vs, &ve)) return {};
+    return ResolvePdfDictValueCopy(std::string_view(res).substr(vs, ve - vs), objs);
+  };
+  const std::string cs_map = map_for("/ColorSpace");
+  if (!cs_map.empty()) {
+    bool found = false;
+    VisitContainerValues(cs_map, [&](std::string_view val) {
+      if (ColorSpaceValueIsSpot(val, objs)) {
+        found = true;
+        AddNestedSpotColorSpaceDefinition(val, objs, discovered, 0);
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  const std::string xmap = map_for("/XObject");
+  if (!xmap.empty()) {
+    bool found = false;
+    VisitContainerValues(xmap, [&](std::string_view val) {
+      int xid = -1;
+      const std::string xdict = ResolvePdfDictValueCopy(val, objs, &xid);
+      if (xdict.empty()) return true;
+      if (xid >= 0 && !visited->insert(xid).second) return true;
+      std::string subtype;
+      if (TopLevelDictName(xdict, "/Subtype", &subtype)) {
+        if (subtype == "Image") {
+          size_t cvs = 0, cve = 0;
+          if (FindTopLevelDictValue(xdict, "/ColorSpace", &cvs, &cve)) {
+            const std::string_view csv =
+                std::string_view(xdict).substr(cvs, cve - cvs);
+            if (ColorSpaceValueIsSpot(csv, objs)) {
+              found = true;
+              AddNestedSpotColorSpaceDefinition(csv, objs, discovered, 0);
+            }
+          }
+        } else if (subtype == "Form") {
+          size_t rvs = 0, rve = 0;
+          if (FindTopLevelDictValue(xdict, "/Resources", &rvs, &rve) &&
+              ScanResourceTreeForSpot(std::string_view(xdict).substr(rvs, rve - rvs),
+                                      objs, visited, depth + 1, discovered)) {
+            found = true;
+          }
+        }
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  const std::string gsmap = map_for("/ExtGState");
+  if (!gsmap.empty()) {
+    bool found = false;
+    VisitContainerValues(gsmap, [&](std::string_view val) {
+      int gid = -1;
+      const std::string gd = ResolvePdfDictValueCopy(val, objs, &gid);
+      if (gd.empty()) return true;
+      if (gid >= 0 && !visited->insert(gid).second) return true;
+      size_t sms = 0, sme = 0;
+      if (!FindTopLevelDictValue(gd, "/SMask", &sms, &sme)) return true;
+      const std::string_view sm_raw = std::string_view(gd).substr(sms, sme - sms);
+      const size_t smp = SkipPdfSpacesAndComments(sm_raw, 0);
+      if (sm_raw.substr(smp, 5) == "/None") return true;
+      int smid = -1;
+      const std::string smd = ResolvePdfDictValueCopy(sm_raw, objs, &smid);
+      if (smd.empty()) return true;
+      if (smid >= 0 && !visited->insert(smid).second) return true;
+      size_t gvs = 0, gve = 0;
+      if (!FindTopLevelDictValue(smd, "/G", &gvs, &gve)) return true;
+      const std::string_view g_raw = std::string_view(smd).substr(gvs, gve - gvs);
+      int goid = -1;
+      const std::string gd_group = ResolvePdfDictValueCopy(g_raw, objs, &goid);
+      if (gd_group.empty()) return true;
+      if (goid >= 0 && !visited->insert(goid).second) return true;
+      size_t rvs = 0, rve = 0;
+      if (FindTopLevelDictValue(gd_group, "/Resources", &rvs, &rve) &&
+          ScanResourceTreeForSpot(std::string_view(gd_group).substr(rvs, rve - rvs),
+                                  objs, visited, depth + 1, discovered)) {
+        found = true;
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  auto scan_shading_map = [&](const std::string& smap) -> bool {
+    if (smap.empty()) return false;
+    bool found = false;
+    VisitContainerValues(smap, [&](std::string_view val) {
+      int sid = -1;
+      const std::string sd = ResolvePdfDictValueCopy(val, objs, &sid);
+      if (sd.empty()) return true;
+      if (sid >= 0 && !visited->insert(sid).second) return true;
+      size_t cvs = 0, cve = 0;
+      if (FindTopLevelDictValue(sd, "/ColorSpace", &cvs, &cve)) {
+        const std::string_view csv = std::string_view(sd).substr(cvs, cve - cvs);
+        if (ColorSpaceValueIsSpot(csv, objs)) {
+          found = true;
+          AddNestedSpotColorSpaceDefinition(csv, objs, discovered, 0);
+        }
+      }
+      size_t rvs = 0, rve = 0;
+      if (FindTopLevelDictValue(sd, "/Resources", &rvs, &rve) &&
+          ScanResourceTreeForSpot(std::string_view(sd).substr(rvs, rve - rvs), objs,
+                                  visited, depth + 1, discovered)) {
+        found = true;
+      }
+      return true;
+    });
+    return found;
+  };
+  if (scan_shading_map(map_for("/Shading"))) return true;
+  const std::string pmap = map_for("/Pattern");
+  if (!pmap.empty()) {
+    bool found = false;
+    VisitContainerValues(pmap, [&](std::string_view val) {
+      int pid = -1;
+      const std::string pd = ResolvePdfDictValueCopy(val, objs, &pid);
+      if (pd.empty()) return true;
+      if (pid >= 0 && !visited->insert(pid).second) return true;
+      size_t rvs = 0, rve = 0;
+      if (FindTopLevelDictValue(pd, "/Resources", &rvs, &rve) &&
+          ScanResourceTreeForSpot(std::string_view(pd).substr(rvs, rve - rvs), objs,
+                                  visited, depth + 1, discovered)) {
+        found = true;
+      }
+      size_t shs = 0, she = 0;
+      if (!found && FindTopLevelDictValue(pd, "/Shading", &shs, &she)) {
+        const std::string_view shv = std::string_view(pd).substr(shs, she - shs);
+        int shid = -1;
+        const std::string shd = ResolvePdfDictValueCopy(shv, objs, &shid);
+        if (!shd.empty()) {
+          if (shid < 0 || visited->insert(shid).second) {
+            size_t cvs = 0, cve = 0;
+            if (FindTopLevelDictValue(shd, "/ColorSpace", &cvs, &cve)) {
+              const std::string_view csv = std::string_view(shd).substr(cvs, cve - cvs);
+              if (ColorSpaceValueIsSpot(csv, objs)) {
+                found = true;
+                AddNestedSpotColorSpaceDefinition(csv, objs, discovered, 0);
+              }
+            }
+          }
+        }
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+/// True when a page's (or inherited) resource tree recursively references any
+/// spot colour space (Form/XObject/SMask/PaintType pattern/Shading).
+bool PageResourcesContainSpot(int page_oid, std::vector<Obj>* objs,
+                              std::map<std::string, ColorSpaceInfo>* discovered = nullptr) {
+  if (objs == nullptr) return false;
+  Obj* cur = FindObj(objs, page_oid);
+  if (cur == nullptr) return false;
+  std::string res_raw;
+  for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+    size_t rvs = 0, rve = 0;
+    if (FindTopLevelDictValue(cur->dict, "/Resources", &rvs, &rve)) {
+      res_raw = cur->dict.substr(rvs, rve - rvs);
+      break;
+    }
+    const int parent = FindRef(cur->dict, "/Parent");
+    if (parent < 0) break;
+    cur = FindObj(objs, parent);
+  }
+  if (res_raw.empty()) return false;
+  std::unordered_set<int> visited;
+  return ScanResourceTreeForSpot(res_raw, objs, &visited, 0, discovered);
+}
+
 /// True when the document contains any /Separation or /DeviceN colour space
 /// token anywhere in its object dictionaries (including unused resources).
 bool DocumentContainsSpotColor(const std::vector<Obj>* objs) {
   if (objs == nullptr) return false;
   for (const Obj& o : *objs) {
-    if (o.dict.find("/Separation") != std::string::npos ||
-        o.dict.find("/DeviceN") != std::string::npos) {
-      return true;
+    const std::string& d = o.dict;
+    for (size_t i = 0; i < d.size(); ++i) {
+      if (d[i] != '/') continue;
+      size_t j = i + 1;
+      while (j < d.size() &&
+             !IsPdfBoundary(static_cast<unsigned char>(d[j]))) {
+        ++j;
+      }
+      const std::string decoded = UnescapePdfName(d.substr(i, j - i));
+      if (decoded == "/Separation" || decoded == "/DeviceN") return true;
+      i = j > i ? j - 1 : i;
     }
   }
   return false;
@@ -5321,11 +5594,8 @@ bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
     return true;
   };
   // Resource dictionary objects (and any object with a top-level /ColorSpace).
-  for (int pass = 0; pass < 2; ++pass) {
-    for (size_t i = 0; i < objs->size(); ++i) {
-      Obj& o = (*objs)[i];
-      if (pass == 0) prune_color_space_entry(&o.dict);
-    }
+  for (size_t i = 0; i < objs->size(); ++i) {
+    prune_color_space_entry(&(*objs)[i].dict);
   }
   // Page/Form/Pattern dicts with a top-level /Resources dictionary.
   for (size_t i = 0; i < objs->size(); ++i) {
@@ -5492,6 +5762,79 @@ bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
   }
   return true;
 }
+/// Recursive PDF/X-1a /Filter validator (escaped names, indirect refs, arrays).
+bool CheckPdfx1aFilterValue(std::string_view raw_val,
+                            const std::vector<Obj>* objs, int depth,
+                            std::unordered_set<int>* visited,
+                            std::string* error_out) {
+  constexpr int kMaxFilterDepth = 12;
+  if (depth > kMaxFilterDepth) {
+    if (error_out != nullptr) {
+      *error_out = "Cyclic or overly nested /Filter reference in PDF/X-1a";
+    }
+    return false;
+  }
+  size_t p = SkipPdfSpacesAndComments(raw_val, 0);
+  if (p >= raw_val.size()) return true;
+  const std::string_view val = raw_val.substr(p);
+  const size_t end = SkipPdfValue(val, 0);
+  const std::string_view token = val.substr(0, end > 0 ? end : val.size());
+  const size_t tp = SkipPdfSpacesAndComments(token, 0);
+  if (tp >= token.size()) return true;
+  if (token[tp] == '/') {
+    size_t ne = tp + 1;
+    while (ne < token.size() &&
+           !IsPdfBoundary(static_cast<unsigned char>(token[ne]))) {
+      ++ne;
+    }
+    const std::string decoded =
+        UnescapePdfName(token.substr(tp, ne - tp));
+    for (const char* forbidden : {"/LZWDecode", "/JPXDecode",
+                                  "/JBIG2Decode", "/Crypt"}) {
+      if (decoded == forbidden) {
+        if (error_out != nullptr) {
+          *error_out = std::string("PDF/X-1a forbids stream filter ") +
+                       forbidden + " (ISO 15930-1:2001 §6.1.10)";
+        }
+        return false;
+      }
+    }
+    return true;
+  }
+  if (token[tp] == '[') {
+    bool ok = VisitContainerValues(token, [&](std::string_view entry) {
+      return CheckPdfx1aFilterValue(entry, objs, depth + 1, visited, error_out);
+    });
+    if (!ok && error_out != nullptr && error_out->empty()) {
+      *error_out = "Malformed /Filter array in PDF/X-1a";
+    }
+    return ok;
+  }
+  if (token.compare(0, 4, "null") == 0 &&
+      (token.size() == 4 || IsPdfBoundary(static_cast<unsigned char>(token[4])))) {
+    return true;
+  }
+  const int oid = ParseRefToken(token);
+  if (oid > 0) {
+    if (objs == nullptr || !visited->insert(oid).second) {
+      if (error_out != nullptr) {
+        *error_out = "Cyclic or overly nested /Filter reference in PDF/X-1a";
+      }
+      return false;
+    }
+    const Obj* target = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
+    if (target == nullptr) {
+      if (error_out != nullptr) {
+        *error_out = "Missing /Filter indirect reference in PDF/X-1a";
+      }
+      return false;
+    }
+    return CheckPdfx1aFilterValue(target->dict, objs, depth + 1, visited,
+                                  error_out);
+  }
+  return true;
+}
+
 /// PDF/X-1a forbidden stream filters (ISO 15930-1:2001 §6.1.10).
 bool ValidatePdfx1aFilters(const std::vector<Obj>* objs, std::string* error_out) {
   if (objs == nullptr) return true;
@@ -5499,16 +5842,10 @@ bool ValidatePdfx1aFilters(const std::vector<Obj>* objs, std::string* error_out)
     if (!o.is_stream) continue;
     size_t fvs = 0, fve = 0;
     if (!FindTopLevelDictValue(o.dict, "/Filter", &fvs, &fve)) continue;
-    const std::string_view raw =
-        std::string_view(o.dict).substr(fvs, fve - fvs);
-    for (const char* forbidden : {"/JPXDecode", "/JBIG2Decode", "/Crypt"}) {
-      if (raw.find(forbidden) != std::string_view::npos) {
-        if (error_out != nullptr) {
-          *error_out = std::string("PDF/X-1a forbids stream filter ") +
-                       forbidden + " (ISO 15930-1:2001 §6.1.10)";
-        }
-        return false;
-      }
+    std::unordered_set<int> visited;
+    if (!CheckPdfx1aFilterValue(std::string_view(o.dict).substr(fvs, fve - fvs),
+                                objs, 0, &visited, error_out)) {
+      return false;
     }
   }
   return true;
@@ -7813,7 +8150,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             return fail_report("PDF/X-1a forbids standalone /" + leading_name +
                                " color space (ISO 15930-1:2001 §6.3.1)");
           }
-          if (has_leading_name && leading_name == "Indexed") {
+          if (has_leading_name && leading_name == "Pattern") {
+            info.is_pattern = true;
+            info.space = Space::kRGB;
+          } else if (has_leading_name && leading_name == "Indexed") {
             // FU-03: Parse `[/Indexed base hival lookup]`.
             info.is_indexed = true;
             size_t ip = after_leading_name;
@@ -8079,6 +8419,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       has_unclipped_dirty_xobj =
           has_unclipped_dirty_xobj || ir.has_unclipped_dirty_xobj;
     }
+    // Recursively inspect Form/SMask/Pattern/Shading resources so preserve
+    // policy cannot silently fall back to CMYK for nested spot inks.
+    has_spot = has_spot || PageResourcesContainSpot(page_oid, &objs, &name_to_cs);
 
     // Transparency-group isolation/knockout changes compositing (§6.17/§6.30);
     // route to the rasterizer, which implements it correctly.
@@ -8747,6 +9090,17 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 (tr.space == Space::kGray && pre_regions_have_cmyk);
             if (tr_nonsep && !tr_promoted_to_cmyk &&
                 (tr.space == Space::kGray || tr.space == Space::kDeviceN)) {
+              plane_ok = false;
+              break;
+            }
+            const bool tr_has_stroke_mode =
+                (tr.text_rendering_mode == 1 || tr.text_rendering_mode == 2 ||
+                 tr.text_rendering_mode == 5 || tr.text_rendering_mode == 6);
+            const bool tr_has_overprint =
+                (tr.fill_overprint || tr.stroke_overprint);
+            if (tr_has_stroke_mode || tr_has_overprint) {
+              // 7 Tr clip-fill plane-map emitter cannot preserve text stroke
+              // geometry, stroke spot color, line width, or overprint/knockout.
               plane_ok = false;
               break;
             }

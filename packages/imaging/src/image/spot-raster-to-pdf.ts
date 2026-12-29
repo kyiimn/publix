@@ -164,7 +164,8 @@ const buildInterleavedSamples = (
   flattenToPaper: boolean,
 ): Uint8Array => {
   const max = maxSample(bitsPerComponent);
-  const outBits = flattenToPaper ? (bitsPerComponent === 16 ? 16 : 8) : bitsPerComponent;
+  // PDF/X-1a forbids 16-bit samples (PDF 1.3/1.4); quantize flattened output to 8-bit.
+  const outBits: 1 | 8 | 16 = flattenToPaper ? 8 : bitsPerComponent;
   const maxOut = maxSample(outBits);
   const width = bytesPerSample(outBits);
   const pixelCount = planes[0]?.length ?? 0;
@@ -178,8 +179,7 @@ const buildInterleavedSamples = (
       if (flattenToPaper) {
         // Associated ink samples already contain the alpha factor. The upper
         // bound is equivalent to clipping the straight sample before compositing.
-        // PDF/X-1a preserves 16-bit source precision; 8-bit/1-bit sources are
-        // flattened into an 8-bit result.
+        // PDF/X-1a forbids 16-bit samples (PDF 1.3/1.4); quantize flattened output to 8-bit.
         const ink = a === undefined ? sample : unpremultiply ? Math.min(sample, a) : sample * a / max;
         sample = Math.round(ink * maxOut / max);
       } else if (unpremultiply && a !== undefined) {
@@ -293,7 +293,8 @@ const buildDuotoneSamples = (
   flattenToPaper: boolean,
 ): Uint8Array => {
   const max = maxSample(bitsPerComponent);
-  const outBits = flattenToPaper ? (bitsPerComponent === 16 ? 16 : 8) : bitsPerComponent;
+  // PDF/X-1a forbids 16-bit samples; flatten output is always 8-bit.
+  const outBits: 1 | 8 | 16 = flattenToPaper ? 8 : bitsPerComponent;
   const maxOut = maxSample(outBits);
   const width = bytesPerSample(outBits);
   const out = new Uint8Array(tone.length * inks.length * width);
@@ -557,7 +558,8 @@ const embedRasterImage = async (
   const alpha = selectAlpha(raster.alphaChannels);
   const unpremultiply = alpha?.associated === true;
   const flattenToPaper = profile === 'pdfx1a';
-  const outBpc = flattenToPaper ? (bpc === 16 ? 16 : 8) : bpc;
+  // PDF/X-1a forbids 16-bit samples; flatten output is always 8-bit.
+  const outBpc: 1 | 8 | 16 = flattenToPaper ? 8 : bpc;
 
   let sampleBytes: Uint8Array;
   let colorSpace: PDFRef;
