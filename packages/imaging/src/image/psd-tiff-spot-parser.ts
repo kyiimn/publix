@@ -30,7 +30,7 @@ import {
   type PlacedSpotInkInfo,
   type SpotAlternateSpec,
 } from '@publix/core';
-import { srgbToLabD50 } from '../color/index.js';
+import { srgbToLabD50, transformRgbToLabWithIccSync } from '../color/index.js';
 
 const logger = createLogger('psd-tiff-spot-parser');
 
@@ -54,6 +54,7 @@ const IRB_ID = {
   DISPLAY_INFO_V1: 0x03ef,
   ALPHA_IDENTIFIERS: 0x041d,
   UNICODE_ALPHA_NAMES: 0x0415,
+  ICC_PROFILE: 0x040f,
   ALTERNATE_DUOTONE_COLORS: 0x042a,
   ALTERNATE_SPOT_COLORS: 0x042b,
   DISPLAY_INFO_V2: 0x0435,
@@ -85,6 +86,7 @@ const TIFF_TAG = {
   EXTRA_SAMPLES: 338,
   PHOTOSHOP_IRB: 34377,
   IMAGE_SOURCE_DATA: 37724,
+  ICC_PROFILE: 34675,
 } as const;
 
 /** TIFF compression codes supported by this parser. */
@@ -209,6 +211,41 @@ export type SpotRasterMetadata = {
   isGrayscaleOrBitmap: boolean;
 };
 
+/** Structured fail-closed diagnostic for unsupported Photoshop color-space ids. */
+export type UnsupportedSpotColorSpaceDiagnostic = {
+  code: 'unsupported-color-space-id';
+  unsupportedColorSpaceId: number;
+  channelName?: string;
+  message: string;
+};
+
+/**
+ * Explicit error raised when a PSD/TIFF spot alternate uses an unsupported
+ * Photoshop color-space id (including Book Color ids >= 10). Carries structured
+ * diagnostic fields so callers can surface the failure without silent data loss.
+ */
+export class UnsupportedSpotColorSpaceError extends Error {
+  readonly diagnostic: UnsupportedSpotColorSpaceDiagnostic;
+  get unsupportedColorSpaceId(): number {
+    return this.diagnostic.unsupportedColorSpaceId;
+  }
+  get channelName(): string | undefined {
+    return this.diagnostic.channelName;
+  }
+  constructor(colorSpace: number, channelName?: string) {
+    const nameSuffix = channelName !== undefined && channelName !== '' ? ` for channel "${channelName}"` : '';
+    const message = `Unsupported Adobe colour space ${colorSpace}${nameSuffix}`;
+    super(message);
+    this.name = 'UnsupportedSpotColorSpaceError';
+    this.diagnostic = {
+      code: 'unsupported-color-space-id',
+      unsupportedColorSpaceId: colorSpace,
+      ...(channelName !== undefined ? { channelName } : {}),
+      message,
+    };
+  }
+}
+
 /* ------------------------------------------------------------------ */
 /* Internal types                                                      */
 /* ------------------------------------------------------------------ */
@@ -225,6 +262,8 @@ type DisplayInfoRecord = {
 
 /** Structured result of parsing an 8BIM Image Resource Block section. */
 type IrbResources = {
+  /** Embedded ICC profile resource (PSD 0x040F) when present. */
+  iccProfile?: Uint8Array;
   /** Pascal-string alpha channel names (resource 1006). */
   alphaNames: string[];
   /** UTF-16BE alpha channel names (resource 1045). */
@@ -425,6 +464,8 @@ const decodeColorComponents = (
   c1: number,
   c2: number,
   c3: number,
+  iccProfile?: Uint8Array,
+  channelName?: string,
 ): SpotAlternateSpec => {
   switch (colorSpace) {
     case PhotoshopColorSpace.CMYK: {
@@ -448,7 +489,10 @@ const decodeColorComponents = (
         g: Math.round((c1 / 65535) * 255),
         b: Math.round((c2 / 65535) * 255),
       };
-      return { model: 'lab', lab: srgbToLabD50(rgb) };
+      return {
+        model: 'lab',
+        lab: iccProfile !== undefined ? transformRgbToLabWithIccSync(rgb, iccProfile) : srgbToLabD50(rgb),
+      };
     }
     case PhotoshopColorSpace.HSB: {
       const h = ((c0 / 65535) * 360) % 360;
@@ -479,16 +523,21 @@ const decodeColorComponents = (
         g: Math.round((g1 + m) * 255),
         b: Math.round((b1 + m) * 255),
       };
-      return { model: 'lab', lab: srgbToLabD50(rgb) };
+      return {
+        model: 'lab',
+        lab: iccProfile !== undefined ? transformRgbToLabWithIccSync(rgb, iccProfile) : srgbToLabD50(rgb),
+      };
     }
     case PhotoshopColorSpace.GRAYSCALE: {
       // 0..10000 → 8-bit gray, then D50 Lab.
       const g = Math.round((c0 / 10000) * 255);
-      const lab = srgbToLabD50({ r: g, g, b: g });
+      const lab = iccProfile !== undefined
+        ? transformRgbToLabWithIccSync({ r: g, g, b: g }, iccProfile, g)
+        : srgbToLabD50({ r: g, g, b: g });
       return { model: 'lab', lab };
     }
     default:
-      throw new Error(`Unsupported Adobe colour space ${colorSpace}`);
+      throw new UnsupportedSpotColorSpaceError(colorSpace, channelName);
   }
 };
 
@@ -500,13 +549,18 @@ const decodeColorComponents = (
  * @returns The decoded alternate colour spec.
  * @throws {Error} On truncation or unsupported colour space.
  */
-const readColor10 = (r: BinaryReader, label: string): SpotAlternateSpec => {
+const readColor10 = (
+  r: BinaryReader,
+  label: string,
+  iccProfile?: Uint8Array,
+  channelName?: string,
+): SpotAlternateSpec => {
   const colorSpace = r.u16(`${label} colour space`);
   const c0 = r.u16(`${label} c0`);
   const c1 = r.u16(`${label} c1`);
   const c2 = r.u16(`${label} c2`);
   const c3 = r.u16(`${label} c3`);
-  return decodeColorComponents(colorSpace, c0, c1, c2, c3);
+  return decodeColorComponents(colorSpace, c0, c1, c2, c3, iccProfile, channelName);
 };
 
 /**
@@ -957,6 +1011,7 @@ const parseAlphaIdentifiers = (data: Uint8Array): number[] => {
  */
 const parseAlternateSpotColors = (
   data: Uint8Array,
+  iccProfile?: Uint8Array,
 ): Array<{ channelId: number; color: SpotAlternateSpec }> => {
   const r = new BinaryReader(data, false);
   r.u16('alternate spot colours version');
@@ -964,7 +1019,7 @@ const parseAlternateSpotColors = (
   const list: Array<{ channelId: number; color: SpotAlternateSpec }> = [];
   for (let i = 0; i < count; i += 1) {
     const channelId = r.u32('alternate spot channel id');
-    const color = readColor10(r, 'alternate spot colour');
+    const color = readColor10(r, 'alternate spot colour', iccProfile, `channel ${channelId}`);
     list.push({ channelId, color });
   }
   return list;
@@ -984,6 +1039,7 @@ const parseAlternateSpotColors = (
  */
 const parseAlternateDuotoneColors = (
   data: Uint8Array,
+  iccProfile?: Uint8Array,
 ): { labs: LabColor[]; specs: Array<SpotAlternateSpec | undefined> } => {
   const r = new BinaryReader(data, false);
   r.u16('alternate duotone colours version');
@@ -994,7 +1050,7 @@ const parseAlternateDuotoneColors = (
     specs.push(
       raw.colorSpace === 0xffff
         ? undefined
-        : decodeColorComponents(raw.colorSpace, raw.c0, raw.c1, raw.c2, raw.c3),
+        : decodeColorComponents(raw.colorSpace, raw.c0, raw.c1, raw.c2, raw.c3, iccProfile, `duotone ${i}`),
     );
   }
   const labs: LabColor[] = [];
@@ -1035,7 +1091,7 @@ const parseResolutionInfo = (data: Uint8Array): number | undefined => {
  * @returns Structured {@link IrbResources}.
  * @throws {Error} On truncation of any parsed block.
  */
-const parseIrb = (bytes: Uint8Array): IrbResources => {
+const parseIrb = (bytes: Uint8Array, fallbackIccProfile?: Uint8Array): IrbResources => {
   const blocks = parseIrbBlocks(bytes);
   const result: IrbResources = {
     alphaNames: [],
@@ -1047,6 +1103,13 @@ const parseIrb = (bytes: Uint8Array): IrbResources => {
     alternateSpotColors: [],
     alphaIdentifiers: [],
   };
+  const iccBlock = blocks.find((block) => block.id === IRB_ID.ICC_PROFILE);
+  const iccProfile = iccBlock !== undefined && iccBlock.data.length > 0
+    ? iccBlock.data.slice()
+    : fallbackIccProfile;
+  if (iccProfile !== undefined && iccProfile.length > 0) {
+    result.iccProfile = iccProfile;
+  }
   for (const block of blocks) {
     switch (block.id) {
       case IRB_ID.RESOLUTION_INFO: {
@@ -1070,10 +1133,10 @@ const parseIrb = (bytes: Uint8Array): IrbResources => {
         result.alphaIdentifiers = parseAlphaIdentifiers(block.data);
         break;
       case IRB_ID.ALTERNATE_SPOT_COLORS:
-        result.alternateSpotColors = parseAlternateSpotColors(block.data);
+        result.alternateSpotColors = parseAlternateSpotColors(block.data, result.iccProfile);
         break;
       case IRB_ID.ALTERNATE_DUOTONE_COLORS: {
-        const parsed = parseAlternateDuotoneColors(block.data);
+        const parsed = parseAlternateDuotoneColors(block.data, result.iccProfile);
         result.alternateDuotoneColors = parsed.labs;
         result.alternateDuotoneColorSpecs = parsed.specs;
         break;
@@ -1096,7 +1159,7 @@ const parseIrb = (bytes: Uint8Array): IrbResources => {
  * @returns Parsed duotone inks (name, alternate, curve).
  * @throws {Error} On truncation or an unsupported version/ink count.
  */
-const parseDuotoneBlock = (data: Uint8Array): ParsedDuotoneInk[] => {
+const parseDuotoneBlock = (data: Uint8Array, iccProfile?: Uint8Array): ParsedDuotoneInk[] => {
   if (data.length < DUOTONE_BLOCK_SIZE) {
     throw new Error(
       `Duotone color mode data too short: ${data.length} bytes, expected ${DUOTONE_BLOCK_SIZE}`,
@@ -1123,7 +1186,7 @@ const parseDuotoneBlock = (data: Uint8Array): ParsedDuotoneInk[] => {
     inkColors.push(
       colorSpace === 0xffff
         ? undefined
-        : decodeColorComponents(colorSpace, c0, c1, c2, c3),
+        : decodeColorComponents(colorSpace, c0, c1, c2, c3, iccProfile, `duotone ink ${i}`),
     );
   }
 
@@ -1286,6 +1349,8 @@ const resolveSpotAlternate = (
   display: DisplayInfoRecord | undefined,
   channelId: number | undefined,
   altSpotMap: ReadonlyMap<number, SpotAlternateSpec>,
+  iccProfile?: Uint8Array,
+  channelName?: string,
 ): SpotAlternateSpec => {
   if (channelId !== undefined) {
     const alt = altSpotMap.get(channelId);
@@ -1298,6 +1363,8 @@ const resolveSpotAlternate = (
       display.components[1] as number,
       display.components[2] as number,
       display.components[3] as number,
+      iccProfile,
+      channelName,
     );
   }
   throw new Error('Spot channel has no alternate colour metadata');
@@ -1339,7 +1406,7 @@ const classifyExtraChannels = (
       const spotName = name ?? `Spot ${spots.length + 1}`;
       spots.push({
         spotName,
-        alternate: resolveSpotAlternate(display, channelId, altSpotMap),
+        alternate: resolveSpotAlternate(display, channelId, altSpotMap, irb.iccProfile, spotName),
         solidity: display.opacity / 100,
         extraIndex: i,
       });
@@ -1614,13 +1681,13 @@ export const parsePsdSpotRasterBytes = (
   // Colour mode data (duotone block for mode 8).
   const colorModeDataLen = r.u32('PSD colour mode data length');
   const colorModeData = r.bytes(colorModeDataLen, 'PSD colour mode data');
-  const rawDuotoneInks =
-    colorMode === PSD_COLOR_MODE.DUOTONE ? parseDuotoneBlock(colorModeData) : undefined;
 
-  // Image resources.
+  // Image resources (parsed before duotone so the embedded ICC profile is available).
   const irbLen = r.u32('PSD image resources length');
   const irbBytes = r.bytes(irbLen, 'PSD image resources');
   const irb = parseIrb(irbBytes);
+  const rawDuotoneInks =
+    colorMode === PSD_COLOR_MODE.DUOTONE ? parseDuotoneBlock(colorModeData, irb.iccProfile) : undefined;
   const duotoneInks =
     rawDuotoneInks !== undefined ? applyAlternateDuotoneColors(rawDuotoneInks, irb) : undefined;
 
@@ -1951,6 +2018,8 @@ export const parseTiffSpotRasterBytes = async (
   const inkNamesValue = ifd.get(TIFF_TAG.INK_NAMES);
   const extraSamples = getArray(ifd, TIFF_TAG.EXTRA_SAMPLES);
   const irbBytes = getBytes(ifd, TIFF_TAG.PHOTOSHOP_IRB);
+  const tiffIccBytes = getBytes(ifd, TIFF_TAG.ICC_PROFILE);
+  const tiffIccProfile = tiffIccBytes.length > 0 ? tiffIccBytes : undefined;
   const xResolution = getArray(ifd, TIFF_TAG.X_RESOLUTION)[0];
   const yResolution = getArray(ifd, TIFF_TAG.Y_RESOLUTION)[0];
   const resolutionUnit = getScalar(ifd, TIFF_TAG.RESOLUTION_UNIT, 2);
@@ -2007,7 +2076,7 @@ export const parseTiffSpotRasterBytes = async (
     processChannels = 1;
   }
 
-  const irb = parseIrb(irbBytes);
+  const irb = parseIrb(irbBytes, tiffIccProfile);
   const extraCount = samplesPerPixel - processChannels;
   if (extraCount < 0) {
     throw new Error(`TIFF samples-per-pixel ${samplesPerPixel} < process channels ${processChannels}`);
@@ -2036,7 +2105,7 @@ export const parseTiffSpotRasterBytes = async (
       // Spot channel.
       const name =
         alignedIrbNames[i] ?? inkNames[spotOrdinal] ?? inkNames[i] ?? `Spot ${spotOrdinal + 1}`;
-      const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap);
+      const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
       spots.push({
         spotName: name,
         alternate,
@@ -2488,7 +2557,8 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
 
     let spotChannels: PlacedSpotInkInfo[] = [];
     if (photometric === TIFF_PHOTOMETRIC.SEPARATED) {
-      const irb = parseIrb(irbBytes);
+      const metadataIcc = getBytes(ifd, TIFF_TAG.ICC_PROFILE);
+      const irb = parseIrb(irbBytes, metadataIcc.length > 0 ? metadataIcc : undefined);
       const processChannels = inkSet === 1 ? 4 : 0;
       const extraCount = samplesPerPixel - processChannels;
       if (extraCount >= 0) {
@@ -2511,7 +2581,7 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
           if (isSpot) {
             const name =
               alignedNames[i] ?? inkNames[spotOrdinal] ?? inkNames[i] ?? `Spot ${spotOrdinal + 1}`;
-            const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap);
+            const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
             spots.push({ spotName: name, alternate, ...(display !== undefined && { solidity: display.opacity / 100 }) });
             spotOrdinal += 1;
           }

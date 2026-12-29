@@ -712,16 +712,17 @@ def main() -> int:
         )
         print("PASS [18/19] WU-XP2-02: /Label CMYK Separation is not misdetected as /Lab")
 
-        # 19. WU-XP2-02: inline and indirect /Lab alternates fail closed explicitly.
+        # 19. WU-10-19: inline and indirect /Lab alternates convert to exact
+        # DeviceCMYK via the OutputIntent ICC profile (no /Lab remains).
         lab_alt = b"[/Lab << /WhitePoint [0.96422 1 0.82521] /Range [-128 127 -128 127] >>]"
         for name_suffix, sep_objs in (
             ("inline", [
                 b"[/Separation /BrandGold " + lab_alt + b" 6 0 R]",
-                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [50 0 0] /C1 [0 0 0] /N 1 >>",
             ]),
             ("indirect", [
                 b"[/Separation /BrandGold 7 0 R 6 0 R]",
-                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [50 0 0] /C1 [0 0 0] /N 1 >>",
                 lab_alt,
             ]),
         ):
@@ -734,15 +735,16 @@ def main() -> int:
                 stream_obj(s19),
                 *sep_objs,
             ])
-            r19, _out19 = run_flatten(
+            r19, out19 = run_flatten(
                 bin_path, tmp, f"wu_xp2_lab_{name_suffix}", pdf19,
                 extra_args=["--spot-policy", "preserve"],
             )
-            assert r19.returncode != 0, f"WU-XP2-02 {name_suffix}/Lab unexpectedly succeeded"
-            assert "Lab Separation alternate" in r19.stderr, (
-                f"WU-XP2-02 {name_suffix}/Lab error unclear: {r19.stderr!r}"
+            assert r19.returncode == 0, f"WU-10-19 {name_suffix}/Lab failed: {r19.stderr!r}"
+            q19 = to_qdf(tmp, f"wu_xp2_lab_{name_suffix}", out19)
+            assert b"/DeviceCMYK" in q19 and b"/Lab" not in q19, (
+                f"WU-10-19 {name_suffix}/Lab did not convert to DeviceCMYK"
             )
-        print("PASS [19/19] WU-XP2-02: inline and indirect /Lab alternates fail closed")
+        print("PASS [19/19] WU-10-19: inline and indirect /Lab alternates convert to DeviceCMYK")
 
         s20 = b"/GS1 gs /GS2 gs 0 1 0 0 k 10 10 80 80 re f\n"
         pdf20 = build_pdf([
@@ -805,7 +807,7 @@ def main() -> int:
             b"[/DeviceN [/SpotA] /DeviceCMYK 5 0 R "
             b"<< /Colorants << /SpotA [/Separation /SpotA "
             + lab_alt_inline
-            + b" 5 0 R] >> >>]"
+            + b" 6 0 R] >> >>]"
         )
         pdf22 = build_pdf([
             b"<< /Type /Catalog /Pages 2 0 R >>",
@@ -815,45 +817,53 @@ def main() -> int:
             + b" >> >> /Contents 4 0 R >>",
             stream_obj(s22),
             b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [50 0 0] /C1 [0 0 0] /N 1 >>",
         ])
-        r22, _out22 = run_flatten(
+        r22, out22 = run_flatten(
             bin_path, tmp, "wu_xp3_inline_devicen_lab", pdf22,
             extra_args=["--spot-policy", "preserve"],
         )
-        assert r22.returncode != 0, (
-            "WU-XP3-08: inline Lab Separation inside DeviceN Colorants succeeded"
+        assert r22.returncode == 0, f"WU-10-19 nested Lab failed: {r22.stderr!r}"
+        q22 = to_qdf(tmp, "wu_xp3_inline_devicen_lab", out22)
+        assert b"/DeviceCMYK" in q22 and b"/Lab" not in q22, (
+            "WU-10-19: nested inline Lab Separation inside DeviceN Colorants did not convert"
         )
-        assert "Lab Separation alternate" in r22.stderr, (
-            f"WU-XP3-08: nested inline Lab error unclear: {r22.stderr!r}"
-        )
-        print("PASS [22/23] WU-XP3-08: inline Lab Separation inside DeviceN Colorants fails closed")
+        print("PASS [22/23] WU-10-19: inline Lab Separation inside DeviceN Colorants converts")
 
-        for name_suffix, alt_obj in (
-            ("icc", b"[/ICCBased << /N 3 >>]"),
-            ("calrgb", b"[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]"),
-        ):
-            s23 = b"q /CS_BAD cs 0.5 scn 0 0 100 100 re f Q\n"
-            pdf23 = build_pdf([
-                b"<< /Type /Catalog /Pages 2 0 R >>",
-                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
-                b"/Resources << /ColorSpace << /CS_BAD 5 0 R >> >> /Contents 4 0 R >>",
-                stream_obj(s23),
-                b"[/Separation /BadAlt 6 0 R 7 0 R]",
-                alt_obj,
-                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
-            ])
-            r23, _out23 = run_flatten(
-                bin_path, tmp, f"wu_xp3_indirect_{name_suffix}", pdf23,
-                extra_args=["--spot-policy", "preserve"],
-            )
-            assert r23.returncode != 0, (
-                f"WU-XP3-08: indirect {name_suffix} alternate unexpectedly succeeded"
-            )
-            assert "Unsupported non-CMYK Separation alternate space in PDF/X-1a" in r23.stderr, (
-                f"WU-XP3-08: indirect {name_suffix} error unclear: {r23.stderr!r}"
-            )
-        print("PASS [23/23] WU-XP3-08: indirect ICCBased/CalRGB alternates fail explicitly")
+        s23 = b"q /CS_BAD cs 0.5 scn 0 0 100 100 re f Q\n"
+        pdf23_bad = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_BAD 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s23),
+            b"[/Separation /BadAlt 6 0 R 7 0 R]",
+            b"[/ICCBased << /N 3 >>]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0 0 0] /N 1 >>",
+        ])
+        r23_bad, _ = run_flatten(bin_path, tmp, "wu_xp3_indirect_icc_bad", pdf23_bad,
+                                 extra_args=["--spot-policy", "preserve"])
+        assert r23_bad.returncode != 0 and "ICCBased" in r23_bad.stderr, (
+            f"WU-10-19: malformed ICCBased alternate did not fail closed: {r23_bad.stderr!r}"
+        )
+        pdf23_cal = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_BAD 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s23),
+            b"[/Separation /BadAlt 6 0 R 7 0 R]",
+            b"[/CalRGB << /WhitePoint [0.9505 1 1.089] >>]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>",
+        ])
+        r23_cal, out23 = run_flatten(bin_path, tmp, "wu_xp3_indirect_calrgb", pdf23_cal,
+                                     extra_args=["--spot-policy", "preserve"])
+        assert r23_cal.returncode == 0, f"WU-10-19: CalRGB alternate failed: {r23_cal.stderr!r}"
+        q23 = to_qdf(tmp, "wu_xp3_indirect_calrgb", out23)
+        assert b"/DeviceCMYK" in q23 and b"/CalRGB" not in q23, (
+            "WU-10-19: CalRGB alternate did not convert to DeviceCMYK"
+        )
+        print("PASS [23/23] WU-10-19: malformed ICCBased fails closed and CalRGB converts")
 
         for label, fn_obj in (
             ("ft20", b"<< /FunctionType 20 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>"),
@@ -910,15 +920,28 @@ def main() -> int:
             b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
             b"[/Separation /DeadSpot " + lab_alt_25 + b" 6 0 R]",
         ])
-        r25b, _out25b = run_flatten(
+        # Referenced Lab alternate is converted to DeviceCMYK by WU-10-19.
+        pdf25b_obj = bytearray(pdf25b)
+        # Rebuild with a proper 3-component Lab tint function.
+        pdf25b = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_DEAD 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s25b),
+            b"[/Separation /SpotOK /DeviceCMYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+            b"[/Separation /DeadSpot " + lab_alt_25 + b" 8 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [50 0 0] /C1 [0 0 0] /N 1 >>",
+        ])
+        r25b, out25b = run_flatten(
             bin_path, tmp, "wu_xp4_referenced_lab", pdf25b,
             extra_args=["--spot-policy", "preserve"],
         )
-        assert r25b.returncode != 0, "WU-XP4-10 referenced Lab unexpectedly succeeded"
-        assert "Lab Separation alternate" in r25b.stderr, (
-            f"WU-XP4-10 referenced Lab error unclear: {r25b.stderr!r}"
-        )
-        print("PASS [25/26] WU-XP4-10: pre-normalization GC drops orphans but keeps referenced Lab failures")
+        assert r25b.returncode == 0, f"WU-10-19 referenced Lab failed: {r25b.stderr!r}"
+        q25b = to_qdf(tmp, "wu_xp4_referenced_lab", out25b)
+        assert b"/Lab" not in q25b, "WU-10-19: referenced Lab alternate remained"
+        print("PASS [25/26] WU-10-19: referenced Lab alternate converts to DeviceCMYK")
 
         s26 = b"q /CS_ESC cs 0.5 scn 0 0 100 100 re f Q\n"
         pdf26 = build_pdf([
@@ -946,23 +969,24 @@ def main() -> int:
             b"/Resources << /ColorSpace << /CS_LABESC 5 0 R >> >> /Contents 4 0 R >>",
             stream_obj(s26b),
             b"[/Separation /SpotLabEsc /#4Cab 6 0 R]",
-            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [50 0 0] /C1 [0 0 0] /N 1 >>",
         ])
-        r26b, _out26b = run_flatten(
+        r26b, out26b = run_flatten(
             bin_path, tmp, "wu_xp4_escaped_lab", pdf26b,
             extra_args=["--spot-policy", "preserve"],
         )
-        assert r26b.returncode != 0, "WU-XP4-12 escaped Lab alternate unexpectedly succeeded"
-        assert "Lab Separation alternate" in r26b.stderr, (
-            f"WU-XP4-12 escaped Lab error unclear: {r26b.stderr!r}"
+        assert r26b.returncode == 0, f"WU-10-19 escaped Lab failed: {r26b.stderr!r}"
+        q26b = to_qdf(tmp, "wu_xp4_escaped_lab", out26b)
+        assert b"/DeviceCMYK" in q26b and b"/Lab" not in q26b, (
+            "WU-10-19: escaped Lab alternate did not convert to DeviceCMYK"
         )
-        print("PASS [26/26] WU-XP4-12: PDF name escapes decoded before color-space classification")
+        print("PASS [26/26] WU-10-19: PDF name escapes decoded before color-space classification")
 
-        # 27. WU-XP5-08: non-CMYK/Gray DeviceN alternates must fail explicitly.
+        # 27. WU-10-19: non-CMYK/Gray DeviceN alternates convert to exact CMYK.
         s27 = b"q /CS_DEV cs 0.5 scn 0 0 100 100 re f Q\n"
-        for suffix, alt_token, expected_message in (
-            ("rgb", b"/DeviceRGB", "Unsupported non-CMYK DeviceN alternate space in PDF/X-1a"),
-            ("lab", b"[/Lab << /WhitePoint [0.96422 1 0.82521] >>]", "Lab DeviceN alternate is not allowed in PDF/X-1a"),
+        for suffix, alt_token in (
+            ("rgb", b"/DeviceRGB"),
+            ("lab", b"[/Lab << /WhitePoint [0.96422 1 0.82521] >>]"),
         ):
             devicen_inline = (
                 b"[/DeviceN [/SpotA] " + alt_token + b" 5 0 R]"
@@ -976,17 +1000,16 @@ def main() -> int:
                 stream_obj(s27),
                 b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0 0 0] /N 1 >>",
             ])
-            r27, _out27 = run_flatten(
+            r27, out27 = run_flatten(
                 bin_path, tmp, f"wu_xp5_devicen_{suffix}", pdf27,
                 extra_args=["--spot-policy", "preserve"],
             )
-            assert r27.returncode != 0, (
-                f"WU-XP5-08 {suffix}: non-CMYK DeviceN alternate was accepted"
+            assert r27.returncode == 0, f"WU-10-19 {suffix} DeviceN alt failed: {r27.stderr!r}"
+            q27 = to_qdf(tmp, f"wu_xp5_devicen_{suffix}", out27)
+            assert b"/DeviceCMYK" in q27, (
+                f"WU-10-19 {suffix}: DeviceN alternate did not convert"
             )
-            assert expected_message in r27.stderr, (
-                f"WU-XP5-08 {suffix}: error unclear: {r27.stderr!r}"
-            )
-        print("PASS [27/42] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
+        print("PASS [27/42] WU-10-19: RGB/Lab DeviceN alternates convert to DeviceCMYK")
 
         # 28. WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates remain valid.
         for suffix, alt_token, c0, c1 in (
@@ -1027,15 +1050,26 @@ def main() -> int:
             b"[/#53eparation /SpotEscLab /#4Cab 6 0 R]",
             b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0 0 0] /N 1 >>",
         ])
-        r29, _out29 = run_flatten(
+        # Rebuild with a 3-component Lab tint function for conversion.
+        pdf29 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS_LABESC2 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s29),
+            b"[/#53eparation /SpotEscLab /#4Cab 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [50 0 0] /C1 [0 0 0] /N 1 >>",
+        ])
+        r29, out29 = run_flatten(
             bin_path, tmp, "wu_xp5_escaped_sep", pdf29,
             extra_args=["--spot-policy", "preserve"],
         )
-        assert r29.returncode != 0, "WU-XP5-07: escaped Separation header bypassed checks"
-        assert "Lab Separation alternate" in r29.stderr, (
-            f"WU-XP5-07: escaped Separation error unclear: {r29.stderr!r}"
+        assert r29.returncode == 0, f"WU-10-19 escaped Separation Lab failed: {r29.stderr!r}"
+        q29 = to_qdf(tmp, "wu_xp5_escaped_sep", out29)
+        assert b"/DeviceCMYK" in q29 and b"/Lab" not in q29, (
+            "WU-10-19: escaped Lab Separation did not convert"
         )
-        print("PASS [29/42] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
+        print("PASS [29/42] WU-10-19: escaped Separation Lab converts to DeviceCMYK")
 
         # 30. Escaped /Indexed must use the token parser's end offset (not a
         #     literal d.find("/Indexed") rescan) so its Separation base is kept.

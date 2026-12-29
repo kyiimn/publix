@@ -1503,11 +1503,11 @@ describe('rules — ViewerPreferences (ISO 15930-7 §6.21)', () => {
 
 
 describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot alternate', () => {
-  const makeTintTransform = (rangeChannels = 4): Extract<RuleNode, { kind: 'stream' }> => ({
+  const makeTintTransform = (rangeChannels = 4, inputChannels = 1): Extract<RuleNode, { kind: 'stream' }> => ({
     kind: 'stream',
     entries: new Map(Object.entries({
       FunctionType: num(2),
-      Domain: arr([num(0), num(1)]),
+      Domain: arr(Array.from({ length: inputChannels }, () => [num(0), num(1)]).flat()),
       Range: arr(Array.from({ length: rangeChannels }, () => [num(0), num(1)]).flat()),
       C0: arr(Array.from({ length: rangeChannels }, () => num(0))),
       C1: arr(Array.from({ length: rangeChannels }, () => num(1))),
@@ -1520,21 +1520,32 @@ describe('EX-F08: OutputIntent-driven DeviceN process colour space and RGB spot 
     processColorSpace: RuleNode,
     alternate: ResolvedColorSpace = cmykDevice,
     alternateNode: RuleNode = name('DeviceCMYK'),
-  ): ResolvedColorSpace => ({
-    kind: 'devicen',
-    names: ['Cyan'],
-    alternate,
-    alternateNode,
-    tintTransform: makeTintTransform(alternate.kind === 'device'
-      ? (alternate.name === 'DeviceGray' ? 1 : alternate.name === 'DeviceRGB' ? 3 : 4)
-      : 4),
-    attributes: dict({
-      Process: dict({
-        ColorSpace: processColorSpace,
-        Components: arr([name('Cyan')]),
+  ): ResolvedColorSpace => {
+    const processName = processColorSpace.kind === 'name' ? processColorSpace.value : 'DeviceCMYK';
+    const names = processName === 'DeviceGray'
+      ? ['Black']
+      : processName === 'DeviceRGB'
+        ? ['Red', 'Green', 'Blue']
+        : ['Cyan', 'Magenta', 'Yellow', 'Black'];
+    return {
+      kind: 'devicen',
+      names,
+      alternate,
+      alternateNode,
+      tintTransform: makeTintTransform(
+        alternate.kind === 'device'
+          ? (alternate.name === 'DeviceGray' ? 1 : alternate.name === 'DeviceRGB' ? 3 : 4)
+          : 4,
+        names.length,
+      ),
+      attributes: dict({
+        Process: dict({
+          ColorSpace: processColorSpace,
+          Components: arr(names.map(name)),
+        }),
       }),
-    }),
-  });
+    };
+  };
 
   it('accepts DeviceCMYK process colour space under CMYK OutputIntent', () => {
     const violations = evaluateFinalColorSpace(

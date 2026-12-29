@@ -19,3 +19,4 @@ export type {
 } from './artwork-spot-rewriter.js';
 export { runWithIccProfilePath } from './icc-profile-temp.js';
 export { mergeInkManagers } from './merge-ink-manager.js';
+export * from './process-colorants.js';

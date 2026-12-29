@@ -164,7 +164,9 @@ const buildInterleavedSamples = (
   flattenToPaper: boolean,
 ): Uint8Array => {
   const max = maxSample(bitsPerComponent);
-  const width = flattenToPaper ? 1 : bytesPerSample(bitsPerComponent);
+  const outBits = flattenToPaper ? (bitsPerComponent === 16 ? 16 : 8) : bitsPerComponent;
+  const maxOut = maxSample(outBits);
+  const width = bytesPerSample(outBits);
   const pixelCount = planes[0]?.length ?? 0;
   const out = new Uint8Array(pixelCount * planes.length * width);
   const view = new DataView(out.buffer);
@@ -176,8 +178,10 @@ const buildInterleavedSamples = (
       if (flattenToPaper) {
         // Associated ink samples already contain the alpha factor. The upper
         // bound is equivalent to clipping the straight sample before compositing.
+        // PDF/X-1a preserves 16-bit source precision; 8-bit/1-bit sources are
+        // flattened into an 8-bit result.
         const ink = a === undefined ? sample : unpremultiply ? Math.min(sample, a) : sample * a / max;
-        sample = Math.round(ink * 255 / max);
+        sample = Math.round(ink * maxOut / max);
       } else if (unpremultiply && a !== undefined) {
         sample = unpremultiplySample(sample, a, max);
       }
@@ -289,7 +293,9 @@ const buildDuotoneSamples = (
   flattenToPaper: boolean,
 ): Uint8Array => {
   const max = maxSample(bitsPerComponent);
-  const width = flattenToPaper ? 1 : bytesPerSample(bitsPerComponent);
+  const outBits = flattenToPaper ? (bitsPerComponent === 16 ? 16 : 8) : bitsPerComponent;
+  const maxOut = maxSample(outBits);
+  const width = bytesPerSample(outBits);
   const out = new Uint8Array(tone.length * inks.length * width);
   const view = new DataView(out.buffer);
   let offset = 0;
@@ -304,7 +310,9 @@ const buildDuotoneSamples = (
     const density = toneSample / max;
     for (const ink of inks) {
       const tint = evaluateDuotoneCurve(ink.curve, density);
-      const sample = Math.round(flattenToPaper ? tint * (a === undefined ? 1 : a / max) * 255 : tint * max);
+      const sample = Math.round(flattenToPaper
+        ? tint * (a === undefined ? 1 : a / max) * maxOut
+        : tint * max);
       if (width === 2) view.setUint16(offset, sample, false);
       else out[offset] = sample;
       offset += width;
@@ -549,7 +557,7 @@ const embedRasterImage = async (
   const alpha = selectAlpha(raster.alphaChannels);
   const unpremultiply = alpha?.associated === true;
   const flattenToPaper = profile === 'pdfx1a';
-  const outBpc = flattenToPaper ? 8 : bpc;
+  const outBpc = flattenToPaper ? (bpc === 16 ? 16 : 8) : bpc;
 
   let sampleBytes: Uint8Array;
   let colorSpace: PDFRef;

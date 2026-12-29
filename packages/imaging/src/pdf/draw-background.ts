@@ -143,7 +143,8 @@ export const drawBackground = (
   const isLegacy =
     (config.resolvedColor === undefined
       || (config.resolvedColor.kind === 'cmyk'
-        && config.resolvedColor.overprint !== true))
+        && config.resolvedColor.overprint === undefined
+        && config.resolvedColor.overprintMode === undefined))
     && (config.opacity === undefined || config.opacity >= 1);
 
   if (!isLegacy) {
@@ -161,6 +162,7 @@ export const drawBackground = (
       strokeOpacity: 1,
       fillOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
+      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
     });
 
     const pathX = rotated ? 0 : x;

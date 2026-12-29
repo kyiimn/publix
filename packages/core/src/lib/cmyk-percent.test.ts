@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cmykByteToPercent, cmykPercentToByte } from './cmyk-percent.js';
+import { clampTintPercent, clampUnitTint, cmykByteToPercent, cmykPercentToByte } from './cmyk-percent.js';
 
 describe('cmyk percent ↔ byte conversion', () => {
   it('maps the 0-100 percent endpoints to the 0-255 byte endpoints', () => {
@@ -23,5 +23,29 @@ describe('cmyk percent ↔ byte conversion', () => {
     expect(cmykByteToPercent(-1)).toBe(0);
     expect(cmykByteToPercent(300)).toBe(100);
     expect(cmykByteToPercent(Number.POSITIVE_INFINITY)).toBe(0);
+  });
+});
+
+describe('tint clamping SSOT (WU-10-04)', () => {
+  it('uses omitted→100, non-finite→0, finite clamp to [0,100]', () => {
+    expect(clampTintPercent(undefined)).toBe(100);
+    expect(clampTintPercent(null)).toBe(100);
+    expect(clampTintPercent(Number.NaN)).toBe(0);
+    expect(clampTintPercent(Infinity)).toBe(0);
+    expect(clampTintPercent(-Infinity)).toBe(0);
+    expect(clampTintPercent(-10)).toBe(0);
+    expect(clampTintPercent(150)).toBe(100);
+    expect(clampTintPercent(42.5)).toBe(42.5);
+  });
+
+  it('uses the same contract on the 0..1 unit scale', () => {
+    expect(clampUnitTint(undefined)).toBe(1);
+    expect(clampUnitTint(null)).toBe(1);
+    expect(clampUnitTint(Number.NaN)).toBe(0);
+    expect(clampUnitTint(Infinity)).toBe(0);
+    expect(clampUnitTint(-Infinity)).toBe(0);
+    expect(clampUnitTint(-0.1)).toBe(0);
+    expect(clampUnitTint(1.5)).toBe(1);
+    expect(clampUnitTint(0.425)).toBe(0.425);
   });
 });

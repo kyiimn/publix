@@ -143,6 +143,8 @@ const HEX_RADIX = 16;
 /** Channel count for CMYK. */
 const CMYK_CHANNELS = 4;
 /** Maximum colourant count supported by the Type 4 tint transform. */
+const PROCESS_CMYK_COMPONENTS = ['Cyan', 'Magenta', 'Yellow', 'Black'] as const;
+
 const MAX_DEVICE_N_COLORANTS = 16;
 
 /**
@@ -589,10 +591,7 @@ export const createPdfColorSpaceFactory = (
       });
     }
 
-    const processNames = def.colorants
-      .filter((c) => c.type === 'process')
-      .map((c) => PDFName.of(encodePdfSpotName(c.name)));
-    const hasProcess = processNames.length > 0;
+    const hasProcess = def.colorants.some((c) => c.type === 'process');
 
     const ps = buildDeviceNTintTransformPs(weights);
     const domain: number[] = [];
@@ -620,7 +619,10 @@ export const createPdfColorSpaceFactory = (
       if (hasProcess) {
         const processDict = PDFDict.withContext(doc.context);
         processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
-        processDict.set(PDFName.of('Components'), doc.context.obj(processNames));
+        processDict.set(
+          PDFName.of('Components'),
+          doc.context.obj(PROCESS_CMYK_COMPONENTS.map((name) => PDFName.of(name))),
+        );
         attributesDict.set(PDFName.of('Process'), processDict);
       }
 

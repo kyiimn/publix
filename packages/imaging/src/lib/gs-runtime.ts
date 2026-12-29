@@ -11,7 +11,7 @@
  * @module lib/gs-runtime
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { IMAGING_EXEC_OPTIONS } from './magick-cli.js';
 
@@ -111,6 +111,27 @@ export const detectGsVersion = (gsBin: string = resolveGsBin()): Promise<GsVersi
     });
   gsVersionCache.set(gsBin, pending);
   return pending;
+};
+
+/**
+ * Synchronously detects the Ghostscript version for a binary path. Used by
+ * Vitest suite gating where top-level test registration is synchronous.
+ *
+ * @param gsBin - Executable path (defaults to {@link resolveGsBin}).
+ * @returns Parsed version, or `null` when missing/unparseable.
+ * @throws This function does not throw.
+ */
+export const detectGsVersionSync = (gsBin: string = resolveGsBin()): GsVersion | null => {
+  try {
+    const stdout = execFileSync(gsBin, ['--version'], {
+      ...IMAGING_EXEC_OPTIONS,
+      encoding: 'utf8',
+      timeout: Math.min(IMAGING_EXEC_OPTIONS.timeout, 10_000),
+    });
+    return parseGsVersion(stdout);
+  } catch {
+    return null;
+  }
 };
 
 /**

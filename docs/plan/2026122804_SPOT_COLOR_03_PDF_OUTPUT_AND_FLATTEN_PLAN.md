@@ -793,3 +793,28 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | 정적 불변식/청결 | `verify-engine-dom-free.mjs` / `test ! -d packages/layout-element/dist` / `test ! -d packages/pdf-flatten/build` / `test ! -d packages/potrace-wasm/dist` / CTS diff | ✅ DOM-free PASS, `dist` 3종 부재, CTS 0줄 |
 | 빌드 산출물 | `/tmp/pdf-flatten-p93` · `packages/pdf-flatten/build` 제거 | ✅ 제거 완료 |
 | main 커밋 | `fix(spot-color): bound Type 4 tint-transform precision for RIP compatibility and guard GS pdfwrite ICC version` | ✅ 서브모듈 변경 없이 메인 단일 커밋 |
+
+### 6.20 별색 교차 검증 Patch 10 로그 — 2026-12-29 (Phase C/D/E: WU-10-07~21)
+
+> **기준선:** 메인 `3e4f7823` / 서브모듈 `b71eb4f` → `a6bfc33`.
+
+| WU | 결과 | 구현 및 테스트 요약 |
+| --- | --- | --- |
+| WU-10-07 | ✅ | `/DeviceN /Process /Components` 4원소 고정 출력 + 모든 DeviceN Process의 Table 72 정확 순서/길이 검증. |
+| WU-10-08 | ✅ | `to-process` `cs`/`CS` 초기 100% tint `k`/`K` 즉시 출력 + `sc/SC` 명시 오류. |
+| WU-10-09 | ✅ | RGB plane ICC 변환에 `ICC_HIGH_RES` 옵션 추가(mocked execFile 인자 테스트). |
+| WU-10-10 | ✅ | PSD/TIFF 임베디드 ICC 변환 및 Book Color(id>=10) 구조화 `UnsupportedSpotColorSpaceError` 진단. |
+| WU-10-11 | ✅ | border text targetColorSpace 폴백 통일, print-marks `colorRegistry` 재사용 테스트. |
+| WU-10-12 | ✅ | process-colorants SSOT, SMask/G·Annots/AP 재귀, Image identity ref 보존, 1/2/4-bit+`/Decode`, 인라인 DeviceN 검증, 16-bit pdfx1a alpha 보존, 명시 knockout ExtGState. |
+| WU-10-13 | ✅ | convert-to-process 불투명 fast-path 우회 + 전 객체 `/Resources /ColorSpace` spot prune/잔존 fail-closed. |
+| WU-10-14 | ✅ | `/BM` Normal/배열 처리 및 Normal+alpha 베이킹, 비-Normal+alpha 래스터화 라우팅. |
+| WU-10-15 | ✅ | preserve N-channel 래스터 실패의 `error_out` 설정 및 CMYK 무음 폴백 차단. |
+| WU-10-16 | ✅ | preserve RGB 사전 CMYK 변환, 비분리 블렌드 spot 국소 격리(불투명 별색 벡터 보존). |
+| WU-10-17 | ✅ | Plane-map Region overprint/OPM 전파 및 `/PF_OP0`/`/PF_OP1`/`/PF_OP_OFF` 출력. |
+| WU-10-18 | ✅ | `/Pattern <baseCS>` 재귀 검증 및 금지 base fail-closed. |
+| WU-10-19 | ✅ | `ColorManager` Lab/CalGray/CalRGB/ICCBased→CMYK + 초기화 fail-fast + Separation/DeviceN alternate 정확 변환. 기존 Lab 실패 기대 회귀 테스트(19/22/23/25/26/27/29)는 Patch 10 계약(변환 성공 또는 malformed ICC fail-closed)에 맞게 갱신. |
+| WU-10-20 | ✅ | ExtGState 스크러빙 확장, eff_icc fail-closed, `/DN<k>` key 파서, `ShadingUse` OPM 전파, 금지 필터 차단, compress2 overflow 가드. |
+| WU-10-21 | ✅ | 4개 파일 8개 테스트 `detectGsVersionSync`+`isGsVersionAtLeast`+`MIN_PDFX_GS_VERSION` 기반 GS>=10.02.0 게이팅. |
+| Phase C 검증 | ✅ | imaging: tsc 0, **36 files / 550 passed · 1 skipped**; renderer: tsc 0, **77 files / 980 passed · 1 skipped** (GS 10.08.1에서 게이팅 8건 실행·통과). |
+| Phase D 검증 | ✅ | CMake build 성공, `ctest` **13/13 PASS**, `bash test/run-tests.sh` exit 0 (Group A-E, 20-scenario PASS, 42 audit checks PASS). |
+| GATE-07/08 | ✅ | `apps/cts`·`packages/cts` diff 0줄; 의도 파일만 메인 단일 커밋, 서브모듈 clean. |

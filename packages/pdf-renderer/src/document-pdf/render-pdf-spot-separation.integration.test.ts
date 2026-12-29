@@ -29,7 +29,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
-import { evaluateDuotoneCurve, type DuotoneTransferCurve } from '@publix/imaging';
+import { detectGsVersionSync, evaluateDuotoneCurve, isGsVersionAtLeast, MIN_PDFX_GS_VERSION, type DuotoneTransferCurve } from '@publix/imaging';
 import type { InkManagerConfig } from '@publix/core';
 import type {
   DocumentData,
@@ -71,6 +71,10 @@ const hasExecutable = (bin: string, args: string[]): boolean => {
 
 const GS_BIN = process.env.GS_BIN?.trim() || 'gs';
 const hasGs = hasExecutable(GS_BIN, ['--version']);
+const gsSupportsPdfxIcc = (() => {
+  const version = detectGsVersionSync(GS_BIN);
+  return version !== null && isGsVersionAtLeast(version, MIN_PDFX_GS_VERSION);
+})();
 const hasMagick = hasExecutable('magick', ['-version']);
 const hasFlatten = existsSync(resolveFlattenPdfBin());
 
@@ -597,7 +601,7 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — Ghostscript tiffsep 별색 
     expect(regionInkFraction(cyan.samples, cyan.width, 0.55, 0.95)).toBeGreaterThan(0.5);
   });
 
-  it('PDF/X-4 preserve: Ink Aliasing(SpotA/PANTONE_123_C → SpotB)이 네이티브·외부 PDF·EPS를 단일 SpotB 판으로 통합한다', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('PDF/X-4 preserve: Ink Aliasing(SpotA/PANTONE_123_C → SpotB)이 네이티브·외부 PDF·EPS를 단일 SpotB 판으로 통합한다', async () => {
     const outputDir = await makeOutputDir('spot-sep-x4-alias-');
     const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
 
@@ -835,7 +839,7 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — Ghostscript tiffsep 별색 
     expect(regionInkFraction(pantone.samples, pantone.width, 0.05, 0.95)).toBeCloseTo(expectedPantone, 2);
   });
 
-  it('generateDocumentPdf: 외부 PDF에만 존재하는 ExternalOnlySpot을 사전 수집해 alias/convert/mixed DeviceN을 처리한다', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('generateDocumentPdf: 외부 PDF에만 존재하는 ExternalOnlySpot을 사전 수집해 alias/convert/mixed DeviceN을 처리한다', async () => {
     const outputDir = await makeOutputDir('spot-sep-x4-external-only-');
     const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
     const externalPath = join(outputDir, 'external-only.pdf');

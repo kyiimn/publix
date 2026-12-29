@@ -294,12 +294,15 @@ const validateBaseSwatch = (
 
   if (entry.colorType === 'spot' && entry.systemRole !== 'registration') {
     const effectiveSpotName = entry.spotName ?? swatchName;
-    if (PDF_RESERVED_SPOT_NAMES.has(effectiveSpotName)) {
+    if (
+      PDF_RESERVED_SPOT_NAMES.has(effectiveSpotName) ||
+      PDF_PROCESS_COLORANT_NAMES.has(effectiveSpotName)
+    ) {
       pushIssue(
         issues,
         'reserved-spot-name',
         swatchName,
-        `Spot name "${effectiveSpotName}" is reserved by PDF`,
+        `Spot name "${effectiveSpotName}" is reserved by PDF or process colorants`,
       );
     }
   }
@@ -629,12 +632,20 @@ const isSpotEntry = (
   entry: ColorSwatchEntry,
   set: CMYKColorSet,
   visited: Set<string>,
+  swatchName: string,
 ): boolean => {
   if (isLegacyCmykColor(entry)) return false;
   if (typeof entry !== 'object' || entry === null) return false;
   switch (entry.kind) {
-    case 'base':
-      return entry.colorType === 'spot' && entry.systemRole === undefined;
+    case 'base': {
+      const effectiveSpotName = entry.spotName ?? swatchName;
+      return (
+        entry.colorType === 'spot' &&
+        entry.systemRole === undefined &&
+        !PDF_RESERVED_SPOT_NAMES.has(effectiveSpotName) &&
+        !PDF_PROCESS_COLORANT_NAMES.has(effectiveSpotName)
+      );
+    }
     case 'mixed-ink':
       return (
         Array.isArray(entry.components) &&
@@ -643,7 +654,7 @@ const isSpotEntry = (
           const name = component.name;
           if (visited.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
           const target = getOwnSwatch(set, name);
-          return target !== undefined && isSpotEntry(target, set, new Set([...visited, name]));
+          return target !== undefined && isSpotEntry(target, set, new Set([...visited, name]), name);
         })
       );
     case 'tint': {
@@ -651,7 +662,7 @@ const isSpotEntry = (
       if (typeof parentName !== 'string' || visited.has(parentName) || SYSTEM_SWATCH_SPEC_BY_NAME.has(parentName)) return false;
       visited.add(parentName);
       const parent = getOwnSwatch(set, parentName);
-      return parent !== undefined && isSpotEntry(parent, set, visited);
+      return parent !== undefined && isSpotEntry(parent, set, visited, parentName);
     }
     default:
       return false;
@@ -680,5 +691,5 @@ export const isSpotSwatch = (name: string, set: CMYKColorSet): boolean => {
   if (SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
   const entry = getOwnSwatch(set, name);
   if (entry === undefined) return false;
-  return isSpotEntry(entry, set, new Set([name]));
+  return isSpotEntry(entry, set, new Set([name]), name);
 };

@@ -562,6 +562,12 @@ const resolvedOverprint = (color: ResolvedPdfColor | undefined): boolean =>
   && (color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen')
   && color.overprint === true;
 
+/** True when a resolved colour explicitly requests knockout (`overprint: false`). */
+const resolvedExplicitKnockout = (color: ResolvedPdfColor | undefined): boolean =>
+  color !== undefined
+  && (color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen')
+  && color.overprint === false;
+
 /**
  * Extracts the overprint mode (`0 | 1`) carried by a resolved colour.
  *
@@ -588,7 +594,7 @@ const FALLBACK_BLACK_CMYK: { c: number; m: number; y: number; k: number } = { c:
  * @throws This function does not throw.
  */
 const isLegacyProcessColor = (color: ResolvedPdfColor): boolean =>
-  color.kind === 'cmyk' && color.overprint !== true && color.overprintMode === undefined;
+  color.kind === 'cmyk' && color.overprint === undefined && color.overprintMode === undefined;
 
 /**
  * Creates colour-operator emitters bound to an OutputIntent colour space so
@@ -764,8 +770,13 @@ const drawTextFrameChars = (
             if (!outlineNone) {
               const outlineOp = resolvedOverprint(rawOutline);
               const outlineMode = resolvedOverprintMode(rawOutline);
+              const outlineKnockout = resolvedExplicitKnockout(rawOutline);
               const outlineGs = buildOverprintGraphicsStateOperator(page, {
-                ...(outlineOp ? { strokeOverprint: true } : {}),
+                ...(outlineOp
+                  ? { strokeOverprint: true }
+                  : outlineKnockout
+                    ? { strokeOverprint: false, explicitKnockout: true }
+                    : {}),
                 ...(outlineMode !== undefined ? { overprintMode: outlineMode } : {}),
               });
               page.pushOperators(pushGraphicsState());
@@ -782,8 +793,13 @@ const drawTextFrameChars = (
             }
             if (!fillNone) {
               const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+              const fillKnockout = resolvedExplicitKnockout(rawFill);
               const fillGs = buildOverprintGraphicsStateOperator(page, {
-                ...(fillOp ? { fillOverprint: true } : {}),
+                ...(fillOp
+                  ? { fillOverprint: true }
+                  : fillKnockout
+                    ? { fillOverprint: false, explicitKnockout: true }
+                    : {}),
                 ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
               });
               if (fillGs !== null) page.pushOperators(fillGs);
@@ -793,8 +809,13 @@ const drawTextFrameChars = (
             }
           } else if (isBold) {
             const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+            const boldKnockout = resolvedExplicitKnockout(rawFill);
             const gsOverprint = buildOverprintGraphicsStateOperator(page, {
-              ...(fillOp ? { fillOverprint: true, strokeOverprint: true } : {}),
+              ...(fillOp
+                ? { fillOverprint: true, strokeOverprint: true }
+                : boldKnockout
+                  ? { fillOverprint: false, strokeOverprint: false, explicitKnockout: true }
+                  : {}),
               ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
             });
             if (gsOverprint !== null) page.pushOperators(gsOverprint);
@@ -806,8 +827,13 @@ const drawTextFrameChars = (
             drawRawGlyph(gx, gy);
           } else {
             const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+            const fillKnockout = resolvedExplicitKnockout(rawFill);
             const fillGs = buildOverprintGraphicsStateOperator(page, {
-              ...(fillOp ? { fillOverprint: true } : {}),
+              ...(fillOp
+                ? { fillOverprint: true }
+                : fillKnockout
+                  ? { fillOverprint: false, explicitKnockout: true }
+                  : {}),
               ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
             });
             if (fillGs !== null) page.pushOperators(fillGs);
@@ -1453,7 +1479,7 @@ const drawBorderTextItems = async (
   x4?: Pdfx4TextContext,
   ink?: PageInkContext,
 ): Promise<void> => {
-  const targetColorSpace = x4?.context.outputIntentColorSpace;
+  const targetColorSpace = x4?.context.outputIntentColorSpace ?? ink?.targetColorSpace;
   const resolve = (spec: PrintColorSpec | undefined): ResolvedPdfColor | undefined =>
     ink !== undefined && spec !== undefined ? ink.inkPlan.resolveSpec(spec) : undefined;
   for (const postItem of items) {

@@ -353,8 +353,13 @@ describe('createPdfColorSpaceFactory', () => {
     const process = attributes.lookup(PDFName.of('Process'), PDFDict);
     expect(process.lookup(PDFName.of('ColorSpace'), PDFName).decodeText()).toBe('DeviceCMYK');
     const components = process.lookup(PDFName.of('Components'), PDFArray);
-    expect(components.size()).toBe(1);
-    expect(components.lookup(0, PDFName).decodeText()).toBe('Cyan');
+    expect(components.size()).toBe(4);
+    expect([0, 1, 2, 3].map((i) => components.lookup(i, PDFName).decodeText())).toEqual([
+      'Cyan',
+      'Magenta',
+      'Yellow',
+      'Black',
+    ]);
   });
 
   it('uses /Subtype /DeviceN and no /Process for spot-only DeviceN', async () => {

@@ -9,6 +9,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PDFDict, PDFDocument, PDFName, PDFStream, cmyk } from 'pdf-lib';
 import type { FrameData, PrintColorSpec, PrintPostData, TextFrameData } from 'layout-element/engine';
 import { readPageContentText } from './__test__/stream-text.js';
+import { detectGsVersionSync, isGsVersionAtLeast, MIN_PDFX_GS_VERSION, resolveGsBin } from '@publix/imaging';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
 import { renderPdf } from './render-pdf.js';
 import { resolveFlattenPdfBin } from './flatten-pdf.js';
@@ -40,6 +41,10 @@ afterAll(async () => {
 
 const hasFlattenBinary = existsSync(resolveFlattenPdfBin());
 const hasFont = existsSync(FONT_PATH);
+const gsSupportsPdfxIcc = (() => {
+  const version = detectGsVersionSync(resolveGsBin());
+  return version !== null && isGsVersionAtLeast(version, MIN_PDFX_GS_VERSION);
+})();
 
 /** Checks every indirect dictionary/stream header in a PDF for forbidden PDF/X-1a transparency keys. */
 const collectForbiddenKeys = async (pdfPath: string): Promise<string[]> => {
@@ -172,7 +177,7 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
     expect(report2003.violations).toEqual([]);
   });
 
-  it('불투명 이미지 PDF 페이지를 평탄화해도 지워지지 않고 PDF/X-1a 검증을 통과한다', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('불투명 이미지 PDF 페이지를 평탄화해도 지워지지 않고 PDF/X-1a 검증을 통과한다', async () => {
     const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
     const outputDir = await mkdtemp(join(tmpdir(), 'render-pdfx1a-opaque-'));
     outputDirs.push(outputDir);
@@ -333,7 +338,7 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
     expect(report.passed).toBe(true);
   });
 
-  it('반투명 이미지 PDF를 dpi: 300으로 평탄화해도 이중 알파 없이 PDF/X-1a 검증을 통과한다', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('반투명 이미지 PDF를 dpi: 300으로 평탄화해도 이중 알파 없이 PDF/X-1a 검증을 통과한다', async () => {
     const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
     const outputDir = await mkdtemp(join(tmpdir(), 'render-pdfx1a-img-alpha-'));
     outputDirs.push(outputDir);
@@ -390,7 +395,7 @@ describe.skipIf(!hasFlattenBinary || !hasFont)('renderPdf — PDF/X-1a 통합 (�
     expect(report.passed).toBe(true);
   });
 
-  it('X1A-G03: ExtGState /TK true 아트워크 PDF가 실제 flatten-pdf 평탄화 후 /TK 없이 검증을 통과한다', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('X1A-G03: ExtGState /TK true 아트워크 PDF가 실제 flatten-pdf 평탄화 후 /TK 없이 검증을 통과한다', async () => {
     const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
     const outputDir = await mkdtemp(join(tmpdir(), 'render-pdfx1a-tk-'));
     outputDirs.push(outputDir);

@@ -8,6 +8,7 @@
 #include <qpdf/QPDFWriter.hh>
 
 #include <zlib.h>
+#include <limits>
 
 #include <algorithm>
 #include <cstring>
@@ -98,6 +99,32 @@ void ScrubResourcesInlineExtGState(QPDFObjectHandle res) {
   }
 }
 
+bool HasExtGStateKeys(QPDFObjectHandle dict) {
+  if (!dict.isDictionary()) return false;
+  for (const char* key : {"/BM", "/ca", "/CA", "/SMask", "/TR", "/TR2",
+                          "/TK", "/AIS", "/OP", "/op", "/OPM"}) {
+    if (dict.hasKey(key)) return true;
+  }
+  return false;
+}
+
+void ScrubInlineExtGStateValue(QPDFObjectHandle val) {
+  if (!val.isInitialized()) return;
+  if (val.isDictionary()) {
+    if (HasExtGStateKeys(val)) {
+      ScrubExtGStateHandle(val);
+    } else {
+      for (const std::string& key : val.getKeys()) {
+        QPDFObjectHandle child = val.getKey(key);
+        if (child.isDictionary()) ScrubInlineExtGStateValue(child);
+      }
+    }
+  } else if (val.isArray()) {
+    const int n = val.getArrayNItems();
+    for (int i = 0; i < n; ++i) ScrubInlineExtGStateValue(val.getArrayItem(i));
+  }
+}
+
 void ScrubObjectRecursive(QPDFObjectHandle obj, std::set<QPDFObjGen>* visited) {
   if (!obj.isInitialized()) return;
   if (obj.isIndirect()) {
@@ -124,12 +151,16 @@ void ScrubObjectRecursive(QPDFObjectHandle obj, std::set<QPDFObjGen>* visited) {
     return;
   }
   if (obj.isDictionary()) {
-    const bool is_extgstate = KeyEqualsName(obj, "/Type", "/ExtGState");
+    const bool is_extgstate = KeyEqualsName(obj, "/Type", "/ExtGState") ||
+                              HasExtGStateKeys(obj);
     const bool is_page = KeyEqualsName(obj, "/Type", "/Page");
     const bool is_pattern =
         KeyEqualsName(obj, "/Type", "/Pattern") || obj.hasKey("/PatternType");
     if (is_extgstate) {
       ScrubExtGStateHandle(obj);
+    }
+    if (obj.hasKey("/ExtGState")) {
+      ScrubInlineExtGStateValue(obj.getKey("/ExtGState"));
     }
     if (is_page || is_pattern) {
       if (obj.hasKey("/Group")) obj.removeKey("/Group");
@@ -254,6 +285,9 @@ void PdfDom::ReplacePageContent(int page_index, const std::string& content_ops,
   }
   QPDFObjectHandle s;
   if (compress) {
+    if (content_ops.size() > static_cast<size_t>(std::numeric_limits<uLong>::max())) {
+      return;
+    }
     uLongf dest_len = compressBound(static_cast<uLong>(content_ops.size()));
     std::string compressed(static_cast<size_t>(dest_len), '\0');
     const int zrc = compress2(

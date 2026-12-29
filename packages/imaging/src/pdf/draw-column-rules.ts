@@ -101,7 +101,8 @@ export const drawColumnRules = (
     const isLegacy =
       (rule.resolvedColor === undefined
         || (rule.resolvedColor.kind === 'cmyk'
-          && rule.resolvedColor.overprint !== true))
+          && rule.resolvedColor.overprint === undefined
+          && rule.resolvedColor.overprintMode === undefined))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {
@@ -151,6 +152,7 @@ export const drawColumnRules = (
       strokeOpacity: config.opacity,
       strokeOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
+      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
     });
 
     const start = rotated

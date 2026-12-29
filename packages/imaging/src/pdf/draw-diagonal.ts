@@ -122,7 +122,8 @@ export const drawDiagonals = (
     const isLegacy =
       (diag.resolvedColor === undefined
       || (diag.resolvedColor.kind === 'cmyk'
-        && diag.resolvedColor.overprint !== true))
+        && diag.resolvedColor.overprint === undefined
+        && diag.resolvedColor.overprintMode === undefined))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {
@@ -166,6 +167,7 @@ export const drawDiagonals = (
       strokeOpacity: config.opacity,
       strokeOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
+      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
     });
 
     page.pushOperators(

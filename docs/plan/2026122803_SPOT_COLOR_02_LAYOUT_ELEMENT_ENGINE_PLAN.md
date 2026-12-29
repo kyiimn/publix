@@ -563,3 +563,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | 전체 Vitest | `pnpm --filter layout-element exec vitest run` | ✅ **125 files / 1,393 tests PASS** |
 | `dist/` 상태 | `test ! -d packages/layout-element/dist` | ✅ 부재 확인 |
 | CTS 무변경 | `git diff --stat apps/cts packages/cts` | ✅ 0줄 |
+
+### 6.11.10 별색 교차 검증 Patch 10 로그 — 2026-12-29 (Phase A/B layout-element)
+
+> **기준선:** 메인 `3e4f7823` / 서브모듈 `b71eb4f`. 서브모듈 커밋 `497d125` (`inherit footnote outline/decoration paint and unify tint clamping`), `a6bfc33` (`clamp unit tint inputs to 0..1`).
+
+| 항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-10-01/02 | ✅ | 각주 4단계 외곽선 상속(`resolveTextRunPaintColor`/`resolveTextOutlineOverprint` 확장) 및 각주/본문 장식선·규칙 빈 colorName 폴백 단일화; `paragraph-print.spot.test.ts` 3건 추가. |
+| WU-10-03/04/05 | ✅ | `isSpot` systemRole·예약 프로세스 이름 정합; 공유 `engine/tint.ts` 클램핑 계약(omit→100/1, 명시 비유한→0); `color-registry.ts` `hexToRgb` 재사용; `color-references.ts` 중복 `NON_SPOT_INK_KEYS` 제거; `document-normalize.ts` `master.textStyle` 정리 추가; `DEFAULT_COLOR_CMYK` 재사용. |
+| DOM-free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 타입체크/전체 테스트 | ✅ | `tsc --noEmit` exit 0; **126 files / 1,398 tests PASS** |
+| `dist/` | ℹ️ | GATE-05 renderer typecheck를 위해 빌드한 `packages/layout-element/dist`는 ignored/untracked 빌드 산출물이며 git에 추적되지 않음. |
+| CTS 불가침 | ✅ | `git diff --stat apps/cts packages/cts` 0줄 |

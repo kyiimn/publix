@@ -852,6 +852,8 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   std::vector<std::vector<double>> face_colors(nfaces);
   std::vector<std::array<double, 4>> face_cmyk(nfaces);
   std::vector<std::map<std::string, double>> face_spots(nfaces);
+  std::vector<bool> face_overprint(nfaces, false);
+  std::vector<int> face_overprint_mode(nfaces, 0);
   std::vector<bool> face_empty(nfaces, true);
   for (size_t fid = 0; fid < nfaces; ++fid) {
     if (!dec.interior[fid])
@@ -866,6 +868,14 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
     if (stack.empty())
       continue;
     face_empty[fid] = false;
+    // Propagate overprint only from an opaque, non-composited topmost paint
+    // object; alpha/blend composited regions are already baked and must not
+    // leak overprint state into the output stream.
+    const PaintObj& top = stack.back();
+    const bool overprint_region =
+        top.overprint && top.alpha >= 1.0 - 1e-9 && top.blend == Blend::kNormal;
+    face_overprint[fid] = overprint_region;
+    face_overprint_mode[fid] = overprint_region ? top.overprint_mode : 0;
 
     if (nchannel_mode) {
       std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
@@ -958,6 +968,9 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   // emitted (which would produce an anti-aliased hairline seam).
   auto same_color = [&](size_t a, size_t b) {
     if (face_empty[a] || face_empty[b])
+      return false;
+    if (face_overprint[a] != face_overprint[b] ||
+        face_overprint_mode[a] != face_overprint_mode[b])
       return false;
     if (nchannel_mode) {
       for (size_t i = 0; i < 4; ++i) {
@@ -1120,6 +1133,8 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
 
     Region r;
     r.subpaths = std::move(loops);
+    r.overprint = face_overprint[fid];
+    r.overprint_mode = face_overprint_mode[fid];
     if (nchannel_mode) {
       r.is_nchannel = true;
       r.cmyk = face_cmyk[fid];

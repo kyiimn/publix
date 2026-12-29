@@ -180,7 +180,8 @@ export const drawTableBorderEdges = (
     const isLegacy =
       (edge.resolvedColor === undefined
       || (edge.resolvedColor.kind === 'cmyk'
-        && edge.resolvedColor.overprint !== true))
+        && edge.resolvedColor.overprint === undefined
+        && edge.resolvedColor.overprintMode === undefined))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {
@@ -234,6 +235,7 @@ export const drawTableBorderEdges = (
       strokeOpacity: config.opacity,
       strokeOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
+      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
     });
 
     const absStart = rotated

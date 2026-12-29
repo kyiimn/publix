@@ -172,7 +172,8 @@ export const drawBorder = (
   const isLegacy =
     (config.resolvedColor === undefined
       || (config.resolvedColor.kind === 'cmyk'
-        && config.resolvedColor.overprint !== true))
+        && config.resolvedColor.overprint === undefined
+        && config.resolvedColor.overprintMode === undefined))
     && (config.opacity === undefined || config.opacity >= 1);
 
   if (!isLegacy) {
@@ -194,6 +195,7 @@ export const drawBorder = (
       fillOverprint: isResolvedOverprint(resolved),
       strokeOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
+      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
     });
 
     const transformOps: PDFOperator[] = rotated

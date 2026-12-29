@@ -809,7 +809,7 @@ describe('drawColumnRules — spot/overprint/opacity', () => {
   });
 });
 
-describe('cmyk with overprint=false + overprintMode=1 uses legacy byte-identical path', () => {
+describe('cmyk with overprint=false emits explicit knockout ExtGState (WU-10-12)', () => {
   const CMYK_NO_OVERPRINT: ResolvedPdfColor = {
     kind: 'cmyk',
     cmyk: BLACK,
@@ -817,7 +817,7 @@ describe('cmyk with overprint=false + overprintMode=1 uses legacy byte-identical
     overprintMode: 1,
   };
 
-  it('does not emit ExtGState or deviate from legacy ops across six draw helpers', async () => {
+  it('emits explicit /op false or /OP false ExtGState while preserving colour/path ops across six draw helpers', async () => {
     const pairs: Array<{ name: string; legacy: () => Promise<PDFPage>; withSpec: () => Promise<PDFPage> }> = [
       {
         name: 'background',
@@ -937,8 +937,14 @@ describe('cmyk with overprint=false + overprintMode=1 uses legacy byte-identical
     for (const pair of pairs) {
       const legacyPage = await pair.legacy();
       const specPage = await pair.withSpec();
-      expect(readExtGStates(specPage), pair.name).toEqual([]);
-      expect(readPageOps(specPage), pair.name).toEqual(readPageOps(legacyPage));
+      const extGStates = readExtGStates(specPage);
+      expect(extGStates.length, pair.name).toBeGreaterThan(0);
+      expect(extGStates.every((state) => state.op === false || state.OP === false), pair.name).toBe(true);
+      const specOps = readPageOps(specPage);
+      expect(specOps.some((line) => line.endsWith(' gs')), pair.name).toBe(true);
+      const legacyColorOp = readPageOps(legacyPage).find((line) => line.endsWith(' k') || line.endsWith(' K'));
+      expect(legacyColorOp, pair.name).toBeDefined();
+      expect(specOps, pair.name).toContain(legacyColorOp);
     }
   });
 });

@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream, PDFRef, PDFStream, cmyk, decodePDFRawStream } from 'pdf-lib';
-import { getIccProfileId, inspectIccProfile } from '@publix/imaging';
+import { detectGsVersionSync, getIccProfileId, inspectIccProfile, isGsVersionAtLeast, MIN_PDFX_GS_VERSION, resolveGsBin } from '@publix/imaging';
 import type { DocumentData, ImageData, PrintPostData, TextFrameData } from 'layout-element/engine';
 import { extractPostData, type ExtractedSpreadRecord, type PagePostData } from './extract-post-data.js';
 import { renderPdf, type RenderPdfOptions } from './render-pdf.js';
@@ -139,6 +139,10 @@ vi.mock('./pdfx4/validate-pdfx4.js', async (importOriginal) => {
 const { validatePdfx4 } = await import('./pdfx4/validate-pdfx4.js');
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const gsSupportsPdfxIcc = (() => {
+  const version = detectGsVersionSync(resolveGsBin());
+  return version !== null && isGsVersionAtLeast(version, MIN_PDFX_GS_VERSION);
+})();
 const FONT_PATH = resolve(__dirname, '../../../../packages/layout-element/examples/fonts/KMIBMyoungjo.ttf');
 const FONT2_PATH = resolve(__dirname, '../../../../packages/layout-element/examples/fonts/PretendardVariable.ttf');
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -662,7 +666,7 @@ describe('renderPdf — PDF/X-4 모드', () => {
     expect((await validatePdfx4(result.finalPdfPath)).passed).toBe(true);
   });
 
-  it('spotColorPolicy: preserve 가 validatePdfx4 까지 전파된다', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('spotColorPolicy: preserve 가 validatePdfx4 까지 전파된다', async () => {
     const intent = await loadPdfx4OutputIntent({ presetId: 'japan-color-2001-coated', iccDir: ICC_DIR });
     const outputDir = await makeOutputDir('render-pdfx4-spot-');
     const spotPath = await makeSpotPdf(outputDir);

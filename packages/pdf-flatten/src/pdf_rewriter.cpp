@@ -1398,6 +1398,15 @@ RewriteResult RewriteStream(
         const auto it = name_to_state.find(name);
         if (it != name_to_state.end()) {
           const ExtGState& gs = it->second;
+          // Non-normal blend mode combined with alpha requires full
+          // compositing, which this constant-alpha vector baker cannot do:
+          // route the page to rasterization instead of silently dropping alpha.
+          if (gs.has_blend &&
+              ((gs.has_ca && gs.ca < 1.0 && !RoundsToOpaque(gs.ca)) ||
+               (gs.has_CA && gs.CA < 1.0 && !RoundsToOpaque(gs.CA)))) {
+            result.unsupported = true;
+            return result;
+          }
           if (!gs.has_blend && gs.has_ca) {
             cur.fill_alpha =
                 (gs.ca < 1.0 && !RoundsToOpaque(gs.ca)) ? gs.ca : 1.0;
@@ -3222,6 +3231,8 @@ InterpResult InterpretContent(
       u.alpha = g.alpha;
       u.blend = g.blend;
       u.overprint = g.overprint;
+      u.stroke_overprint = g.stroke_overprint;
+      u.overprint_mode = g.overprint_mode;
       u.clips = g.clips;
       if (g.alpha < 1.0 || g.blend != Blend::kNormal) {
         r.has_transparency = true;
@@ -3649,6 +3660,35 @@ std::string UnescapePdfName(std::string_view name) {
   return out;
 }
 
+/// Collects top-level keys of a PDF dictionary using token-aware parsing.
+void CollectTopLevelDictKeys(std::string_view dict, std::set<std::string>* keys) {
+  if (keys == nullptr) return;
+  size_t pos = SkipPdfSpacesAndComments(dict, 0);
+  if (pos + 1 < dict.size() && dict[pos] == '<' && dict[pos + 1] == '<') {
+    pos += 2;
+  } else {
+    return;
+  }
+  while (pos < dict.size()) {
+    pos = SkipPdfSpacesAndComments(dict, pos);
+    if (pos >= dict.size()) break;
+    if (pos + 1 < dict.size() && dict[pos] == '>' && dict[pos + 1] == '>') break;
+    if (dict[pos] != '/') {
+      const size_t next = SkipPdfValue(dict, pos);
+      if (next <= pos) break;
+      pos = next;
+      continue;
+    }
+    const size_t key_end = SkipPdfValue(dict, pos);
+    if (key_end <= pos) break;
+    keys->insert(std::string(dict.substr(pos + 1, key_end - pos - 1)));
+    const size_t vstart = SkipPdfSpacesAndComments(dict, key_end);
+    const size_t vend = SkipPdfValue(dict, vstart);
+    if (vend <= vstart) break;
+    pos = vend;
+  }
+}
+
 std::string RegisterDeviceNColorSpace(
     int page_oid, std::vector<Obj>* objs,
     const std::vector<std::string>& spots,
@@ -3922,11 +3962,24 @@ std::string RegisterDeviceNColorSpace(
       }
     }
   }
-  // Pick a guaranteed unused `/DN<k>` resource name inside target_res.
+  // Pick a guaranteed unused `/DN<k>` resource name inside target_res,
+  // checking actual parsed dictionary keys (not substring `/DN1 ` which misses
+  // `/DN1[`, `/DN1<<` or indirect ColorSpace dictionaries).
+  std::set<std::string> existing_keys;
+  CollectTopLevelDictKeys(target_res->dict, &existing_keys);
+  size_t color_vs = 0, color_ve = 0;
+  if (FindTopLevelDictValue(target_res->dict, "/ColorSpace", &color_vs, &color_ve)) {
+    const std::string_view cval =
+        std::string_view(target_res->dict).substr(color_vs, color_ve - color_vs);
+    const int coid = ParseRefToken(cval);
+    if (coid >= 0) {
+      if (Obj* co = FindObj(objs, coid)) CollectTopLevelDictKeys(co->dict, &existing_keys);
+    }
+  }
   std::string cs_name;
   for (size_t k = cache->size() + 1;; ++k) {
     cs_name = "DN" + std::to_string(k);
-    if (target_res->dict.find("/" + cs_name + " ") == std::string::npos) break;
+    if (existing_keys.count(cs_name) == 0) break;
   }
   const std::string entry = "/" + cs_name + " " + std::to_string(dn_oid) + " 0 R ";
   const size_t cs_pos = target_res->dict.find("/ColorSpace");
@@ -3974,6 +4027,9 @@ enum class AlternateSpaceKind {
   kDeviceGray,
   kDeviceRGB,
   kLab,
+  kCalGray,
+  kCalRGB,
+  kICCBased,
   kUnsupported,
 };
 
@@ -4014,9 +4070,206 @@ bool ClassifyAlternateSpace(std::string_view alt, std::vector<Obj>* objs,
     *out = AlternateSpaceKind::kDeviceRGB;
   } else if (name == "Lab") {
     *out = AlternateSpaceKind::kLab;
+  } else if (name == "CalGray") {
+    *out = AlternateSpaceKind::kCalGray;
+  } else if (name == "CalRGB") {
+    *out = AlternateSpaceKind::kCalRGB;
+  } else if (name == "ICCBased") {
+    *out = AlternateSpaceKind::kICCBased;
   } else {
     *out = AlternateSpaceKind::kUnsupported;
   }
+  return true;
+}
+
+/// Details of a Separation/DeviceN alternate colour space.
+struct AlternateSpaceDetails {
+  AlternateSpaceKind kind = AlternateSpaceKind::kUnsupported;
+  std::string param_dict;
+  std::string icc_bytes;
+  int icc_channels = 0;
+  std::string error;
+};
+
+/// Resolves and classifies an alternate colour-space token, including
+/// CalGray/CalRGB parameter dictionaries and ICCBased profile streams.
+bool ParseAlternateSpaceDetails(std::string_view alt, std::vector<Obj>* objs,
+                                AlternateSpaceDetails* out) {
+  if (out == nullptr) return false;
+  out->kind = AlternateSpaceKind::kUnsupported;
+  std::string current(alt);
+  for (int depth = 0; depth < 8; ++depth) {
+    const size_t p = SkipPdfSpacesAndComments(current, 0);
+    if (p >= current.size() || !std::isdigit(static_cast<unsigned char>(current[p]))) {
+      break;
+    }
+    const int oid = ParseRefToken(current.substr(p));
+    if (oid < 0 || objs == nullptr) return false;
+    const Obj* target = FindObj(objs, oid);
+    if (target == nullptr) return false;
+    current = target->dict;
+  }
+  size_t p = SkipPdfSpacesAndComments(current, 0);
+  if (p >= current.size()) return false;
+  if (current[p] == '[') p = SkipPdfSpacesAndComments(current, p + 1);
+  size_t name_pos = p;
+  std::string name;
+  if (!ReadColorSpaceNameToken(current, &name_pos, &name)) return false;
+  if (name == "DeviceCMYK") out->kind = AlternateSpaceKind::kDeviceCMYK;
+  else if (name == "DeviceGray") out->kind = AlternateSpaceKind::kDeviceGray;
+  else if (name == "DeviceRGB") out->kind = AlternateSpaceKind::kDeviceRGB;
+  else if (name == "Lab") out->kind = AlternateSpaceKind::kLab;
+  else if (name == "CalGray") out->kind = AlternateSpaceKind::kCalGray;
+  else if (name == "CalRGB") out->kind = AlternateSpaceKind::kCalRGB;
+  else if (name == "ICCBased") out->kind = AlternateSpaceKind::kICCBased;
+  else out->kind = AlternateSpaceKind::kUnsupported;
+  if (out->kind == AlternateSpaceKind::kCalGray ||
+      out->kind == AlternateSpaceKind::kCalRGB ||
+      out->kind == AlternateSpaceKind::kICCBased) {
+    size_t vp = SkipPdfSpacesAndComments(current, name_pos);
+    if (vp >= current.size()) return false;
+    const size_t ve = SkipPdfValue(current, vp);
+    if (ve <= vp) return false;
+    const std::string_view val(current.data() + vp, ve - vp);
+    std::string target_dict;
+    const Obj* target_obj = nullptr;
+    if (val.size() >= 2 && val[0] == '<' && val[1] == '<') {
+      target_dict = std::string(val);
+    } else {
+      const int oid = ParseRefToken(val);
+      if (oid >= 0 && objs != nullptr) target_obj = FindObj(objs, oid);
+      if (target_obj != nullptr) target_dict = target_obj->dict;
+    }
+    if (out->kind == AlternateSpaceKind::kICCBased) {
+      if (target_obj == nullptr || !target_obj->is_stream) {
+        out->error = "ICCBased alternate profile stream is missing";
+        return false;
+      }
+      if (!DecodeStream(*target_obj, &out->icc_bytes) || out->icc_bytes.empty()) {
+        out->error = "ICCBased alternate profile stream cannot be decoded";
+        return false;
+      }
+      double n = 0.0;
+      if (!TopLevelDictNumber(target_dict, "/N", &n) || n < 1.0 ||
+          n > 4.0 || std::floor(n) != n) {
+        out->error = "ICCBased alternate profile has invalid /N";
+        return false;
+      }
+      out->icc_channels = static_cast<int>(n);
+    } else {
+      if (target_dict.empty()) {
+        out->error = "CalGray/CalRGB alternate parameter dictionary is missing";
+        return false;
+      }
+      out->param_dict = std::move(target_dict);
+    }
+  }
+  return true;
+}
+
+/// Converts Separation/DeviceN Type-2 tint endpoints in a non-CMYK alternate
+/// space to exact DeviceCMYK endpoints through the OutputIntent ICC profile.
+bool ConvertAlternateType2ToCmyk(const AlternateSpaceDetails& details,
+                                 const std::string& fn_slice,
+                                 std::vector<Obj>* objs,
+                                 const ColorManager* color_mgr,
+                                 std::vector<double>* out_c0,
+                                 std::vector<double>* out_c1,
+                                 double* out_n, std::string* error_out) {
+  int channels = 0;
+  switch (details.kind) {
+    case AlternateSpaceKind::kDeviceRGB:
+    case AlternateSpaceKind::kLab:
+    case AlternateSpaceKind::kCalRGB:
+      channels = 3;
+      break;
+    case AlternateSpaceKind::kCalGray:
+      channels = 1;
+      break;
+    case AlternateSpaceKind::kICCBased:
+      channels = details.icc_channels;
+      break;
+    default:
+      return false;
+  }
+  if (color_mgr == nullptr || !color_mgr->ok()) {
+    if (error_out != nullptr) {
+      *error_out = "Alternate colour space conversion requires a valid CMYK OutputIntent ICC profile";
+    }
+    return false;
+  }
+  std::vector<double> tint_c0, tint_c1;
+  double tint_n = 1.0;
+  int sep_fn_oid = -1;
+  bool is_exact_type2 = false;
+  if (!ParseSeparationTint(fn_slice, objs, channels, &tint_c0, &tint_c1,
+                           &tint_n, &sep_fn_oid, &is_exact_type2) ||
+      !is_exact_type2) {
+    if (error_out != nullptr) {
+      *error_out = "Non-Type-2 alternate tint function cannot be losslessly converted to CMYK in PDF/X-1a";
+    }
+    return false;
+  }
+  auto comp = [](const std::vector<double>& v, size_t i) {
+    return i < v.size() ? v[i] : 0.0;
+  };
+  auto convert = [&](const std::vector<double>& in,
+                     std::array<double, 4>* out) -> bool {
+    switch (details.kind) {
+      case AlternateSpaceKind::kDeviceRGB:
+        return color_mgr->RgbToCmyk(comp(in, 0), comp(in, 1), comp(in, 2), out);
+      case AlternateSpaceKind::kLab:
+        return color_mgr->LabToCmyk(comp(in, 0), comp(in, 1), comp(in, 2), out);
+      case AlternateSpaceKind::kCalGray: {
+        double gamma = 1.0;
+        std::vector<double> gammas;
+        std::vector<double> wp;
+        if (ParseTopLevelNumberArray(details.param_dict, "/Gamma", objs, 1,
+                                     1.0, &gammas) && !gammas.empty()) {
+          gamma = gammas[0];
+        }
+        if (!ParseTopLevelNumberArray(details.param_dict, "/WhitePoint", objs, 3,
+                                      1.0, &wp) || wp.size() < 3) {
+          wp = {0.9505, 1.0, 1.089};
+        }
+        return color_mgr->CalGrayToCmyk(comp(in, 0), gamma, wp.data(), out);
+      }
+      case AlternateSpaceKind::kCalRGB: {
+        std::vector<double> gammas, matrix, wp;
+        if (!ParseTopLevelNumberArray(details.param_dict, "/Gamma", objs, 3,
+                                      1.0, &gammas) || gammas.size() < 3) {
+          gammas = {1.0, 1.0, 1.0};
+        }
+        if (!ParseTopLevelNumberArray(details.param_dict, "/Matrix", objs, 9,
+                                      0.0, &matrix) || matrix.size() < 9) {
+          matrix = {1,0,0, 0,1,0, 0,0,1};
+        }
+        if (!ParseTopLevelNumberArray(details.param_dict, "/WhitePoint", objs, 3,
+                                      1.0, &wp) || wp.size() < 3) {
+          wp = {0.9505, 1.0, 1.089};
+        }
+        const double rgb[3] = {comp(in, 0), comp(in, 1), comp(in, 2)};
+        return color_mgr->CalRgbToCmyk(rgb, gammas.data(), matrix.data(), wp.data(), out);
+      }
+      case AlternateSpaceKind::kICCBased: {
+        double vals[4] = {0.0, 0.0, 0.0, 0.0};
+        for (int i = 0; i < channels && i < 4; ++i) vals[i] = comp(in, i);
+        return color_mgr->IccBytesToCmyk(details.icc_bytes, channels, vals, out);
+      }
+      default:
+        return false;
+    }
+  };
+  std::array<double, 4> c0{}, c1{};
+  if (!convert(tint_c0, &c0) || !convert(tint_c1, &c1)) {
+    if (error_out != nullptr) {
+      *error_out = "Alternate colour space ICC conversion failed (no approximate fallback)";
+    }
+    return false;
+  }
+  out_c0->assign(c0.begin(), c0.end());
+  out_c1->assign(c1.begin(), c1.end());
+  if (out_n != nullptr) *out_n = tint_n;
   return true;
 }
 
@@ -4032,7 +4285,8 @@ bool ClassifyAlternateSpace(std::string_view alt, std::vector<Obj>* objs,
 bool NormalizeDeviceNArrayString(const std::string& arr,
                                  std::vector<Obj>* objs,
                                  std::string* out_arr,
-                                 std::string* error_out) {
+                                 std::string* error_out,
+                                 const ColorManager* color_mgr = nullptr) {
   *out_arr = arr;
   if (objs == nullptr) return true;
   size_t pos = SkipPdfSpacesAndComments(arr, 0);
@@ -4067,16 +4321,60 @@ bool NormalizeDeviceNArrayString(const std::string& arr,
   if (!next_item(&pos)) return fail_malformed();  // tint transform
   const std::string_view alt_slice(arr.data() + alt_start,
                                    alt_end - alt_start);
-  AlternateSpaceKind alt_kind = AlternateSpaceKind::kUnsupported;
-  if (!ClassifyAlternateSpace(alt_slice, objs, &alt_kind) ||
-      (alt_kind != AlternateSpaceKind::kDeviceCMYK &&
-       alt_kind != AlternateSpaceKind::kDeviceGray)) {
-    if (error_out != nullptr) {
-      *error_out = alt_kind == AlternateSpaceKind::kLab
-                       ? "Lab DeviceN alternate is not allowed in PDF/X-1a"
-                       : "Unsupported non-CMYK DeviceN alternate space in PDF/X-1a";
+  AlternateSpaceDetails alt_details;
+  if (!ParseAlternateSpaceDetails(alt_slice, objs, &alt_details) ||
+      (alt_details.kind != AlternateSpaceKind::kDeviceCMYK &&
+       alt_details.kind != AlternateSpaceKind::kDeviceGray)) {
+    if (alt_details.kind == AlternateSpaceKind::kUnsupported ||
+        alt_details.kind == AlternateSpaceKind::kDeviceCMYK ||
+        alt_details.kind == AlternateSpaceKind::kDeviceGray) {
+      if (error_out != nullptr) {
+        *error_out = "Unsupported non-CMYK DeviceN alternate space in PDF/X-1a";
+      }
+      return false;
     }
-    return false;
+    // Convert non-CMYK alternate (RGB/Lab/CalGray/CalRGB/ICCBased) to CMYK
+    // by replacing the DeviceN alternate space with /DeviceCMYK and creating a
+    // new Type-2 tint function from converted endpoints.
+    std::string fn_slice_for_conv(arr.data() + item_start,
+                                  item_end - item_start);
+    // `fn_slice_for_conv` is the tint function item captured by next_item()
+    // above (item_start/item_end were overwritten by alt; parse directly from
+    // the array position after alt_end).
+    size_t fn_pos = SkipPdfSpacesAndComments(arr, alt_end);
+    const size_t fn_end2 = SkipPdfValue(arr, fn_pos);
+    if (fn_end2 <= fn_pos) return fail_malformed();
+    fn_slice_for_conv.assign(arr.data() + fn_pos, fn_end2 - fn_pos);
+    std::vector<double> out_c0, out_c1;
+    double out_n = 1.0;
+    if (!ConvertAlternateType2ToCmyk(alt_details, fn_slice_for_conv, objs,
+                                     color_mgr, &out_c0, &out_c1, &out_n,
+                                     error_out)) {
+      return false;
+    }
+    int max_oid = 0;
+    for (const Obj& o : *objs) max_oid = std::max(max_oid, o.oid);
+    const int fn_oid = max_oid + 1;
+    Obj fn;
+    fn.oid = fn_oid;
+    fn.gen = 0;
+    std::string c0s = "[", c1s = "[";
+    for (size_t k = 0; k < 4; ++k) {
+      if (k) { c0s += ' '; c1s += ' '; }
+      c0s += Fmt(out_c0[k]);
+      c1s += Fmt(out_c1[k]);
+    }
+    c0s += "]"; c1s += "]";
+    fn.dict = "<< /FunctionType 2 /Domain [0 1] /N " + Fmt(out_n) +
+              " /C0 " + c0s + " /C1 " + c1s + " >>";
+    objs->push_back(std::move(fn));
+    std::string converted(arr);
+    converted.replace(fn_pos, fn_end2 - fn_pos, std::to_string(fn_oid) + " 0 R");
+    converted.replace(alt_start, alt_end - alt_start, "/DeviceCMYK");
+    // Recursively run the DeviceN normalizer on the converted array so its
+    // Attributes dictionary (/Subtype /Process /MixingHints) is scrubbed too.
+    return NormalizeDeviceNArrayString(converted, objs, out_arr, error_out,
+                                       color_mgr);
   }
   if (!next_item(&pos)) return true;
   const size_t attrs_start = item_start;
@@ -4126,72 +4424,62 @@ bool NormalizeSeparationArrayString(const std::string& arr,
     *out_arr = arr;
     return true;
   }
-  const std::string_view alt_slice(arr.data() + el.alt_start,
-                                   el.alt_end - el.alt_start);
-  AlternateSpaceKind kind = AlternateSpaceKind::kUnsupported;
-  if (objs == nullptr || !ClassifyAlternateSpace(alt_slice, objs, &kind)) {
+  std::string alt_text(arr.data() + el.alt_start, el.alt_end - el.alt_start);
+  size_t fn_start = el.fn_start;
+  size_t fn_end = el.fn_end;
+  const std::string_view raw_fn(arr.data() + fn_start, fn_end - fn_start);
+  const size_t raw_fn_pos = SkipPdfSpacesAndComments(raw_fn, 0);
+  // Accept the legacy/plan shorthand `/Lab <<...>> fn` as well as the standard
+  // `[/Lab <<...>>] fn` alternate array.
+  if (raw_fn_pos + 1 < raw_fn.size() && raw_fn[raw_fn_pos] == '<' &&
+      raw_fn[raw_fn_pos + 1] == '<') {
+    std::string alt_trim = Trim(alt_text);
+    if (alt_trim == "/Lab" || alt_trim == "/CalGray" ||
+        alt_trim == "/CalRGB" || alt_trim == "/ICCBased") {
+      const size_t dict_end = SkipPdfValue(raw_fn, raw_fn_pos);
+      if (dict_end > raw_fn_pos) {
+        alt_text += " ";
+        alt_text.append(raw_fn.data() + raw_fn_pos, dict_end - raw_fn_pos);
+        fn_start = el.fn_end +
+                   SkipPdfSpacesAndComments(arr, el.fn_end) - el.fn_end;
+        fn_start = SkipPdfSpacesAndComments(arr, el.fn_end);
+        fn_end = SkipPdfValue(arr, fn_start);
+        if (fn_end <= fn_start) {
+          if (error_out != nullptr) {
+            *error_out = "Malformed Separation tint function in PDF/X-1a";
+          }
+          return false;
+        }
+      }
+    }
+  }
+  AlternateSpaceDetails details;
+  if (objs == nullptr || !ParseAlternateSpaceDetails(alt_text, objs, &details)) {
     if (error_out != nullptr) {
-      *error_out =
-          "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
+      *error_out = !details.error.empty()
+                       ? details.error
+                       : "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
     }
     return false;
   }
-  if (kind == AlternateSpaceKind::kDeviceCMYK ||
-      kind == AlternateSpaceKind::kDeviceGray) {
+  if (details.kind == AlternateSpaceKind::kDeviceCMYK ||
+      details.kind == AlternateSpaceKind::kDeviceGray) {
     *out_arr = arr;
     return true;
   }
-  if (kind == AlternateSpaceKind::kLab) {
+  if (details.kind == AlternateSpaceKind::kUnsupported) {
     if (error_out != nullptr) {
-      *error_out =
-          "Lab Separation alternate requires exact ICC Lab-to-CMYK conversion (no approximation fallback)";
+      *error_out = "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
     }
     return false;
   }
-  if (kind != AlternateSpaceKind::kDeviceRGB) {
-    if (error_out != nullptr) {
-      *error_out =
-          "Unsupported non-CMYK Separation alternate space in PDF/X-1a";
-    }
-    return false;
-  }
-  if (color_mgr == nullptr || !color_mgr->ok()) {
-    if (error_out != nullptr) {
-      *error_out =
-          "RGB Separation alternate requires a valid CMYK OutputIntent ICC "
-          "profile";
-    }
-    return false;
-  }
-  const std::string_view fn_slice(arr.data() + el.fn_start,
-                                  el.fn_end - el.fn_start);
-  std::vector<double> tint_c0, tint_c1;
-  double tint_n = 1.0;
-  int sep_fn_oid = -1;
-  bool is_exact_type2 = false;
-  if (!ParseSeparationTint(fn_slice, objs, 3, &tint_c0, &tint_c1, &tint_n,
-                           &sep_fn_oid, &is_exact_type2) ||
-      !is_exact_type2) {
-    if (error_out != nullptr) {
-      *error_out =
-          "Non-Type-2 RGB Separation tint function cannot be losslessly "
-          "linearized to CMYK in PDF/X-1a";
-    }
-    return false;
-  }
-  auto comp = [](const std::vector<double>& v, size_t i) {
-    return i < v.size() ? v[i] : 0.0;
-  };
-  std::array<double, 4> c0{}, c1{};
-  if (!color_mgr->RgbToCmyk(comp(tint_c0, 0), comp(tint_c0, 1),
-                            comp(tint_c0, 2), &c0) ||
-      !color_mgr->RgbToCmyk(comp(tint_c1, 0), comp(tint_c1, 1),
-                            comp(tint_c1, 2), &c1)) {
-    if (error_out != nullptr) {
-      *error_out =
-          "RGB Separation alternate ICC conversion failed (no approximate "
-          "fallback)";
-    }
+  const std::string_view fn_slice(arr.data() + fn_start,
+                                  fn_end - fn_start);
+  std::vector<double> out_c0, out_c1;
+  double out_n = 1.0;
+  if (!ConvertAlternateType2ToCmyk(details, std::string(fn_slice), objs,
+                                   color_mgr, &out_c0, &out_c1, &out_n,
+                                   error_out)) {
     return false;
   }
   int max_oid = 0;
@@ -4202,16 +4490,13 @@ bool NormalizeSeparationArrayString(const std::string& arr,
   fn.gen = 0;
   std::string c0s = "[", c1s = "[";
   for (size_t k = 0; k < 4; ++k) {
-    if (k) {
-      c0s += ' ';
-      c1s += ' ';
-    }
-    c0s += Fmt(c0[k]);
-    c1s += Fmt(c1[k]);
+    if (k) { c0s += ' '; c1s += ' '; }
+    c0s += Fmt(out_c0[k]);
+    c1s += Fmt(out_c1[k]);
   }
   c0s += "]";
   c1s += "]";
-  fn.dict = "<< /FunctionType 2 /Domain [0 1] /N " + Fmt(tint_n) + " /C0 " +
+  fn.dict = "<< /FunctionType 2 /Domain [0 1] /N " + Fmt(out_n) + " /C0 " +
             c0s + " /C1 " + c1s + " >>";
   const std::string name_token =
       arr.substr(el.name_start, el.name_end - el.name_start);
@@ -4435,6 +4720,45 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
             }
           }
         }
+        if (header_name == "Pattern") {
+          size_t bp = SkipPdfSpacesAndComments(arr, header_pos);
+          if (bp < arr.size() && arr[bp] != ']') {
+            const size_t be = SkipPdfValue(arr, bp);
+            if (be <= bp) {
+              if (error_out != nullptr) *error_out = "Malformed Pattern colour-space array in PDF/X-1a";
+              return false;
+            }
+            const std::string_view base = arr.substr(bp, be - bp);
+            const size_t bt = SkipPdfSpacesAndComments(base, 0);
+            std::string base_out;
+            if (bt < base.size() && base[bt] == '[') {
+              size_t hp = bt + 1;
+              std::string base_header;
+              if (ReadColorSpaceNameToken(base, &hp, &base_header) &&
+                  IsForbiddenStandaloneColorSpaceName(base_header)) {
+                if (error_out != nullptr) {
+                  *error_out = "PDF/X-1a forbids /Pattern base color space /" +
+                               base_header + " (ISO 15930-1:2001 §6.3.1)";
+                }
+                return false;
+              }
+              if (!NormalizeInlineColorSpaces(base, objs, color_mgr, &base_out,
+                                              error_out, depth + 1, visited_oids)) {
+                return false;
+              }
+            } else {
+              if (!validate_name_or_ref(base)) return false;
+              base_out.assign(base);
+            }
+            std::string reconstructed(arr);
+            if (base_out != base) {
+              reconstructed.replace(bp, be - bp, base_out);
+            }
+            out->append(reconstructed);
+            i = end;
+            continue;
+          }
+        }
         if (header_name == "DeviceN") is_device_n = true;
         else if (header_name == "Separation") is_separation = true;
       }
@@ -4478,7 +4802,7 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
         }
         std::string dev_out;
         if (!NormalizeDeviceNArrayString(reconstructed, objs, &dev_out,
-                                         error_out)) {
+                                         error_out, color_mgr)) {
           return false;
         }
         out->append(dev_out);
@@ -4860,6 +5184,240 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
   return true;
 }
 
+/// True when a colour-space value (name/ref/array text) denotes /Separation or
+/// /DeviceN.
+bool ColorSpaceValueIsSpot(std::string_view value, std::vector<Obj>* objs) {
+  std::string current(value);
+  for (int depth = 0; depth < 8; ++depth) {
+    const size_t p = SkipPdfSpacesAndComments(current, 0);
+    if (p >= current.size()) return false;
+    if (current[p] == '[') {
+      size_t np = p + 1;
+      std::string name;
+      if (ReadColorSpaceNameToken(current, &np, &name)) {
+        return name == "Separation" || name == "DeviceN";
+      }
+      return false;
+    }
+    const int oid = ParseRefToken(current.substr(p));
+    if (oid < 0 || objs == nullptr) return false;
+    const Obj* target = FindObj(objs, oid);
+    if (target == nullptr) return false;
+    current = target->dict;
+  }
+  return false;
+}
+
+/// True when the document contains any /Separation or /DeviceN colour space
+/// token anywhere in its object dictionaries (including unused resources).
+bool DocumentContainsSpotColor(const std::vector<Obj>* objs) {
+  if (objs == nullptr) return false;
+  for (const Obj& o : *objs) {
+    if (o.dict.find("/Separation") != std::string::npos ||
+        o.dict.find("/DeviceN") != std::string::npos) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Removes unused spot colour-space entries from a `/ColorSpace` resource map.
+/// Returns the rewritten dictionary and sets `changed` when entries were removed.
+std::string PruneSpotColorSpaceDict(std::string_view dict,
+                                    std::vector<Obj>* objs, bool* changed) {
+  const size_t start = SkipPdfSpacesAndComments(dict, 0);
+  if (start + 1 >= dict.size() || dict[start] != '<' || dict[start + 1] != '<') {
+    return std::string(dict);
+  }
+  const size_t end = SkipPdfValue(dict, start);
+  if (end <= start) return std::string(dict);
+  std::string out = "<<";
+  size_t pos = start + 2;
+  while (pos < end - 2) {
+    pos = SkipPdfSpacesAndComments(dict, pos);
+    if (pos >= end - 2) break;
+    if (dict[pos] != '/') {
+      const size_t next = SkipPdfValue(dict, pos);
+      if (next <= pos) break;
+      out.append(dict.substr(pos, next - pos));
+      pos = next;
+      continue;
+    }
+    const size_t key_end = SkipPdfValue(dict, pos);
+    if (key_end <= pos) break;
+    const std::string key(dict.substr(pos, key_end - pos));
+    const size_t vstart = SkipPdfSpacesAndComments(dict, key_end);
+    const size_t vend = SkipPdfValue(dict, vstart);
+    if (vend <= vstart) break;
+    const std::string_view val = dict.substr(vstart, vend - vstart);
+    if (ColorSpaceValueIsSpot(val, objs)) {
+      if (changed != nullptr) *changed = true;
+    } else {
+      out += ' ' + key + ' ' + std::string(val);
+    }
+    pos = vend;
+  }
+  out += " >>";
+  return out;
+}
+
+/// Removes spot colour-space entries from every `/ColorSpace` dictionary in
+/// the document (convert-to-process PDF/X-1a must retain zero spots).
+bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
+                                    std::string* error_out) {
+  if (objs == nullptr) return true;
+  auto prune_color_space_entry = [&](std::string* dict) -> bool {
+    size_t cvs = 0, cve = 0;
+    if (!FindTopLevelDictValue(*dict, "/ColorSpace", &cvs, &cve)) return true;
+    const std::string_view val =
+        std::string_view(*dict).substr(cvs, cve - cvs);
+    const size_t vp = SkipPdfSpacesAndComments(val, 0);
+    if (vp + 1 < val.size() && val[vp] == '<' && val[vp + 1] == '<') {
+      bool changed = false;
+      const std::string pruned = PruneSpotColorSpaceDict(val, objs, &changed);
+      if (changed) dict->replace(cvs, cve - cvs, pruned);
+      return true;
+    }
+    const int oid = ParseRefToken(val);
+    if (oid >= 0) {
+      if (Obj* target = FindObj(objs, oid)) {
+        bool changed = false;
+        const std::string pruned =
+            PruneSpotColorSpaceDict(target->dict, objs, &changed);
+        if (changed) target->dict = pruned;
+      }
+      return true;
+    }
+    // A top-level /ColorSpace array value (rare) is handled by the outer scan.
+    return true;
+  };
+  // Resource dictionary objects (and any object with a top-level /ColorSpace).
+  for (int pass = 0; pass < 2; ++pass) {
+    for (size_t i = 0; i < objs->size(); ++i) {
+      Obj& o = (*objs)[i];
+      if (pass == 0) prune_color_space_entry(&o.dict);
+    }
+  }
+  // Page/Form/Pattern dicts with a top-level /Resources dictionary.
+  for (size_t i = 0; i < objs->size(); ++i) {
+    Obj& o = (*objs)[i];
+    size_t rvs = 0, rve = 0;
+    if (!FindTopLevelDictValue(o.dict, "/Resources", &rvs, &rve)) continue;
+    const std::string_view val =
+        std::string_view(o.dict).substr(rvs, rve - rvs);
+    const size_t vp = SkipPdfSpacesAndComments(val, 0);
+    if (vp + 1 < val.size() && val[vp] == '<' && val[vp + 1] == '<') {
+      std::string resources(val);
+      if (prune_color_space_entry(&resources) && resources != val) {
+        o.dict.replace(rvs, rve - rvs, resources);
+      }
+    } else {
+      const int oid = ParseRefToken(val);
+      if (oid >= 0) {
+        if (Obj* target = FindObj(objs, oid)) {
+          prune_color_space_entry(&target->dict);
+        }
+      }
+    }
+  }
+  // Verify no `/ColorSpace` map still references a spot colour space.
+  auto dict_has_spot_entry = [&](const std::string& dict) -> bool {
+    size_t cvs = 0, cve = 0;
+    if (!FindTopLevelDictValue(dict, "/ColorSpace", &cvs, &cve)) return false;
+    const std::string_view val =
+        std::string_view(dict).substr(cvs, cve - cvs);
+    const size_t vp = SkipPdfSpacesAndComments(val, 0);
+    std::string_view map;
+    if (vp + 1 < val.size() && val[vp] == '<' && val[vp + 1] == '<') {
+      map = val;
+    } else {
+      const int oid = ParseRefToken(val);
+      if (oid >= 0) {
+        const Obj* target = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
+        if (target != nullptr) map = target->dict;
+      }
+    }
+    if (map.empty()) return false;
+    const size_t start = SkipPdfSpacesAndComments(map, 0);
+    if (start + 1 >= map.size() || map[start] != '<' || map[start + 1] != '<') return false;
+    const size_t end = SkipPdfValue(map, start);
+    size_t pos = start + 2;
+    while (pos < end - 2) {
+      pos = SkipPdfSpacesAndComments(map, pos);
+      if (pos >= end - 2) break;
+      if (map[pos] != '/') {
+        const size_t next = SkipPdfValue(map, pos);
+        if (next <= pos) break;
+        pos = next;
+        continue;
+      }
+      const size_t key_end = SkipPdfValue(map, pos);
+      if (key_end <= pos) break;
+      const size_t vstart = SkipPdfSpacesAndComments(map, key_end);
+      const size_t vend = SkipPdfValue(map, vstart);
+      if (vend <= vstart) break;
+      if (ColorSpaceValueIsSpot(map.substr(vstart, vend - vstart), objs)) return true;
+      pos = vend;
+    }
+    return false;
+  };
+  for (const Obj& o : *objs) {
+    if (dict_has_spot_entry(o.dict)) {
+      if (error_out != nullptr) {
+        *error_out = "Spot colour-space resource remains after convert-to-process normalization";
+      }
+      return false;
+    }
+    size_t rvs = 0, rve = 0;
+    if (FindTopLevelDictValue(o.dict, "/Resources", &rvs, &rve)) {
+      const std::string_view val =
+          std::string_view(o.dict).substr(rvs, rve - rvs);
+      const size_t vp = SkipPdfSpacesAndComments(val, 0);
+      if (vp + 1 < val.size() && val[vp] == '<' && val[vp + 1] == '<') {
+        if (dict_has_spot_entry(std::string(val))) {
+          if (error_out != nullptr) {
+            *error_out = "Spot colour-space resource remains after convert-to-process normalization";
+          }
+          return false;
+        }
+      } else {
+        const int oid = ParseRefToken(val);
+        if (oid >= 0) {
+          const Obj* target = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
+          if (target != nullptr && dict_has_spot_entry(target->dict)) {
+            if (error_out != nullptr) {
+              *error_out = "Spot colour-space resource remains after convert-to-process normalization";
+            }
+            return false;
+          }
+        }
+      }
+    }
+  }
+  return true;
+}
+/// PDF/X-1a forbidden stream filters (ISO 15930-1:2001 §6.1.10).
+bool ValidatePdfx1aFilters(const std::vector<Obj>* objs, std::string* error_out) {
+  if (objs == nullptr) return true;
+  for (const Obj& o : *objs) {
+    if (!o.is_stream) continue;
+    size_t fvs = 0, fve = 0;
+    if (!FindTopLevelDictValue(o.dict, "/Filter", &fvs, &fve)) continue;
+    const std::string_view raw =
+        std::string_view(o.dict).substr(fvs, fve - fvs);
+    for (const char* forbidden : {"/JPXDecode", "/JBIG2Decode", "/Crypt"}) {
+      if (raw.find(forbidden) != std::string_view::npos) {
+        if (error_out != nullptr) {
+          *error_out = std::string("PDF/X-1a forbids stream filter ") +
+                       forbidden + " (ISO 15930-1:2001 §6.1.10)";
+        }
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /// Normalizes every DeviceN/Separation color-space object and inline color-space
 /// array in the document.
 ///
@@ -4869,10 +5427,23 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
 /// @returns True when all color spaces are valid/normalized.
 bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
                                 const ColorManager* color_mgr,
-                                std::string* error_out) {
+                                std::string* error_out,
+                                SpotPolicy spot_policy = SpotPolicy::kConvertToProcess) {
   if (objs == nullptr) return true;
   for (size_t i = 0; i < objs->size(); ++i) {
     const std::string dict = (*objs)[i].dict;
+    // A standalone alternate-space array object (e.g. the /Lab array formerly
+    // referenced by a Separation) may become orphaned once the Separation is
+    // normalized to DeviceCMYK; unreachable-object GC removes it afterwards.
+    // Do not reject it as a standalone page colour space here.
+    const size_t first_non_ws = SkipPdfSpacesAndComments(dict, 0);
+    if (first_non_ws < dict.size() && dict[first_non_ws] == '[') {
+      std::string leading_name;
+      if (ReadLeadingColorSpaceName(dict, &leading_name) &&
+          IsForbiddenStandaloneColorSpaceName(leading_name)) {
+        continue;
+      }
+    }
     std::string normalized;
     if (!NormalizeInlineColorSpaces(dict, objs, color_mgr, &normalized,
                                     error_out)) {
@@ -4936,8 +5507,16 @@ bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
       return false;
     }
   }
+  if (!ValidatePdfx1aFilters(objs, error_out)) return false;
+  if (spot_policy == SpotPolicy::kConvertToProcess) {
+    if (!PruneSpotColorSpacesForConvert(objs, error_out)) return false;
+  }
   return true;
 }
+
+std::string AddPageExtGStateEntry(int page_oid, std::vector<Obj>* objs,
+                                  const std::string& preferred_name,
+                                  const std::string& gs_dict_body);
 
 std::string WriteVectorWithResources(
     const std::vector<Region>& regions, int page_oid, std::vector<Obj>* objs,
@@ -4961,8 +5540,26 @@ std::string WriteVectorWithResources(
   }
   std::map<std::string, std::string> devicen_cache;
   std::string out;
+  bool cur_overprint = false;
   for (const Region& r : regions) {
     if (r.subpaths.empty()) continue;
+    if (r.overprint) {
+      const bool opm1 = r.overprint_mode == 1;
+      std::string gs_name = AddPageExtGStateEntry(
+          page_oid, objs, opm1 ? "PF_OP1" : "PF_OP0",
+          opm1 ? "<< /Type /ExtGState /op true /OP true /OPM 1 >>"
+               : "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
+      if (gs_name.empty()) gs_name = opm1 ? "PF_OP1" : "PF_OP0";
+      out += "/" + gs_name + " gs\n";
+      cur_overprint = true;
+    } else if (cur_overprint) {
+      std::string gs_name = AddPageExtGStateEntry(
+          page_oid, objs, "PF_OP_OFF",
+          "<< /Type /ExtGState /op false /OP false /OPM 0 >>");
+      if (gs_name.empty()) gs_name = "PF_OP_OFF";
+      out += "/" + gs_name + " gs\n";
+      cur_overprint = false;
+    }
     if (r.is_nchannel) {
       std::vector<std::string> active_spots;
       for (const auto& [sn, val] : r.spot_tints) {
@@ -5024,13 +5621,46 @@ std::string WriteVectorWithResources(
     }
     out += "f\n";
   }
+  if (cur_overprint) {
+    std::string gs_name = AddPageExtGStateEntry(
+        page_oid, objs, "PF_OP_OFF",
+        "<< /Type /ExtGState /op false /OP false /OPM 0 >>");
+    if (gs_name.empty()) gs_name = "PF_OP_OFF";
+    out += "/" + gs_name + " gs\n";
+  }
   return out;
 }
 
-std::string WriteVector(const std::vector<Region>& regions) {
+std::string WriteVector(const std::vector<Region>& regions,
+                        int page_oid = -1,
+                        std::vector<Obj>* objs = nullptr) {
   std::string out;
+  bool cur_overprint = false;
   for (const Region& r : regions) {
     if (r.subpaths.empty()) continue;
+    if (r.overprint) {
+      const bool opm1 = r.overprint_mode == 1;
+      std::string gs_name;
+      if (page_oid > 0 && objs != nullptr) {
+        gs_name = AddPageExtGStateEntry(
+            page_oid, objs, opm1 ? "PF_OP1" : "PF_OP0",
+            opm1 ? "<< /Type /ExtGState /op true /OP true /OPM 1 >>"
+                 : "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
+      }
+      if (gs_name.empty()) gs_name = opm1 ? "PF_OP1" : "PF_OP0";
+      out += "/" + gs_name + " gs\n";
+      cur_overprint = true;
+    } else if (cur_overprint) {
+      std::string gs_name;
+      if (page_oid > 0 && objs != nullptr) {
+        gs_name = AddPageExtGStateEntry(
+            page_oid, objs, "PF_OP_OFF",
+            "<< /Type /ExtGState /op false /OP false /OPM 0 >>");
+      }
+      if (gs_name.empty()) gs_name = "PF_OP_OFF";
+      out += "/" + gs_name + " gs\n";
+      cur_overprint = false;
+    }
     if (r.space == Space::kCMYK) {
       for (size_t i = 0; i < r.color.size(); ++i) {
         if (i) out += ' ';
@@ -5055,6 +5685,16 @@ std::string WriteVector(const std::vector<Region>& regions) {
       out += "h\n";
     }
     out += "f\n";
+  }
+  if (cur_overprint) {
+    std::string gs_name;
+    if (page_oid > 0 && objs != nullptr) {
+      gs_name = AddPageExtGStateEntry(
+          page_oid, objs, "PF_OP_OFF",
+          "<< /Type /ExtGState /op false /OP false /OPM 0 >>");
+    }
+    if (gs_name.empty()) gs_name = "PF_OP_OFF";
+    out += "/" + gs_name + " gs\n";
   }
   return out;
 }
@@ -5423,7 +6063,12 @@ std::string RasterizeSpotNChannelNative(
           pdf_bytes, page_index, page_oid, objs, tbox, dpi, icc_override,
           page_bounds, name_to_cs, devicen_cache, devicen_oid_cache, color_mgr,
           error_out);
-      if (tile_op.empty()) return "";
+      if (tile_op.empty()) {
+        if (error_out != nullptr && error_out->empty()) {
+          *error_out = "Spot-preserving N-channel tiled rasterization failed";
+        }
+        return "";
+      }
       combined += tile_op;
     }
     return combined;
@@ -5432,15 +6077,31 @@ std::string RasterizeSpotNChannelNative(
   const NativeRasterResult nr =
       RenderNativeSpotTiffSep(pdf_bytes, page_index, dpi, bbox, icc_override);
   if (!nr.ok || nr.pixels.empty() || nr.width <= 0 || nr.height <= 0) {
+    if (error_out != nullptr) {
+      *error_out = nr.error.empty()
+                       ? "RenderNativeSpotTiffSep failed while preserving spot channels"
+                       : "RenderNativeSpotTiffSep failed while preserving spot channels: " + nr.error;
+    }
     return "";
   }
   std::string enc;
   if (!ZlibDeflate(std::string_view(reinterpret_cast<const char*>(nr.pixels.data()),
                                     nr.pixels.size()),
                    &enc)) {
+    if (error_out != nullptr) {
+      *error_out = "ZlibDeflate failed for N-channel spot raster stream";
+    }
     return "";
   }
   if (nr.spot_names.empty()) {
+    if (bbox == nullptr) {
+      if (error_out != nullptr) {
+        *error_out = "Ghostscript tiffsep produced no spot plates under preserve policy";
+      }
+      return "";
+    }
+    // Partial dirty-region raster: this bbox may legitimately contain no spot
+    // ink while spot objects elsewhere stay vector/preserved.
     return EmitRasterImage(enc, nr.width, nr.height, "/DeviceCMYK", place_x,
                            place_y, place_w, place_h, page_oid, objs);
   }
@@ -5472,6 +6133,9 @@ std::string RasterizeSpotNChannelNative(
   // space name or an indirect reference/array — never a /Resources key (/DN1).
   if (dn_oid <= 0) {
     // Never emit (4+k)-channel pixel data under a 4-channel /DeviceCMYK tag.
+    if (error_out != nullptr && error_out->empty()) {
+      *error_out = "Failed to build DeviceN color space for N-channel spot raster";
+    }
     return "";
   }
   const std::string cs_ref = std::to_string(dn_oid) + " 0 R";
@@ -6009,10 +6673,38 @@ ExtGState ReadExtGState(std::string_view dict) {
   if (TopLevelDictNumber(dict, "/CA", &gs.CA)) {
     gs.has_CA = true;
   }
-  std::string bm;
-  if (TopLevelDictName(dict, "/BM", &bm)) {
-    gs.has_blend = true;
-    gs.blend_name = bm;
+  // ISO 32000-1 §8.4.5 / §11.3.5: /BM /Normal and /Compatible are standard
+  // default blend modes; only non-normal modes require special handling. /BM
+  // may also be an array of names.
+  size_t bm_vs = 0, bm_ve = 0;
+  if (FindTopLevelDictValue(dict, "/BM", &bm_vs, &bm_ve)) {
+    const std::string_view bm_val = dict.substr(bm_vs, bm_ve - bm_vs);
+    std::string bm_name;
+    bool non_normal = false;
+    if (!bm_val.empty() && bm_val.front() == '/') {
+      bm_name = UnescapePdfName(Trim(bm_val.substr(1)));
+      non_normal = !bm_name.empty() && bm_name != "Normal" && bm_name != "Compatible";
+    } else if (!bm_val.empty() && bm_val.front() == '[') {
+      size_t p = 1;
+      while (p < bm_val.size()) {
+        p = SkipPdfSpacesAndComments(bm_val, p);
+        if (p >= bm_val.size() || bm_val[p] == ']') break;
+        if (bm_val[p] != '/') { ++p; continue; }
+        const size_t ns = p + 1;
+        const size_t ne = SkipPdfValue(bm_val, p);
+        if (ne <= ns) break;
+        const std::string token = UnescapePdfName(std::string(bm_val.substr(ns, ne - ns)));
+        if (token != "Normal" && token != "Compatible") {
+          non_normal = true;
+          bm_name = bm_name.empty() ? token : bm_name;
+        }
+        p = ne;
+      }
+    }
+    if (non_normal) {
+      gs.has_blend = true;
+      gs.blend_name = bm_name.empty() ? "ArrayNonNormal" : bm_name;
+    }
   }
   bool op_val = false;
   gs.has_op = TopLevelDictBool(dict, "/op", &op_val);
@@ -6588,6 +7280,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     }
   }
   ColorManager color_manager(effective_icc_path);
+  if (!color_manager.ok()) {
+    return fail_report("ColorManager ICC initialization failed: " + color_manager.error());
+  }
   std::map<int, std::pair<double, double>> baked_functions;
 
   // Helper: resolve a dictionary entry `/key` that may be inline `<<...>>` or
@@ -7256,6 +7951,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             o.alpha = u.alpha;
             o.blend = u.blend;
             o.overprint = u.overprint;
+            o.overprint_mode = u.overprint_mode;
             o.space = cspace;
             o.clips = u.clips;
             all_objects.push_back(std::move(o));
@@ -7539,7 +8235,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // to 255). Pure single-space flat-rect opaque pages still pass through the
     // plane map so face merging (`stitch.pdf`) and quality<100 complexity
     // tiling (`flat_mixed.pdf`) continue to work.
-    if (!page_has_transparency &&
+    const bool must_convert_spots =
+        (spot_policy == SpotPolicy::kConvertToProcess) &&
+        (has_spot || DocumentContainsSpotColor(&objs));
+    if (!page_has_transparency && !must_convert_spots &&
         (!vectorizable || has_shading_image || !shadings.empty() ||
          !text_runs.empty() || has_overprint || has_spot || has_stroke ||
          has_curve || has_mixed_spaces || all_objects.empty())) {
@@ -7549,17 +8248,78 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       continue;
     }
 
+    // WU-10-16: Pre-convert RGB objects/text to exact CMYK before evaluating
+    // preserve_nchannel, so one RGB object cannot force a whole page's
+    // unrelated opaque spot objects to process CMYK.
+    if (spot_policy == SpotPolicy::kPreserve) for (auto& o : all_objects) {
+      if (o.space != Space::kRGB) continue;
+      const double r = o.color.size() > 0 ? o.color[0] : 0.0;
+      const double g = o.color.size() > 1 ? o.color[1] : 0.0;
+      const double b = o.color.size() > 2 ? o.color[2] : 0.0;
+      std::array<double, 4> cmyk{};
+      if (!color_manager.RgbToCmyk(r, g, b, &cmyk)) {
+        vectorizable = false;
+      } else {
+        o.space = Space::kCMYK;
+        o.color.assign(cmyk.begin(), cmyk.end());
+        o.cmyk = cmyk;
+      }
+    }
+    if (spot_policy == SpotPolicy::kPreserve) for (auto& tr : text_runs) {
+      if (tr.space != Space::kRGB) continue;
+      const double r = tr.color.size() > 0 ? tr.color[0] : 0.0;
+      const double g = tr.color.size() > 1 ? tr.color[1] : 0.0;
+      const double b = tr.color.size() > 2 ? tr.color[2] : 0.0;
+      std::array<double, 4> cmyk{};
+      if (!color_manager.RgbToCmyk(r, g, b, &cmyk)) {
+        vectorizable = false;
+      } else {
+        tr.space = Space::kCMYK;
+        tr.color.assign(cmyk.begin(), cmyk.end());
+      }
+    }
+
     // Convert spot fills per `spot_policy`. Under `kPreserve`, keep spot
     // objects intact when all objects are CMYK/Gray/Spot so FlattenRegions can
     // composite in N-channel space and emit `/DeviceN` (§WU-12).
-    const bool preserve_nchannel =
-        (spot_policy == SpotPolicy::kPreserve && has_spot &&
-         std::none_of(all_objects.begin(), all_objects.end(),
-                      [](const PaintObj& o) {
-                        if (o.space == Space::kRGB) return true;
-                        return o.space == Space::kDeviceN &&
-                               IsNonSeparableBlend(o.blend);
-                      }));
+    const bool preserve_nchannel = (spot_policy == SpotPolicy::kPreserve && has_spot);
+    // Locally isolate non-separable-blend spot objects by converting only
+    // those objects to process; unrelated opaque spot objects remain vectors.
+    if (spot_policy == SpotPolicy::kPreserve && has_spot) {
+      for (auto& o : all_objects) {
+        if (o.space != Space::kDeviceN || !IsNonSeparableBlend(o.blend)) continue;
+        const double t = o.color.empty() ? 0.0 : o.color[0];
+        std::vector<double> proc;
+        if (!EvalSpotToProcess(o.sep_fn_oid, o.alt_space, o.tint_c0,
+                               o.tint_c1, o.tint_n, t, &objs, &proc) ||
+            o.alt_space != Space::kCMYK || proc.size() < 4) {
+          vectorizable = false;
+          continue;
+        }
+        o.space = Space::kCMYK;
+        o.color = proc;
+        for (size_t i = 0; i < 4; ++i) o.cmyk[i] = proc[i];
+        o.spot_name.clear();
+        o.cs_res_name.clear();
+        o.spot_tints.clear();
+        o.has_process = false;
+      }
+      for (auto& tr : text_runs) {
+        if (tr.space != Space::kDeviceN || !IsNonSeparableBlend(tr.blend)) continue;
+        const double t = tr.color.empty() ? 0.0 : tr.color[0];
+        std::vector<double> proc;
+        if (EvalSpotToProcess(tr.sep_fn_oid, tr.alt_space, tr.tint_c0,
+                              tr.tint_c1, tr.tint_n, t, &objs, &proc) &&
+            tr.alt_space == Space::kCMYK && proc.size() >= 4) {
+          tr.space = Space::kCMYK;
+          tr.color = proc;
+          tr.spot_name.clear();
+          tr.cs_res_name.clear();
+        } else {
+          vectorizable = false;
+        }
+      }
+    }
     auto convert_spot_text_runs = [&](bool force_all) {
       if (!force_all) {
         std::set<std::string> spot_names;
@@ -7696,16 +8456,17 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             *eff_pdf, static_cast<int>(page_idx), page_oid, &objs, bbox_ptr,
             dpi, effective_icc_path, page_bounds, name_to_cs, &page_devicen_cache,
             &page_devicen_oid_cache, &color_manager, &err);
-        if (!err.empty()) {
-          page_error = err;
+        if (op.empty()) {
+          page_error = !err.empty()
+                           ? err
+                           : "Spot-preserving N-channel rasterization failed; refusing CMYK fallback under preserve policy";
           return "";
         }
+        return op;
       }
-      if (op.empty()) {
-        page = by_oid(page_oid);
-        op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx), page,
-                                 &objs, bbox_ptr, dpi, effective_icc_path, page_bounds);
-      }
+      page = by_oid(page_oid);
+      op = RasterizeCmykNative(*eff_pdf, static_cast<int>(page_idx), page,
+                               &objs, bbox_ptr, dpi, effective_icc_path, page_bounds);
       return op;
     };
 
@@ -7792,7 +8553,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             preserve_nchannel
                 ? WriteVectorWithResources(regions, page_oid, &objs, name_to_cs,
                                            &color_manager, &page_error)
-                : WriteVector(regions);
+                : WriteVector(regions, page_oid, &objs);
         if (!page_error.empty()) return fail_report(page_error);
         page = by_oid(page_oid);
         refresh_content_objs();
@@ -8445,7 +9206,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
   };
   prune_unreachable();
   std::string color_space_error;
-  if (!NormalizePdfx1aColorSpaces(&objs, &color_manager, &color_space_error)) {
+  if (!NormalizePdfx1aColorSpaces(&objs, &color_manager, &color_space_error, spot_policy)) {
     return fail_report(color_space_error);
   }
   prune_unreachable();

@@ -4,6 +4,7 @@
 #include <qpdf/QPDF.hh>
 
 #include <fstream>
+#include <cmath>
 #include <iostream>
 #include <iterator>
 #include <string>
@@ -1452,6 +1453,98 @@ int main() {
     }
   }
 
+  {
+    // WU-10-19: Lab Separation alternate is normalized to DeviceCMYK through
+    // the OutputIntent ICC profile (ISO 32000-1 / PDF/X-1a §6.3.1).
+    Obj fn;
+    fn.oid = 7;
+    fn.gen = 0;
+    fn.dict = "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [50 0 0] /C1 [0 0 0] >>";
+    std::vector<Obj> objs{fn};
+    ColorManager mgr("");
+    std::string out;
+    std::string err;
+    const std::string sep = "[/Separation /SpotLab /Lab << /WhitePoint [0.9505 1 1.089] >> 7 0 R]";
+    if (!NormalizeSeparationArrayString(sep, &objs, &mgr, &out, &err)) {
+      return fail(("WU-10-19: Lab Separation normalization failed: " + err).c_str());
+    }
+    if (out.find("/DeviceCMYK") == std::string::npos ||
+        out.find("/Lab") != std::string::npos) {
+      return fail("WU-10-19: Lab Separation did not convert to DeviceCMYK");
+    }
+  }
+  {
+    // WU-10-18: Pattern base colour spaces must be PDF/X-1a-safe.
+    std::string out;
+    std::string err;
+    Obj icc;
+    icc.oid = 7;
+    icc.is_stream = true;
+    icc.dict = "<< /N 3 >>";
+    icc.raw_stream = "dummy";
+    std::vector<Obj> objs{icc};
+    for (const std::string bad : {
+             "[/Pattern /DeviceRGB]",
+             "[/Pattern /Lab << /WhitePoint [0.9505 1 1.089] >>]",
+             "[/Pattern [/ICCBased 7 0 R]]"}) {
+      if (NormalizeInlineColorSpaces(bad, &objs, nullptr, &out, &err)) {
+        return fail(("WU-10-18: forbidden Pattern base accepted: " + bad).c_str());
+      }
+    }
+    if (!NormalizeInlineColorSpaces("[/Pattern /DeviceCMYK]", &objs, nullptr, &out, &err) ||
+        out.find("/DeviceCMYK") == std::string::npos) {
+      return fail("WU-10-18: valid Pattern /DeviceCMYK was rejected");
+    }
+  }
+  {
+    // WU-10-14: /BM /Normal with ca<1 must be alpha-baked (not skipped), while
+    // /BM /Multiply with ca<1 must route to rasterization.
+    ExtGState normal = ReadExtGState("<< /Type /ExtGState /BM /Normal /ca 0.4 /CA 0.4 >>");
+    ExtGState multiply = ReadExtGState("<< /Type /ExtGState /BM /Multiply /ca 0.5 >>");
+    ExtGState arr = ReadExtGState("<< /BM [ /Normal /Compatible ] /ca 0.5 >>");
+    ExtGState nonnormal_arr = ReadExtGState("<< /BM [ /Normal /Multiply ] /ca 0.5 >>");
+    if (normal.has_blend || !multiply.has_blend || arr.has_blend || !nonnormal_arr.has_blend) {
+      return fail("WU-10-14: blend-mode classification failed");
+    }
+    std::map<std::string, ExtGState> states{{"GS1", normal}};
+    std::map<std::string, ColorSpaceInfo> cs;
+    auto res = RewriteStream("q /GS1 gs 0 0 0 1 k 0 0 10 10 re f Q", states, cs);
+    if (res.unsupported || res.transparent_fills == 0) {
+      return fail("WU-10-14: /BM /Normal + ca<1 did not bake alpha");
+    }
+    states["GS1"] = multiply;
+    auto res2 = RewriteStream("q /GS1 gs 0 0 0 1 k 0 0 10 10 re f Q", states, cs);
+    if (!res2.unsupported) {
+      return fail("WU-10-14: /BM /Multiply + ca<1 did not require rasterization");
+    }
+  }
+  {
+    // WU-10-17: FlattenRegions propagates opaque topmost overprint + OPM.
+    PaintObj a;
+    a.subpaths = {{{0, 0}, {10, 0}, {10, 10}, {0, 10}}};
+    a.color = {0.0, 1.0, 0.0, 0.0};
+    a.space = Space::kCMYK;
+    a.alpha = 1.0;
+    a.overprint = true;
+    a.overprint_mode = 1;
+    auto regions = FlattenRegions({a}, false);
+    if (regions.size() != 1 || !regions[0].overprint || regions[0].overprint_mode != 1) {
+      return fail("WU-10-17: Region lost overprint/OPM");
+    }
+    const std::string vec = WriteVector(regions, 1, nullptr);
+    if (vec.find("/PF_OP1 gs") == std::string::npos) {
+      return fail("WU-10-17: WriteVector did not emit overprint ExtGState");
+    }
+    PaintObj b = a;
+    b.subpaths = {{{0, 0}, {10, 0}, {10, 5}, {0, 5}}};
+    b.overprint = false;
+    b.overprint_mode = 0;
+    auto regions2 = FlattenRegions({a, b}, false);
+    const std::string vec2 = WriteVector(regions2, 1, nullptr);
+    if (vec2.find("/PF_OP_OFF gs") == std::string::npos) {
+      return fail("WU-10-17: WriteVector did not emit knockout reset");
+    }
+  }
   std::cout << "pdf_rewriter_test: PASS\n";
   return 0;
 }

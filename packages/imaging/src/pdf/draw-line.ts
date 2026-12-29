@@ -287,6 +287,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     fillOverprint: isResolvedOverprint(resolved),
     strokeOverprint: isResolvedOverprint(resolved),
     overprintMode: getResolvedOverprintMode(resolved),
+    explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
   });
 
   const startPrim = computeArrowheadPt(startArrow, strokeWidth, arrowScale, 0, cyPt, -1);

@@ -121,7 +121,8 @@ export const drawTextDecorations = (
     const isLegacy =
       (deco.resolvedColor === undefined
       || (deco.resolvedColor.kind === 'cmyk'
-        && deco.resolvedColor.overprint !== true))
+        && deco.resolvedColor.overprint === undefined
+        && deco.resolvedColor.overprintMode === undefined))
       && (config.opacity === undefined || config.opacity >= 1);
 
     if (isLegacy) {
@@ -154,6 +155,7 @@ export const drawTextDecorations = (
       strokeOpacity: config.opacity,
       fillOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
+      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
     });
 
     page.pushOperators(

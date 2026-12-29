@@ -20,7 +20,7 @@ import {
   PDFRawStream,
   PDFRef,
 } from 'pdf-lib';
-import { createPdfColorSpaceFactory, getIccProfileId, transformLabToCmykWithIcc } from '@publix/imaging';
+import { createPdfColorSpaceFactory, detectGsVersionSync, getIccProfileId, isGsVersionAtLeast, MIN_PDFX_GS_VERSION, resolveGsBin, transformLabToCmykWithIcc } from '@publix/imaging';
 import type { CMYKColor } from '@publix/core';
 import {
   formatContentNumber,
@@ -45,6 +45,10 @@ vi.mock('@publix/imaging', async (importOriginal) => {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const EPS_SPOT = resolve(__dirname, '../../../../../packages/imaging/src/image/__fixtures__/spot-overprint.eps');
 const EPS_DEVICEN = resolve(__dirname, '../../../../../packages/imaging/src/image/__fixtures__/devicen-overprint.eps');
+const gsSupportsPdfxIcc = (() => {
+  const version = detectGsVersionSync(resolveGsBin());
+  return version !== null && isGsVersionAtLeast(version, MIN_PDFX_GS_VERSION);
+})();
 const OUTPUT_ICC_BYTES = new Uint8Array(readFileSync(resolve(__dirname, '../../../../../apps/cts/pdf-gen/icc/ISOcoated_v2_eci.icc')));
 const OUTPUT_ICC_ID = getIccProfileId(OUTPUT_ICC_BYTES);
 
@@ -374,7 +378,7 @@ describe('rewriteArtworkSpots', () => {
     const contentRef = page.node.get(PDFName.of('Contents'));
     if (!(contentRef instanceof PDFRef)) throw new Error('expected ref');
     const ops = readStreamOps(doc, contentRef);
-    const k = ops.find((op) => op.kind === 'operator' && op.name === 'k');
+    const k = ops.filter((op) => op.kind === 'operator' && op.name === 'k').at(-1);
     expect(k).toBeDefined();
     if (k?.kind !== 'operator') throw new Error('expected operator');
     expect(k.operands).toHaveLength(4);
@@ -389,6 +393,134 @@ describe('rewriteArtworkSpots', () => {
     expect(scn).toBeDefined();
     if (scn?.kind !== 'operator') throw new Error('expected operator');
     expect(scn.operands).toHaveLength(1);
+  });
+
+  it('emits initial 100% tint k/K for to-process cs/CS without scn/SCN (ISO 32000-1 Table 74)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sep = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.2, 0.3, 0.4] },
+    ]));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: sep } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, '/CS1 cs 0 0 10 10 re f\n/CS1 CS 0 0 10 10 re S'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 100, m: 50, y: 25, k: 10 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const contentRef = page.node.get(PDFName.of('Contents'));
+    if (!(contentRef instanceof PDFRef)) throw new Error('expected content ref');
+    const ops = readStreamOps(doc, contentRef);
+    const k = ops.find((op) => op.kind === 'operator' && op.name === 'k');
+    const K = ops.find((op) => op.kind === 'operator' && op.name === 'K');
+    expect(k).toBeDefined();
+    expect(K).toBeDefined();
+    if (k?.kind === 'operator' && K?.kind === 'operator') {
+      const expected = [100 / 255, 50 / 255, 25 / 255, 10 / 255];
+      const kValues = k.operands.map((op) => (op.kind === 'number' ? op.value : Number.NaN));
+      const KValues = K.operands.map((op) => (op.kind === 'number' ? op.value : Number.NaN));
+      for (let i = 0; i < 4; i += 1) {
+        expect(kValues[i]).toBeCloseTo(expected[i] as number, 10);
+        expect(KValues[i]).toBeCloseTo(expected[i] as number, 10);
+      }
+    }
+    expect(ops.some((op) => op.kind === 'operator' && op.name === 'cs')).toBe(false);
+    expect(ops.some((op) => op.kind === 'operator' && op.name === 'CS')).toBe(false);
+  });
+
+  it('rejects sc/SC while a rewritten Separation/DeviceN colour space is active', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sep = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+    ]));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: sep } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, '/CS1 cs 0.5 sc 0 0 10 10 re f'));
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 0, m: 255, y: 0, k: 0 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    await expect(rewriteArtworkSpots(doc, plan)).rejects.toThrow(/sc\/SC/);
+  });
+
+  it('rewrites ExtGState /SMask /G group and page annotation /AP streams (WU-10-12)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sep = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.1, 0.1, 0.1] },
+    ]));
+    const groupRef = ctx.register(PDFRawStream.of(
+      ctx.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10], Resources: ctx.obj({ ColorSpace: { CS1: sep } }) }),
+      Buffer.from('/CS1 cs 0.5 scn 0 0 10 10 re f', 'latin1'),
+    ));
+    const smaskDict = ctx.obj({ S: 'Alpha', G: groupRef });
+    page.node.set(PDFName.of('Resources'), ctx.obj({
+      ColorSpace: { CS1: sep },
+      ExtGState: { GS1: ctx.obj({ Type: 'ExtGState', SMask: smaskDict }) },
+    }));
+    const apRef = ctx.register(PDFRawStream.of(
+      ctx.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10], Resources: ctx.obj({ ColorSpace: { CS1: sep } }) }),
+      Buffer.from('/CS1 cs 0.25 scn 0 0 10 10 re f', 'latin1'),
+    ));
+    const annotRef = ctx.register(ctx.obj({
+      Type: 'Annot', Subtype: 'Widget', Rect: [0, 0, 10, 10], AP: { N: apRef },
+    }));
+    page.node.set(PDFName.of('Annots'), ctx.obj([annotRef]));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 0, m: 255, y: 0, k: 0 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const group = ctx.lookup(groupRef) as PDFRawStream;
+    const ap = ctx.lookup(apRef) as PDFRawStream;
+    expect(Buffer.from(decodePdfRawStreamBounded(group)).toString('latin1')).toMatch(/\bk\b/);
+    expect(Buffer.from(decodePdfRawStreamBounded(ap)).toString('latin1')).toMatch(/\bk\b/);
+    const groupCs = group.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)?.lookupMaybe(PDFName.of('ColorSpace'), PDFDict)?.get(PDFName.of('CS1'));
+    expect(groupCs).toEqual(PDFName.of('DeviceCMYK'));
+    const apCs = ap.dict.lookupMaybe(PDFName.of('Resources'), PDFDict)?.lookupMaybe(PDFName.of('ColorSpace'), PDFDict)?.get(PDFName.of('CS1'));
+    expect(apCs).toEqual(PDFName.of('DeviceCMYK'));
+  });
+
+  it('re-encodes a 1-bit /Decode [1 0] Separation image to CMYK with default decode (WU-10-12)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const sepRef = ctx.register(ctx.obj([
+      'Separation', 'SpotA', 'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [1, 0, 0, 0] },
+    ]));
+    const imgRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 2, Height: 1,
+        BitsPerComponent: 1, ColorSpace: sepRef, Decode: [1, 0],
+      }),
+      Buffer.from([0x40]),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: imgRef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q /Im1 Do Q'));
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 255, m: 0, y: 0, k: 0 })]]),
+      processConvertedSpots: new Set(['SpotA']),
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const img = ctx.lookup(imgRef) as PDFRawStream;
+    expect(img.dict.get(PDFName.of('ColorSpace'))).toEqual(PDFName.of('DeviceCMYK'));
+    expect(img.dict.get(PDFName.of('BitsPerComponent'))).toEqual(PDFNumber.of(1));
+    expect(img.dict.get(PDFName.of('Decode'))).toBeUndefined();
+    // pixel0 sample 0 decoded via [1 0] => 1 (full CMYK), pixel1 sample 1 => 0.
+    expect(Array.from(decodePdfRawStreamBounded(img))).toEqual([0x80]);
   });
 
   it('re-encodes a process-converted Separation image to 4-channel DeviceCMYK and preserves SMask', async () => {
@@ -1107,7 +1239,7 @@ describe('imageToPdfSnippet inkPlan integration', () => {
     },
   } as const;
 
-  it('canonicalizes a conflicting spot through the EPS snippet and lints clean', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('canonicalizes a conflicting spot through the EPS snippet and lints clean', async () => {
     const plan = makePlan({
       canonicalSeparations: new Map([['PANTONE_123_C', cmykDef('PANTONE_123_C', { c: 10, m: 90, y: 100, k: 5 })]]),
       printingOrder: ['PANTONE_123_C'],
@@ -1119,7 +1251,7 @@ describe('imageToPdfSnippet inkPlan integration', () => {
     expect(separations.get('PANTONE_123_C')).toEqual([10 / 255, 90 / 255, 100 / 255, 5 / 255]);
   }, 60_000);
 
-  it('aliases DeviceN colourants through the EPS snippet without throwing', async () => {
+  it.skipIf(!gsSupportsPdfxIcc)('aliases DeviceN colourants through the EPS snippet without throwing', async () => {
     const plan = makePlan({
       canonicalSeparations: new Map([['SpotB', cmykDef('SpotB', { c: 1, m: 2, y: 3, k: 4 })]]),
       aliasMap: new Map([['SpotA', 'SpotB']]),

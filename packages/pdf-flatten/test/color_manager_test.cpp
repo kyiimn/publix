@@ -7,7 +7,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <fstream>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -74,6 +76,65 @@ int main() {
     std::array<double, 4> rejected{};
     if (manager.RgbToCmyk(input[0], input[1], input[2], &rejected)) {
       std::fprintf(stderr, "FAIL: non-finite RGB input unexpectedly succeeded\n");
+      ++failures;
+    }
+  }
+
+  {
+    std::array<double, 4> lab{};
+    if (!manager.LabToCmyk(50.0, 0.0, 0.0, &lab) ||
+        !Near(lab[0], 0.494072) || !Near(lab[1], 0.401053) ||
+        !Near(lab[2], 0.393576) || !Near(lab[3], 0.266239)) {
+      std::fprintf(stderr, "FAIL: Lab(50,0,0) CMYK = %.4f %.4f %.4f %.4f\n",
+                   lab[0], lab[1], lab[2], lab[3]);
+      ++failures;
+    }
+    std::array<double, 4> bad_lab{};
+    if (manager.LabToCmyk(nan, 0.0, 0.0, &bad_lab) ||
+        manager.LabToCmyk(0.0, inf, 0.0, &bad_lab)) {
+      std::fprintf(stderr, "FAIL: non-finite Lab input accepted\n");
+      ++failures;
+    }
+    double wp[3] = {0.9505, 1.0, 1.089};
+    std::array<double, 4> gray{};
+    if (!manager.CalGrayToCmyk(0.5, 1.0, wp, &gray)) {
+      std::fprintf(stderr, "FAIL: CalGrayToCmyk failed\n");
+      ++failures;
+    } else {
+      for (double v : gray) {
+        if (!std::isfinite(v) || v < 0.0 || v > 1.0) {
+          std::fprintf(stderr, "FAIL: CalGrayToCmyk out of range\n");
+          ++failures;
+          break;
+        }
+      }
+    }
+    double rgb[3] = {1.0, 0.0, 0.0};
+    double gamma[3] = {1.0, 1.0, 1.0};
+    double matrix[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::array<double, 4> calrgb{};
+    if (!manager.CalRgbToCmyk(rgb, gamma, matrix, wp, &calrgb)) {
+      std::fprintf(stderr, "FAIL: CalRgbToCmyk failed\n");
+      ++failures;
+    }
+    // ICCBased with the OutputIntent CMYK profile itself must preserve values.
+    std::ifstream ifs("/home/kyiimn/Projects/publix/packages/pdf-flatten/icc/ISOcoated_v2_eci.icc",
+                      std::ios::binary);
+    std::string icc_bytes((std::istreambuf_iterator<char>(ifs)),
+                          std::istreambuf_iterator<char>());
+    const double in_cmyk[4] = {0.494072, 0.401053, 0.393576, 0.266239};
+    std::array<double, 4> icc_out{};
+    if (icc_bytes.empty() ||
+        !manager.IccBytesToCmyk(icc_bytes, 4, in_cmyk, &icc_out) ||
+        !Near(icc_out[0], in_cmyk[0], 0.02) ||
+        !Near(icc_out[1], in_cmyk[1], 0.02) ||
+        !Near(icc_out[2], in_cmyk[2], 0.02) ||
+        !Near(icc_out[3], in_cmyk[3], 0.02)) {
+      std::fprintf(stderr, "FAIL: IccBytesToCmyk identity CMYK check failed\n");
+      ++failures;
+    }
+    if (manager.IccBytesToCmyk(icc_bytes, 3, in_cmyk, &icc_out)) {
+      std::fprintf(stderr, "FAIL: IccBytesToCmyk accepted channel count mismatch\n");
       ++failures;
     }
   }

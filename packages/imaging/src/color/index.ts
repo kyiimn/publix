@@ -30,6 +30,7 @@ export {
   transformLabToCmykWithIcc,
   transformCmykToLabWithIcc,
   transformRgbPlanesToCmykWithIcc,
+  transformRgbToLabWithIccSync,
   transformLabPlanesToCmykWithIcc,
   clearIccTransformCache,
   type IccTransformIntent,

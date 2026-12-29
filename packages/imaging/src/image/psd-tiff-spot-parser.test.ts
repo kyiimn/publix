@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { srgbToLabD50 } from '../color/index.js';
+import { getStandardSrgbIccProfile } from '../icc/index.js';
 import {
   evaluateDuotoneCurve,
   isSpotRasterExtension,
@@ -12,6 +13,7 @@ import {
   parseSpotRaster,
   parseTiffSpotRaster,
   readSpotRasterMetadata,
+  UnsupportedSpotColorSpaceError,
 } from './psd-tiff-spot-parser.js';
 
 /* ------------------------------------------------------------------ */
@@ -1379,5 +1381,79 @@ describe('readSpotRasterMetadata', () => {
       imageData: [0, 0, 0, 0],
     });
     await expect(readSpotRasterMetadata(corruptIrb, { strict: true })).rejects.toThrow();
+  });
+});
+
+describe('PSD/TIFF embedded ICC and Book Color diagnostics (WU-10-10)', () => {
+  it('uses embedded ICC for RGB spot alternates (sRGB embedded profile path)', async () => {
+    const irb = [
+      ...irbBlock(0x040f, Array.from(getStandardSrgbIccProfile())),
+      ...irbBlock(0x0435, displayInfoV2([{
+        colorSpace: 0,
+        c: [Math.round((255 / 255) * 65535), 0, 0, 0],
+        opacity: 100,
+        kind: 2,
+      }])),
+      ...irbBlock(0x0415, unicodeNames(['IccRGBSpot'])),
+    ];
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [0, 0, 0, 0],
+    });
+    await withFixture('embedded-icc', 'psd', psd, async (p) => {
+      const raster = await parsePsdSpotRaster(p);
+      const alternate = raster.spots[0]?.alternate;
+      expect(alternate?.model).toBe('lab');
+      if (alternate?.model === 'lab') {
+        const pure = srgbToLabD50({ r: 255, g: 0, b: 0 });
+        expect(Math.abs(alternate.lab.l - pure.l)).toBeLessThan(0.5);
+        expect(Math.abs(alternate.lab.a - pure.a)).toBeLessThan(0.5);
+        expect(Math.abs(alternate.lab.b - pure.b)).toBeLessThan(0.5);
+      }
+    });
+  });
+
+  it('rejects Book Color (id >= 10) with structured unsupportedColorSpaceId/channelName diagnostics', async () => {
+    const irb = [
+      ...irbBlock(0x0435, displayInfoV2([{
+        colorSpace: 10,
+        c: [100, 200, 300, 400],
+        opacity: 100,
+        kind: 2,
+      }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: irb,
+      compression: 0,
+      imageData: [0, 0, 0, 0],
+    });
+    await withFixture('book-color', 'psd', psd, async (p) => {
+      await expect(parsePsdSpotRaster(p)).rejects.toMatchObject({
+        name: 'UnsupportedSpotColorSpaceError',
+        unsupportedColorSpaceId: 10,
+        channelName: 'PANTONE 185 C',
+      });
+      try {
+        parsePsdSpotRasterBytes(psd);
+      } catch (error) {
+        expect(error).toBeInstanceOf(UnsupportedSpotColorSpaceError);
+        const diagnostic = (error as UnsupportedSpotColorSpaceError).diagnostic;
+        expect(diagnostic.code).toBe('unsupported-color-space-id');
+        expect(diagnostic.unsupportedColorSpaceId).toBe(10);
+        expect(diagnostic.channelName).toBe('PANTONE 185 C');
+      }
+    });
   });
 });

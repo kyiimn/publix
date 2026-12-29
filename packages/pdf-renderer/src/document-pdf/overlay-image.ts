@@ -140,13 +140,24 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       && resolvedColorize.overprint === true;
     const colorizeOverprintMode = colorizeOverprint ? resolvedColorize.overprintMode : undefined;
 
+    const colorizeKnockout = resolvedColorize !== undefined
+      && resolvedColorize.kind !== 'none'
+      && resolvedColorize.kind !== 'paper'
+      && resolvedColorize.overprint === false;
     const gsOp = colorizeOverprint
       ? buildOverprintGraphicsStateOperator(page, {
           ...(config.opacity !== undefined && { fillOpacity: config.opacity, strokeOpacity: config.opacity }),
           fillOverprint: true,
           overprintMode: colorizeOverprintMode ?? 1,
         })
-      : buildOpacityGraphicsStateOperator(page, config.opacity);
+      : colorizeKnockout
+        ? buildOverprintGraphicsStateOperator(page, {
+            ...(config.opacity !== undefined && { fillOpacity: config.opacity, strokeOpacity: config.opacity }),
+            fillOverprint: false,
+            strokeOverprint: false,
+            explicitKnockout: true,
+          })
+        : buildOpacityGraphicsStateOperator(page, config.opacity);
     const rotationDeg = config.rotation;
     const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= ROTATION_EPSILON_DEG;
     const needsGraphicsState = rotated || hasClip || gsOp !== null;

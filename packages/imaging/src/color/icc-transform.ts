@@ -9,9 +9,10 @@
  * @module color/icc-transform
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { cmykPercentToByte, createLogger, getTempDir, quietUnlinkAsync } from '@publix/core';
 import type { CMYKColor, LabColor } from '@publix/core';
@@ -1197,6 +1198,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
       '-intent',
       magickIntent,
       formatMagickBpcArg(useBpc),
+      '-define', ICC_HIGH_RES,
       '-profile',
       srgbPath,
       '-profile',
@@ -1283,6 +1285,106 @@ export const transformLabPlanesToCmykWithIcc = async (
     transportConfig,
   );
   return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
+};
+
+/**
+ * Converts one RGB (or grayscale) sample through an embedded RGB/GRAY source
+ * ICC profile to D50 Lab using ImageMagick/LittleCMS synchronously.
+ *
+ * Used by the synchronous PSD spot parser for embedded DisplayInfo RGB/gray
+ * alternates. Fails closed (throws) when the profile or ImageMagick cannot
+ * perform the conversion — never falls back to sRGB approximation.
+ *
+ * @param rgb - Source sample (r/g/b each 0–255).
+ * @param iccProfileBytes - Embedded RGB or GRAY ICC profile bytes.
+ * @param grayValue - Optional grayscale byte (0–255) when the profile is GRAY.
+ * @returns D50 Lab alternate.
+ * @throws {IccTransformError} On invalid profile or conversion failure.
+ */
+export const transformRgbToLabWithIccSync = (
+  rgb: { r: number; g: number; b: number },
+  iccProfileBytes: Uint8Array,
+  grayValue?: number,
+): LabColor => {
+  if (iccProfileBytes.byteLength === 0) {
+    throw new IccTransformError('Embedded ICC profile is empty', {
+      code: 'INVALID_ICC_PROFILE',
+      profilePath: '<embedded>',
+    });
+  }
+  let info: IccProfileInfo;
+  try {
+    info = inspectIccProfile(iccProfileBytes, { allowNewerVersion: true });
+  } catch (error) {
+    throw new IccTransformError(`Invalid embedded ICC profile: ${error instanceof Error ? error.message : String(error)}`, {
+      code: 'INVALID_ICC_PROFILE',
+      profilePath: '<embedded>',
+      cause: error,
+    });
+  }
+  const profileSpace = info.colorSpace.trim().toUpperCase();
+  const isGrayProfile = profileSpace === 'GRAY';
+  const isRgbProfile = profileSpace === 'RGB';
+  if (!isGrayProfile && !isRgbProfile) {
+    throw new IccTransformError(
+      `Embedded RGB/gray alternate ICC profile must be RGB or GRAY (got "${info.colorSpace.trim()}")`,
+      { code: 'INVALID_ICC_PROFILE', profilePath: '<embedded>' },
+    );
+  }
+  const dir = mkdtempSync(path.join(tmpdir(), 'publix-spot-icc-'));
+  const sourceProfilePath = path.join(dir, 'source.icc');
+  const labProfilePath = path.join(dir, 'lab.icc');
+  try {
+    writeFileSync(sourceProfilePath, iccProfileBytes);
+    writeFileSync(labProfilePath, LAB_IDENTITY_ICC_PROFILE);
+    const useGray = isGrayProfile || (grayValue !== undefined && !isRgbProfile);
+    const input = useGray
+      ? Buffer.from([Math.max(0, Math.min(255, Math.round(grayValue ?? rgb.r)))])
+      : Buffer.from([
+          Math.max(0, Math.min(255, Math.round(rgb.r))),
+          Math.max(0, Math.min(255, Math.round(rgb.g))),
+          Math.max(0, Math.min(255, Math.round(rgb.b))),
+        ]);
+    const args = [
+      '-size', '1x1',
+      '-depth', '8',
+      useGray ? 'gray:-' : 'rgb:-',
+      '-intent', 'Relative',
+      '-define', ICC_HIGH_RES,
+      '-profile', sourceProfilePath,
+      '-profile', labProfilePath,
+      '-format', '%[fx:r] %[fx:g] %[fx:b]',
+      'info:',
+    ];
+    let stdout: string;
+    try {
+      stdout = execFileSync('magick', args, {
+        ...IMAGING_EXEC_OPTIONS,
+        input,
+        encoding: 'utf8',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new IccTransformError(`Embedded ICC RGB/gray → Lab conversion failed: ${message}`, {
+        code: 'MAGICK_FAILED',
+        profilePath: '<embedded>',
+        cause: error,
+      });
+    }
+    const parts = stdout.trim().split(/\s+/).map(Number);
+    if (parts.length !== 3 || parts.some((value) => !Number.isFinite(value))) {
+      throw new IccTransformError(`ImageMagick returned invalid Lab output: "${stdout.trim()}"`, {
+        code: 'INVALID_OUTPUT',
+        profilePath: '<embedded>',
+      });
+    }
+    const l = Math.max(0, Math.min(100, (parts[0] as number) * 100));
+    const a = Math.max(-128, Math.min(127, (parts[1] as number) * 255));
+    const b = Math.max(-128, Math.min(127, (parts[2] as number) * 255));
+    return { l, a, b };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 };
 
 export const clearIccTransformCache = (): void => {

@@ -595,3 +595,63 @@ pnpm --dir packages/pdf-renderer test
 | `image-to-pdf` 통합 | `vitest run src/image/image-to-pdf.integration.test.ts` | ✅ **6 passed · 1 skipped** (로컬 GS 10.08.1 >= 10.02.0; 구버전 가드 실증은 skip) |
 | 환경 정직성 | `gs --version` / `magick -version` | Ghostscript `10.08.1` (계획서의 10.00.0과 상이해 구버전 실기 실행은 불가; mock 단위 테스트로 fail-fast 검증), ImageMagick `7.1.2-38 Q16-HDRI`만 설치되어 non-HDRI 실기 재검증은 미수행 |
 | CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` | ✅ 0줄 |
+
+### 7.21 별색 교차 검증 Patch 10 로그 — 2026-12-29 (WU-10-01~22, Phase A/B/C/D/E)
+
+> **기준선:** 메인 `3e4f7823` / 서브모듈 `packages/layout-element` `b71eb4f`. 최종 서브모듈 `a6bfc33` (2 commits: `497d125`, `a6bfc33`). 로컬 도구: Ghostscript `10.08.1`, ImageMagick `7.1.2-38 Q16-HDRI`, veraPDF `1.30.3`.
+
+#### Phase A — `packages/layout-element` 서브모듈
+| WU | 결과 | 구현/검증 |
+| --- | --- | --- |
+| WU-10-01 | ✅ | `paragraph-print.ts` `buildFootnotePrintParts`가 `[ist, fnEffText, fallbackTextStyle, fallbackInheritStyle]` 4단계로 외곽선 색/틴트/오프프린트/두께를 상속하고 `resolveTextRunPaintColor`·`resolveTextOutlineOverprint`(4번째 fallback 파라미터 확장)를 재사용. `paragraph-print.spot.test.ts` 추가. |
+| WU-10-02 | ✅ | `firstNonEmptyColorName`(trim) 도입, 각주/본문 장식선 및 각주 규칙/컬럼 규칙의 빈 `colorName`이 K100으로 오염되지 않고 유효 텍스트 색/Tint/Overprint를 상속하도록 단일화. 장식선 명시 색상 시 상위 Overprint 누수 방지. |
+| WU-10-03 | ✅ | `ColorResolver._isSpotInternal`을 `core`와 동일하게 `systemRole === undefined` + PDF 예약/프로세스 이름 차단으로 정합. `color-resolver.test.ts`에 systemRole 4종·예약 프로세스 회귀 추가. |
+| WU-10-04 | ✅ | 신규 `engine/tint.ts` `clampTintPercent`/`clampUnitTint` (omit→100/1, 명시적 NaN/±Inf→0, finite clamp) 및 `image-engine.ts`·`color-resolver.ts`·`text-color-inheritance.ts` 적용. `clampUnitTint`가 unit 입력을 잘못 /100 하던 초기 구현을 core 테스트가 포착해 수정. |
+| WU-10-05 | ✅ | `resource/color-registry.ts` 인라인 hex 파싱을 기존 `hexToRgb`로 교체; `paragraph-print.ts`·`table-engine.ts` 하드코딩 K100을 `DEFAULT_COLOR_CMYK`로 통합; `color-references.ts` `NON_SPOT_INK_KEYS` 중복 제거(실제 소유 파일은 core가 아닌 layout-element), `document-normalize.ts` `master.textStyle` 정리 경로 추가. |
+| Phase A 게이트 | ✅ | DOM-free exit 0, `layout-element` tsc 0, 전체 **126 files / 1,398 tests PASS**. 서브모듈 커밋 `497d125`, `a6bfc33`. |
+
+#### Phase B — `packages/core`
+| WU | 결과 | 구현/검증 |
+| --- | --- | --- |
+| WU-10-03 (core) | ✅ | `color-swatch-graph.ts` `isSpotEntry`에 `systemRole === undefined` 및 PDF 예약/프로세스 이름 차단을 정합. |
+| WU-10-04 (core) | ✅ | `cmyk-percent.ts`에 `clampTintPercent`/`clampUnitTint` SSOT 공개 + JSDoc 3규칙 명시; `cmyk-percent.test.ts` 및 `cross-package-ssot-parity.test.ts` 추가. (계획서의 core `color-conversion.ts`/`lab-conversion.ts`/`color-references.ts`/`document-normalize.ts`는 실제 저장소에 layout-element 경로만 존재해 해당 실파일에 적용함.) |
+| WU-10-06 | ✅ | `validateSwatchGraph`가 `Cyan/Magenta/Yellow/Black` 프로세스 예약어를 별색 이름으로 거부(`reserved-spot-name`), 6개 예약어·systemRole·비유한 tint 파리티 테스트 추가. `color-references.ts`/`document-normalize.ts` 중복·순회는 Phase A에서 실제 파일에 반영. |
+| Phase B 게이트 | ✅ | core tsc 0, **14 files / 101 tests PASS**. |
+
+#### Phase C — `packages/imaging` / `packages/pdf-renderer` (WU-10-04 renderer 포함)
+| WU | 결과 | 구현/검증 |
+| --- | --- | --- |
+| WU-10-04 (renderer) | ✅ | `resolve-ink-plan.ts` `clampTint`를 `@publix/core` `clampTintPercent` 재사용으로 교체. |
+| WU-10-07 | ✅ | `spot-color-space.ts` `/Process /Components`를 항상 `[/Cyan /Magenta /Yellow /Black]` 4원소로 출력. `spot-color-registry.ts`는 모든 `/DeviceN /Process`에서 Components를 검증하고 DeviceCMYK/DeviceGray/DeviceRGB/CMYK-ICCBased별 길이·정확한 순서를 ISO 32000-1 §8.6.6.5 Table 72 오류로 보고. `spot-color-space.test.ts`·`spot-color-registry.test.ts` 회귀 및 규격 위반 테스트 추가. |
+| WU-10-08 | ✅ | `artwork-spot-rewriter.ts` `to-process` `cs`/`CS`에서 100% tint 초기 `k`/`K`를 즉시 출력(Table 74); 활성 리라이트 상태에서 `sc`/`SC`는 명시적 오류. 테스트 2건 추가. |
+| WU-10-09 | ✅ | `icc-transform.ts` `transformRgbPlanesToCmykWithIcc`에 `-define profile:highres-transform=true` 추가; `icc-transform-rgb-args.test.ts`의 `execFile` mock으로 인자 검증. |
+| WU-10-10 | ✅ | PSD IRB `0x040F`, TIFF tag `34675` 임베디드 ICC 파싱 및 RGB/Gray 별색 대체색을 `transformRgbToLabWithIccSync`(ImageMagick/LCMS, fail-closed)로 변환. Book Color(id>=10)는 `UnsupportedSpotColorSpaceError` + 구조화 `diagnostic { code:'unsupported-color-space-id', unsupportedColorSpaceId, channelName }`로 표면화. 테스트 추가. |
+| WU-10-11 | ✅ | `render-pdf.ts` `drawBorderTextItems` targetColorSpace를 `x4?.context.outputIntentColorSpace ?? ink?.targetColorSpace`로 통일; `print-marks.ts` 문서 `colorRegistry` 재사용 테스트(PM-10) 추가. |
+| WU-10-12 | ✅ | 신규 `ink-plan/process-colorants.ts` SSOT; Rewriter가 ExtGState `/SMask /G`와 페이지 `/Annots /AP /N|/R|/D`(상태 dict 포함) 재귀 리라이트; Image XObject identity mapping 시 기존 ColorSpace 유지; 1/2/4-bit packed row 및 `/Decode` 선형 디코드 지원; 인라인 이미지 DeviceN은 기존 `checkDeviceNColorSpace` 전체 경로 유지; `spot-raster-to-pdf.ts` PDF/X-1a 16-bit alpha flatten 출력을 16-bit로 보존(관련 기대값 갱신); 7개 draw helper와 텍스트/이미지 경로에 `explicitKnockout`(`/op false /OP false`) 추가. |
+| Phase C 게이트 | ✅ | imaging tsc 0, **36 files / 550 passed · 1 skipped**; renderer tsc 0 (`layout-element/dist` 빌드 산출물 필요), **77 files / 980 passed · 1 skipped**. (이전 WU-10-19 변경으로 구 Lab 실패 테스트 기대값을 변환 성공으로 갱신한 항목은 Phase D 로그 참조.) |
+
+#### Phase D — `packages/pdf-flatten` C++
+| WU | 결과 | 구현/검증 |
+| --- | --- | --- |
+| WU-10-19 | ✅ | `ColorManager`에 `LabToCmyk`/`CalGrayToCmyk`/`CalRgbToCmyk`(XYZ 경로)/`IccBytesToCmyk`(1/3/4ch, CMYK double 0..100 입력·출력 보정) 추가, 생성자 Lab transform 실패 시 `ok()==false`, `RewriteConstantFill` 즉시 fail-fast. `NormalizeSeparationArrayString`/`NormalizeDeviceNArrayString`가 Lab/CalGray/CalRGB/ICCBased Type-2 대체색공간을 DeviceCMYK로 변환. `color_manager_test` Lab/CalGray/CalRGB/ICCBased 및 `pdf_rewriter_test` Lab Separation 변환 테스트 추가(통과). 기존 audit의 Lab 실패 기대 테스트들은 Patch 10 변환 계약에 맞게 갱신. |
+| WU-10-13 | ✅ | `DocumentContainsSpotColor` 기반 `must_convert_spots`로 불투명 페이지 fast-path 우회; convert-to-process에서 모든 오브젝트 `/Resources /ColorSpace`의 미사용/잔존 Separation·DeviceN 엔트리 prune 및 잔존 시 fail-closed. opaque spot fixture와 미사용 spot 리소스 테스트에서 출력 `/Separation`·`/DeviceN` 0건 확인. |
+| WU-10-14 | ✅ | `/BM` 단일/배열 처리, `Normal`/`Compatible`를 기본 블렌드로 인식; `Normal + ca/CA<1`은 알파 베이킹, 비-Normal + ca/CA<1은 `RewriteStream.unsupported=true`로 래스터화. 단위 테스트 추가. |
+| WU-10-15 | ✅ | `RasterizeSpotNChannelNative`의 Render/Zlib/DeviceN 생성 실패에 구체적 `error_out` 설정; preserve 모드에서 `RasterizeCmykNative` 무음 폴백 제거(defense-in-depth). 전체 페이지에서 tiffsep spot plate 0개는 fail-closed, 부분 dirty-bbox에서만 spot 잉크가 없는 경우 CMYK 부분 래스터 허용(기존 partial-raster 회귀 유지). |
+| WU-10-16 | ✅ | preserve 모드에서만 RGB PaintObj/TextRun을 OutputIntent ICC로 CMYK 사전 변환해 `preserve_nchannel` 전역 강등 방지; 비분리 블렌드 DeviceN 객체만 국소적으로 process 변환해 무관한 불투명 별색 벡터 보존. preserve RGB+spot 테스트에서 `/KeepSpot` 보존 확인. (비-preserve RGB는 기존처럼 래스터화해 shading 회귀 방지.) |
+| WU-10-17 | ✅ | `Region`에 `overprint`/`overprint_mode` 추가, `FlattenRegions`가 불투명·비합성 최상위 객체에서 전파하고 동일색 병합 키에 포함; `WriteVectorWithResources`/`WriteVector`가 `/PF_OP1`·`/PF_OP0`/`/PF_OP_OFF gs`를 등록·출력(말미 overprint 상태도 OFF로 종료). 단위 테스트 통과. |
+| WU-10-18 | ✅ | `NormalizeInlineColorSpaces`에 `/Pattern` 분기 추가: `[/Pattern]` 통과, `[/Pattern <base>]` 재귀 검증·정규화, DeviceRGB/Lab/CalRGB/CalGray/ICCBased base 거부, `[/Pattern /DeviceCMYK]` 보존. 테스트 추가. |
+| WU-10-20 | ✅ | `pdf_dom.cpp`가 Shading/Pattern을 포함한 모든 ExtGState 유사 dict(및 `/ExtGState`)를 스크러빙; `native_cmyk_raster.cpp` `eff_icc` 빈값 fail-closed; `/DN<k>` 충돌을 실제 top-level key 파서로 검사; `ShadingUse` `overprint_mode` 캡처·상수 shading 승격 전파; PDF/X-1a 금지 필터 `/JPXDecode`/`/JBIG2Decode`/`/Crypt` fail-closed; `compress2` `uLong` 오버플로우 가드. |
+| Phase D 게이트 | ✅ | `cmake --build` 성공, `ctest` **13/13 PASS**, `bash test/run-tests.sh` exit 0 (Group A-E, WU-13 20-scenario PASS, ALL 42 AUDIT-FIX REGRESSION CHECKS PASSED). |
+
+#### Phase E — WU-10-21 / WU-10-22
+| WU/GATE | 결과 | 내역 |
+| --- | --- | --- |
+| WU-10-21 | ✅ | `@publix/imaging` `detectGsVersionSync` 추가(동일 `resolveGsBin`/`parseGsVersion`/`isGsVersionAtLeast`/`MIN_PDFX_GS_VERSION` 재사용). 4개 파일 8개 테스트(`artwork-spot-rewriter` 2, `render-pdf-spot-separation.integration` 2, `render-pdf-pdfx4` 1, `render-pdf-pdfx1a.integration` 3)를 `it.skipIf(!gsSupportsPdfxIcc)`로 정식 게이팅. 로컬 GS 10.08.1에서 8건 모두 실행·통과. |
+| GATE-01 | ✅ | DOM-free exit 0 |
+| GATE-02 | ✅ | layout tsc 0 / 1,398 tests PASS |
+| GATE-03 | ✅ | core tsc 0 / 101 tests PASS |
+| GATE-04 | ✅ | imaging tsc 0 / 550 passed · 1 skipped (GS 10.08.1에서 구버전 가드 통합 1건 명시적 skip) |
+| GATE-05 | ✅ | renderer tsc 0 / 980 passed · 1 pre-existing skipped (`layout-element/dist` 빌드 산출물로 typecheck 수행; ignored/untracked) |
+| GATE-06 | ✅ | pdf-flatten CMake build + ctest 13/13 + run-tests.sh exit 0 |
+| GATE-07 | ✅ | `git diff --stat apps/cts packages/cts` 0줄 |
+| GATE-08 | ✅ | 서브모듈 `layout-element` clean(`a6bfc33`), 메인 의도 파일만 변경 후 단일 커밋. 빌드 산출물(`layout-element/dist`, `pdf-flatten/build`, 복원된 ignored `potrace-wasm/dist`)은 git에 추적되지 않음. |

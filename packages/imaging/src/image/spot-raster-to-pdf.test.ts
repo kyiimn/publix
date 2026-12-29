@@ -597,8 +597,8 @@ describe('convertSpotRasterToPdfToFile — duotone / monotone', () => {
 
 describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
   it.each([
-    ['pdfx1a', false, 8],
-    ['pdfx1a', true, 8],
+    ['pdfx1a', false, 16],
+    ['pdfx1a', true, 16],
     ['pdfx4', true, 16],
   ] as const)('emits %s with alpha=%s and %i-bit samples', async (profile, alpha, depth) => {
     const spotComponents = cmykToComponents(PANTONE_185_CMYK);
@@ -628,7 +628,13 @@ describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
     const samples = decodeImageSamples(image);
     if (profile === 'pdfx1a') {
       expect(mask).toBeUndefined();
-      expect([...samples]).toEqual([0, 0, 0, 0, alpha ? 0 : 255, 1, 0, 0, 0, alpha ? 128 : 255]);
+      const values: number[] = [];
+      for (let offset = 0; offset < samples.length; offset += 2) {
+        values.push(samples.readUInt16BE(offset));
+      }
+      expect(values).toEqual(alpha
+        ? [0, 0, 0, 0, 0, 129, 0, 0, 0, 32768]
+        : [0, 0, 0, 0, 65535, 258, 0, 0, 0, 65535]);
     } else {
       expect(mask).toBeInstanceOf(PDFRef);
       const maskStream = doc.context.lookup(mask);
@@ -669,9 +675,14 @@ describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
       });
       const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
       const image = getPageImageXObjects(doc)[0] as PDFRawStream;
-      expect(image.dict.lookup(PDFName.of('BitsPerComponent'), PDFNumber).asNumber()).toBe(8);
+      expect(image.dict.lookup(PDFName.of('BitsPerComponent'), PDFNumber).asNumber()).toBe(16);
       expect(image.dict.get(PDFName.of('SMask'))).toBeUndefined();
-      expect([...decodeImageSamples(image)]).toEqual([0, 0, 0, 0, 0, 128, 64, 0, 1, 128]);
+      const samples = decodeImageSamples(image);
+      const values: number[] = [];
+      for (let offset = 0; offset < samples.length; offset += 2) {
+        values.push(samples.readUInt16BE(offset));
+      }
+      expect(values).toEqual([0, 0, 0, 0, 0, 32768, 16384, 0, 258, 32768]);
     });
   });
 

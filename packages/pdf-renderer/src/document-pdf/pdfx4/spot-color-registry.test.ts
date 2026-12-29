@@ -210,7 +210,10 @@ describe('spot-color-registry — 특별색 일관성·DeviceN', () => {
     // DotGain, PrintingOrder, Solidities
     const order1 = dict({
       Colorants: dict({ SpotA: { kind: 'array', items: [name('Separation'), name('SpotA'), name('DeviceCMYK'), fn(1)] } }),
-      Process: dict({ ColorSpace: name('DeviceCMYK') }),
+      Process: dict({
+        ColorSpace: name('DeviceCMYK'),
+        Components: { kind: 'array', items: [name('Cyan'), name('Magenta'), name('Yellow'), name('Black')] },
+      }),
       MixingHints: dict({
         PrintingOrder: { kind: 'array', items: [name('Cyan'), name('SpotA')] },
         Solidities: dict({ SpotA: num(0.9) }),
@@ -222,7 +225,10 @@ describe('spot-color-registry — 특별색 일관성·DeviceN', () => {
 
     const order2 = dict({
       Colorants: dict({ SpotA: { kind: 'array', items: [name('Separation'), name('SpotA'), name('DeviceCMYK'), fn(1)] } }),
-      Process: dict({ ColorSpace: name('DeviceCMYK') }),
+      Process: dict({
+        ColorSpace: name('DeviceCMYK'),
+        Components: { kind: 'array', items: [name('Cyan'), name('Magenta'), name('Yellow'), name('Black')] },
+      }),
       MixingHints: dict({
         DotGain: dict({ SpotA: num(0.1) }),
         PrintingOrder: { kind: 'array', items: [name('SpotA'), name('Cyan')] },
@@ -695,7 +701,7 @@ describe('spot-color-registry — 특별색 일관성·DeviceN', () => {
         Subtype: name('NChannel'),
         Process: dict({
           ColorSpace: { kind: 'array', items: [name('ICCBased'), cmykIccStream] },
-          Components: { kind: 'array', items: [name('Cyan')] },
+          Components: { kind: 'array', items: [name('Cyan'), name('Magenta'), name('Yellow'), name('Black')] },
         }),
       }),
       alternateSpace: name('DeviceCMYK'),
@@ -739,7 +745,10 @@ describe('spot-color-registry — PrintingOrder direction graph consistency (WU-
           { kind: 'array', items: [name('Separation'), name(ink), name('DeviceCMYK'), fn(1)] } as RuleNode,
         ]))),
       }),
-      Process: dict({ ColorSpace: name('DeviceCMYK') }),
+      Process: dict({
+        ColorSpace: name('DeviceCMYK'),
+        Components: { kind: 'array', items: [name('Cyan'), name('Magenta'), name('Yellow'), name('Black')] },
+      }),
       MixingHints: dict({
         PrintingOrder: { kind: 'array', items: names.map(name) },
       }),
@@ -850,5 +859,73 @@ describe('spot-color-registry — CalGray/CalRGB/Lab alternate Range length (WU-
     expect(calGrayInvalid.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/Range length'))).toBe(true);
     const calGrayValid = checkAltRange('CalGray', 2);
     expect(calGrayValid.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+  });
+});
+
+describe('spot-color-registry — ISO 32000-1 Table 72 Process Components (WU-10-07)', () => {
+  it('rejects partial or reordered DeviceCMYK /Process /Components for plain DeviceN', () => {
+    const partial = checkDeviceNColorSpace(createSpotColorRegistry(), {
+      names: ['Cyan', 'SpotA'],
+      attributes: dict({
+        Colorants: dict({
+          SpotA: { kind: 'array', items: [name('Separation'), name('SpotA'), name('DeviceCMYK'), fn(1)] },
+        }),
+        Process: dict({
+          ColorSpace: name('DeviceCMYK'),
+          Components: { kind: 'array', items: [name('Cyan')] },
+        }),
+      }),
+      alternateSpace: name('DeviceCMYK'),
+      location: 'partial-process',
+    });
+    expect(partial.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('ISO 32000-1 §8.6.6.5 Table 72'))).toBe(true);
+
+    const reordered = checkDeviceNColorSpace(createSpotColorRegistry(), {
+      names: ['Cyan', 'SpotA'],
+      attributes: dict({
+        Colorants: dict({
+          SpotA: { kind: 'array', items: [name('Separation'), name('SpotA'), name('DeviceCMYK'), fn(1)] },
+        }),
+        Process: dict({
+          ColorSpace: name('DeviceCMYK'),
+          Components: { kind: 'array', items: [name('Black'), name('Yellow'), name('Magenta'), name('Cyan')] },
+        }),
+      }),
+      alternateSpace: name('DeviceCMYK'),
+      location: 'reordered-process',
+    });
+    expect(reordered.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('[/Cyan /Magenta /Yellow /Black]'))).toBe(true);
+  });
+
+  it('accepts DeviceGray/DeviceRGB standard process component lists and rejects wrong lengths/names', () => {
+    const acceptProcessSpace = (node: RuleNode, loc: string): { valid: boolean; violations: RuleViolation[] } => ({
+      valid: node.kind === 'name' && (node.value === 'DeviceGray' || node.value === 'DeviceRGB'),
+      ...(node.kind !== 'name' ? { reason: `${loc} expected DeviceGray/DeviceRGB` } : {}),
+      violations: [],
+    });
+    const grayOk = checkDeviceNColorSpace(createSpotColorRegistry(), {
+      names: ['Black'],
+      attributes: dict({ Process: dict({ ColorSpace: name('DeviceGray'), Components: { kind: 'array', items: [name('Black')] } }) }),
+      alternateSpace: name('DeviceCMYK'),
+      location: 'gray-ok',
+      evaluateProcessColorSpace: acceptProcessSpace,
+    });
+    expect(grayOk.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    const grayBad = checkDeviceNColorSpace(createSpotColorRegistry(), {
+      names: ['Cyan'],
+      attributes: dict({ Process: dict({ ColorSpace: name('DeviceGray'), Components: { kind: 'array', items: [name('Gray'), name('Black')] } }) }),
+      alternateSpace: name('DeviceCMYK'),
+      location: 'gray-bad',
+      evaluateProcessColorSpace: acceptProcessSpace,
+    });
+    expect(grayBad.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/DeviceGray'))).toBe(true);
+    const rgbBad = checkDeviceNColorSpace(createSpotColorRegistry(), {
+      names: ['Red'],
+      attributes: dict({ Process: dict({ ColorSpace: name('DeviceRGB'), Components: { kind: 'array', items: [name('Red'), name('Green'), name('Black')] } }) }),
+      alternateSpace: name('DeviceCMYK'),
+      location: 'rgb-bad',
+      evaluateProcessColorSpace: acceptProcessSpace,
+    });
+    expect(rgbBad.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/DeviceRGB'))).toBe(true);
   });
 });

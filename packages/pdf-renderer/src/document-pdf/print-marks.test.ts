@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { afterAll, describe, expect, it } from 'vitest';
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRawStream } from 'pdf-lib';
+import { createPdfColorSpaceRegistry } from '@publix/imaging';
 import type { DocumentData } from 'layout-element/engine';
 import { extractPostData } from './extract-post-data.js';
 import { renderPdf } from './render-pdf.js';
@@ -420,5 +421,38 @@ describe('drawPrintMarks — registration fallback registry profile', () => {
       expect(sepArray.lookup(0, PDFName).decodeText()).toBe('Separation');
       expect(sepArray.lookup(1, PDFName).decodeText()).toBe('All');
     }
+  });
+});
+
+describe('drawPrintMarks — document colorRegistry reuse (WU-10-11)', () => {
+  it('PM-10 — reuses the passed document colorRegistry for /All registration without duplicate entries', async () => {
+    const pdfDoc = await PDFDocument.create();
+    const page = pdfDoc.addPage([200, 200]);
+    const registry = createPdfColorSpaceRegistry(page, { profile: 'pdfx4' });
+    const params = {
+      page,
+      widthMm: 50,
+      heightMm: 50,
+      bleedMm: { left: 0, top: 0, right: 0, bottom: 0 },
+      markMarginPt: 10,
+      cropMarks: true,
+      bleedMarks: false,
+      useRegistrationColorSpace: true,
+      targetColorSpace: 'CMYK' as const,
+      colorRegistry: registry,
+    };
+    drawPrintMarks(params);
+    const csAfterFirst = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    expect(csAfterFirst).toBeInstanceOf(PDFDict);
+    const entriesAfterFirst = Array.from(csAfterFirst?.entries() ?? []);
+    expect(entriesAfterFirst).toHaveLength(1);
+    const firstRef = entriesAfterFirst[0]?.[1];
+    expect(firstRef).toBeDefined();
+
+    drawPrintMarks(params);
+    const csAfterSecond = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const entriesAfterSecond = Array.from(csAfterSecond?.entries() ?? []);
+    expect(entriesAfterSecond).toHaveLength(1);
+    expect(entriesAfterSecond[0]?.[1]).toBe(firstRef);
   });
 });

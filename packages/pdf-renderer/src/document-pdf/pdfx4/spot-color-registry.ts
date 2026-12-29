@@ -584,10 +584,25 @@ export const checkDeviceNColorSpace = (
       objectRef: input.location,
     });
   }
+  const attributesForProcess = input.attributes !== undefined && input.attributes.kind === 'dict'
+    ? input.attributes.entries
+    : undefined;
+  const processNodeForNames = attributesForProcess?.get('Process');
+  const processSpaceForNames = processNodeForNames?.kind === 'dict'
+    ? processNodeForNames.entries.get('ColorSpace')
+    : undefined;
+  const processSpaceNameForNames = processSpaceForNames?.kind === 'name'
+    ? processSpaceForNames.value
+    : undefined;
+  const processColorantNames = processSpaceNameForNames === 'DeviceRGB'
+    ? new Set(['Red', 'Green', 'Blue'])
+    : processSpaceNameForNames === 'DeviceGray'
+      ? new Set(['Black', 'Gray'])
+      : PDF_PROCESS_COLORANT_NAMES;
   const nonProcessNames = input.names.filter(
-    (name) => !PDF_PROCESS_COLORANT_NAMES.has(name) && !PDF_RESERVED_SPOT_NAMES.has(name),
+    (name) => !processColorantNames.has(name) && !PDF_RESERVED_SPOT_NAMES.has(name),
   );
-  const processNamesInSpace = input.names.filter((name) => PDF_PROCESS_COLORANT_NAMES.has(name));
+  const processNamesInSpace = input.names.filter((name) => processColorantNames.has(name));
 
   const colorantsNode = entries?.get('Colorants');
   const colorantsEntries = colorantsNode !== undefined && colorantsNode.kind === 'dict'
@@ -756,56 +771,97 @@ export const checkDeviceNColorSpace = (
           objectRef: input.location,
         });
       }
-      if (isNChannel) {
-        const components = processEntries.get('Components');
-        if (components === undefined || components.kind !== 'array' || components.items.length === 0) {
+      // ISO 32000-1:2008 §8.6.6.5 Table 72: whenever /Process is present,
+      // /ColorSpace and /Components are both required and /Components must list
+      // every process colorant in the exact order of the process colour space.
+      const components = processEntries.get('Components');
+      if (components === undefined || components.kind !== 'array' || components.items.length === 0) {
+        violations.push({
+          ruleId: 'R-CS-DEVICEN',
+          message: 'DeviceN Attributes/Process must define a non-empty /Components array (ISO 32000-1 §8.6.6.5 Table 72)',
+          objectRef: input.location,
+        });
+      } else {
+        const allNames = components.items.every((item) => item.kind === 'name');
+        if (!allNames) {
           violations.push({
             ruleId: 'R-CS-DEVICEN',
-            message: 'NChannel DeviceN Attributes/Process must define a non-empty /Components array',
+            message: 'DeviceN Attributes/Process /Components must contain only name entries (ISO 32000-1 §8.6.6.5 Table 72)',
             objectRef: input.location,
           });
         } else {
-          const componentNames = new Set<string>();
-          let allNames = true;
-          let hasDuplicate = false;
-          for (const item of components.items) {
-            if (item.kind !== 'name') {
-              allNames = false;
-              break;
-            }
+          const componentItems = components.items.filter(
+            (item): item is Extract<RuleNode, { kind: 'name' }> => item.kind === 'name',
+          );
+          const componentValues = componentItems.map((item) => item.value);
+          for (const item of componentItems) {
             if (input.checkNameRaw !== undefined) {
               violations.push(
                 ...input.checkNameRaw(item.raw ?? item.value, `${input.location}/Process/Components`, 'R-FONT-NAME').violations,
               );
             }
-            if (componentNames.has(item.value)) {
-              hasDuplicate = true;
-            } else {
-              componentNames.add(item.value);
-            }
           }
-          if (!allNames) {
+          if (new Set(componentValues).size !== componentValues.length) {
             violations.push({
               ruleId: 'R-CS-DEVICEN',
-              message: 'NChannel DeviceN Attributes/Process /Components must contain only name entries',
+              message: 'DeviceN Attributes/Process /Components must not contain duplicate colorant names (ISO 32000-1 §8.6.6.5 Table 72)',
               objectRef: input.location,
             });
-          } else {
-            if (hasDuplicate) {
+          }
+          const processSpaceName = processCs?.kind === 'name' ? processCs.value : undefined;
+          const requiresExactCmyk = processSpaceName === 'DeviceCMYK';
+          if (requiresExactCmyk) {
+            const expected = ['Cyan', 'Magenta', 'Yellow', 'Black'];
+            if (
+              componentValues.length !== expected.length ||
+              componentValues.some((value, index) => value !== expected[index])
+            ) {
               violations.push({
                 ruleId: 'R-CS-DEVICEN',
-                message: 'NChannel DeviceN Attributes/Process /Components must not contain duplicate colorant names',
+                message: `DeviceN Process /Components must be exactly [/Cyan /Magenta /Yellow /Black] for /DeviceCMYK (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
                 objectRef: input.location,
               });
             }
-            for (const procName of processNamesInSpace) {
-              if (!componentNames.has(procName)) {
-                violations.push({
-                  ruleId: 'R-CS-DEVICEN',
-                  message: `NChannel DeviceN Process /Components is missing process colorant "${procName}"`,
-                  objectRef: input.location,
-                });
-              }
+          } else if (processSpaceName === 'DeviceGray') {
+            if (componentValues.length !== 1 || !['Black', 'Gray'].includes(componentValues[0] ?? '')) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN Process /Components must be length 1 [/Black] or [/Gray] for /DeviceGray (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
+                objectRef: input.location,
+              });
+            }
+          } else if (processSpaceName === 'DeviceRGB') {
+            const expected = ['Red', 'Green', 'Blue'];
+            if (
+              componentValues.length !== expected.length ||
+              componentValues.some((value, index) => value !== expected[index])
+            ) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN Process /Components must be exactly [/Red /Green /Blue] for /DeviceRGB (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
+                objectRef: input.location,
+              });
+            }
+          } else if (processCs?.kind === 'array') {
+            // ICCBased CMYK (validated above as 4-channel) must also list four
+            // components; names for ICCBased are profile-defined, but count and
+            // uniqueness must match the process colour space.
+            const iccValid = isStandaloneCmykProcessColorSpace(processCs).valid;
+            if (iccValid && componentValues.length !== 4) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN Process /Components must contain 4 colorants for 4-channel CMYK ICCBased (ISO 32000-1 §8.6.6.5 Table 72; got ${componentValues.length})`,
+                objectRef: input.location,
+              });
+            }
+          }
+          for (const procName of processNamesInSpace) {
+            if (!componentValues.includes(procName)) {
+              violations.push({
+                ruleId: 'R-CS-DEVICEN',
+                message: `DeviceN Process /Components is missing process colorant "${procName}" (ISO 32000-1 §8.6.6.5 Table 72)`,
+                objectRef: input.location,
+              });
             }
           }
         }

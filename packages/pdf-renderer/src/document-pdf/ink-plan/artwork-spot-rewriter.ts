@@ -76,16 +76,7 @@ export type ArtworkSpotRewriteResult = {
 /* Internal constants                                                   */
 /* ------------------------------------------------------------------ */
 
-/** Canonical process colourant order used for `/PrintingOrder` and NChannel spaces. */
-const PROCESS_ORDER: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
-
-/** Process colourant → CMYK channel index (0..3). */
-const PROCESS_CHANNEL: Readonly<Record<string, 0 | 1 | 2 | 3>> = {
-  Cyan: 0,
-  Magenta: 1,
-  Yellow: 2,
-  Black: 3,
-};
+import { PROCESS_COLORANT_CHANNELS, PROCESS_COLORANT_ORDER } from './process-colorants.js';
 
 /** Number of DeviceCMYK channels. */
 const CMYK_CHANNELS = 4;
@@ -208,7 +199,12 @@ const serializeContentOperations = (operations: readonly ContentOperation[]): Bu
 
 /** Per-resource-key rewrite descriptor applied to `cs`/`CS` + `scn`/`SCN` operators. */
 type ContentColorRewrite =
-  | { kind: 'to-process'; signature: string; toCmyk: (tints: number[]) => [number, number, number, number] }
+  | {
+      kind: 'to-process';
+      signature: string;
+      channels: number;
+      toCmyk: (tints: number[]) => [number, number, number, number];
+    }
   | { kind: 'devicen'; signature: string; toOperands: (tints: number[]) => number[] };
 
 /** Colour rewrite scope: decoded resource key → rewrite descriptor. */
@@ -301,7 +297,17 @@ const rewriteContentOperations = (
         const rewrite = scope.get(operand.value);
         if (rewrite !== undefined) {
           if (rewrite.kind === 'to-process') {
-            // Drop the resource selection; the following scn/SCN becomes k/K.
+            // ISO 32000-1 §8.6.8 Table 74: cs/CS selects the initial colour of
+            // the new colour space. Separation/DeviceN initial colour is all
+            // components 1.0 (100% tint), so emit k/K immediately; subsequent
+            // scn/SCN operators still map to k/K while this state is active.
+            const initialTints = Array.from({ length: rewrite.channels }, () => 1);
+            const cmyk = rewrite.toCmyk(initialTints);
+            out.push({
+              kind: 'operator',
+              name: name === 'cs' ? 'k' : 'K',
+              operands: cmyk.map((value) => ({ kind: 'number', value })),
+            });
             state = { ...state, [target]: rewrite };
             changed = true;
             continue;
@@ -323,6 +329,17 @@ const rewriteContentOperations = (
         }
       }
       state = { ...state, [target]: null };
+      out.push(op);
+      continue;
+    }
+
+    if (name === 'sc' || name === 'SC') {
+      const rewrite = name === 'sc' ? state.fill : state.stroke;
+      if (rewrite !== null) {
+        throw new Error(
+          'artworkSpotRewriter: sc/SC is not valid for a rewritten Separation/DeviceN colour space; use scn/SCN',
+        );
+      }
       out.push(op);
       continue;
     }
@@ -750,6 +767,74 @@ const preScanResources = (
       else if (shading instanceof PDFDict) scanShading(shading);
     }
   }
+  const extGStates = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+  if (extGStates !== undefined) {
+    for (const rawValue of extGStates.values()) {
+      const gs = deref(state.doc, rawValue);
+      if (!(gs instanceof PDFDict)) continue;
+      const smask = deref(state.doc, gs.get(PDFName.of('SMask')));
+      if (!(smask instanceof PDFDict)) continue;
+      const gRaw = smask.get(PDFName.of('G'));
+      if (gRaw === undefined) continue;
+      const group = deref(state.doc, gRaw);
+      if (!(group instanceof PDFRawStream)) continue;
+      if (gRaw instanceof PDFRef) {
+        const refKey = gRaw.toString();
+        if (visitedStreams.has(refKey)) continue;
+        visitedStreams.add(refKey);
+      }
+      const groupResources = group.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
+      if (groupResources !== undefined) preScanResources(state, groupResources, visitedStreams, visitedImages);
+    }
+  }
+};
+
+/**
+ * Read-only pre-scan for page annotation appearance streams (`/AP /N|/R|/D`,
+ * including nested appearance-state dictionaries and `/SMask /G` groups).
+ *
+ * @param state - Active rewrite state.
+ * @param page - Page whose `/Annots` are scanned.
+ * @param visitedStreams - Visited Form/Pattern references.
+ * @param visitedImages - Visited Image XObject references.
+ * @returns Nothing.
+ * @throws This function does not throw.
+ */
+const preScanAnnotations = (
+  state: RewriteState,
+  page: ReturnType<PDFDocument['getPages']>[number],
+  visitedStreams: Set<string>,
+  visitedImages: Set<string>,
+): void => {
+  const annots = deref(state.doc, page.node.get(PDFName.of('Annots')));
+  if (!(annots instanceof PDFArray)) return;
+  const scanAppearanceValue = (value: unknown): void => {
+    const resolved = deref(state.doc, value);
+    if (resolved instanceof PDFRawStream) {
+      const ref = value instanceof PDFRef ? value : undefined;
+      if (ref !== undefined) {
+        const refKey = ref.toString();
+        if (visitedStreams.has(refKey)) return;
+        visitedStreams.add(refKey);
+      }
+      const childResources = resolved.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
+      if (childResources !== undefined) preScanResources(state, childResources, visitedStreams, visitedImages);
+      return;
+    }
+    if (resolved instanceof PDFDict) {
+      for (const child of resolved.values()) scanAppearanceValue(child);
+    }
+  };
+  for (let i = 0; i < annots.size(); i += 1) {
+    const annot = deref(state.doc, annots.get(i));
+    if (!(annot instanceof PDFDict)) continue;
+    const ap = deref(state.doc, annot.get(PDFName.of('AP')));
+    if (!(ap instanceof PDFDict)) continue;
+    for (const key of ['N', 'R', 'D'] as const) {
+      const entry = ap.get(PDFName.of(key));
+      if (entry !== undefined) scanAppearanceValue(entry);
+    }
+  }
 };
 
 /**
@@ -890,7 +975,7 @@ const computeDeviceNRebuild = async (
 
   const colorants: PdfDeviceNColorantDefinition[] = [];
   if (hasProcess) {
-    for (const name of PROCESS_ORDER) colorants.push({ name, type: 'process' });
+    for (const name of PROCESS_COLORANT_ORDER) colorants.push({ name, type: 'process' });
   }
   for (const canonical of spotOrder) {
     const def = state.inkPlan.canonicalSeparations.get(canonical);
@@ -919,7 +1004,7 @@ const computeDeviceNRebuild = async (
       classified.forEach((c, index) => {
         const tint = tints[index] ?? 0;
         if (c.kind === 'process') {
-          const channel = PROCESS_CHANNEL[c.canonical];
+          const channel = PROCESS_COLORANT_CHANNELS[c.canonical];
           if (channel !== undefined) factor[channel] *= 1 - tint;
           return;
         }
@@ -992,7 +1077,7 @@ const handleColorSpaceArray = async (
           tint * (cmyk.k / 255),
         ];
       };
-      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature: JSON.stringify(['Separation', canonical]), toCmyk } };
+      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature: JSON.stringify(['Separation', canonical]), channels: 1, toCmyk } };
     }
     const ref = await canonicalSeparationRef(def, canonical, state);
     return { newValue: ref };
@@ -1010,7 +1095,7 @@ const handleColorSpaceArray = async (
         const operands = rebuild.toOperands(tints);
         return [operands[0] ?? 0, operands[1] ?? 0, operands[2] ?? 0, operands[3] ?? 0];
       };
-      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature, toCmyk } };
+      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature, channels: devicen.names.length, toCmyk } };
     }
     const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
     if (rebuild.isIdentityMapping && pdfValuesEqual(state.doc, array, deviceNArray)) {
@@ -1112,9 +1197,13 @@ const handleImageXObject = async (state: RewriteState, ref: PDFRef, stream: PDFR
     const isPureProcess = rebuild.hasProcess && spotCount === 0;
     const newChannels = isPureProcess ? CMYK_CHANNELS : (rebuild.hasProcess ? CMYK_CHANNELS + spotCount : spotCount);
 
-    if (!rebuild.isIdentityMapping) {
-      reencodeImageSamples(state, ref, stream, devicen.names.length, newChannels, rebuild.toOperands);
+    if (rebuild.isIdentityMapping) {
+      // Identity mapping means the image's existing DeviceN names/order already
+      // match the plan: keep its existing ColorSpace reference untouched and
+      // avoid allocating a duplicate DeviceN color space/object.
+      return;
     }
+    reencodeImageSamples(state, ref, stream, devicen.names.length, newChannels, rebuild.toOperands);
     if (isPureProcess) {
       stream.dict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
     } else {
@@ -1187,7 +1276,7 @@ const handleShadingColorSpace = async (
 
 /**
  * Reads an image's `Width`/`Height`/`BitsPerComponent` and rejects unsupported
- * values (non-8/16-bit or missing dimensions).
+ * values (non-1/2/4/8/16-bit or missing dimensions).
  *
  * @param stream - Image XObject stream.
  * @returns Validated width, height, and bits-per-component.
@@ -1201,24 +1290,74 @@ const readImageDimensions = (stream: PDFRawStream): { width: number; height: num
   }
   const rawBpc = stream.dict.lookup(PDFName.of('BitsPerComponent'));
   const bpc = rawBpc instanceof PDFNumber ? rawBpc.asNumber() : DEFAULT_BPC;
-  if (bpc !== 8 && bpc !== 16) {
-    throw new Error(`artworkSpotRewriter: unsupported image BitsPerComponent ${bpc} (only 8/16 supported)`);
+  if (bpc !== 1 && bpc !== 2 && bpc !== 4 && bpc !== 8 && bpc !== 16) {
+    throw new Error(`artworkSpotRewriter: unsupported image BitsPerComponent ${bpc} (only 1/2/4/8/16 supported)`);
   }
   return { width: width.asNumber(), height: height.asNumber(), bpc };
 };
 
 /**
- * Decodes interleaved image samples (8-bit or 16-bit big-endian).
+ * Reads an image's optional `/Decode` array (2 numbers per input channel).
+ * Missing `/Decode` uses the PDF default `[0 1]` for every channel.
+ *
+ * @param stream - Image XObject stream.
+ * @param channels - Number of input channels.
+ * @returns Per-channel `[min, max]` decode ranges.
+ * @throws {Error} On a malformed /Decode array.
+ */
+const readDecodeArray = (stream: PDFRawStream, channels: number): Array<[number, number]> => {
+  const raw = stream.dict.lookup(PDFName.of('Decode'));
+  if (raw === undefined) {
+    return Array.from({ length: channels }, () => [0, 1] as [number, number]);
+  }
+  if (!(raw instanceof PDFArray) || raw.size() !== channels * 2) {
+    throw new Error(`artworkSpotRewriter: image /Decode must be an array of ${channels * 2} numbers`);
+  }
+  const ranges: Array<[number, number]> = [];
+  for (let c = 0; c < channels; c += 1) {
+    const min = raw.lookup(c * 2);
+    const max = raw.lookup(c * 2 + 1);
+    if (!(min instanceof PDFNumber) || !(max instanceof PDFNumber)) {
+      throw new Error('artworkSpotRewriter: image /Decode entries must be numbers');
+    }
+    ranges.push([min.asNumber(), max.asNumber()]);
+  }
+  return ranges;
+};
+
+/**
+ * Decodes interleaved image samples (1/2/4/8/16-bit big-endian packed rows).
  *
  * @param stream - Image XObject stream.
  * @param channels - Number of channels per pixel.
  * @returns Sample values in pixel-major order.
- * @throws {Error} On a decoded byte-length mismatch.
+ * @throws {Error} On a decoded byte-length mismatch or unsupported depth.
  */
 const decodeImageSamples = (stream: PDFRawStream, channels: number): { samples: number[]; bpc: number; width: number; height: number } => {
   const { width, height, bpc } = readImageDimensions(stream);
   const decoded = decodePdfRawStreamBounded(stream);
   const sampleCount = width * height * channels;
+  if (bpc === 1 || bpc === 2 || bpc === 4) {
+    const rowBytes = Math.ceil((width * channels * bpc) / 8);
+    const expectedBytes = rowBytes * height;
+    if (decoded.byteLength !== expectedBytes) {
+      throw new Error(
+        `artworkSpotRewriter: image sample byte length mismatch (expected ${expectedBytes}, got ${decoded.byteLength})`,
+      );
+    }
+    const samples = new Array<number>(sampleCount);
+    const mask = (1 << bpc) - 1;
+    for (let y = 0; y < height; y += 1) {
+      const rowStart = y * rowBytes;
+      for (let x = 0; x < width * channels; x += 1) {
+        const bitOffset = x * bpc;
+        const byte = decoded[rowStart + (bitOffset >> 3)] ?? 0;
+        const shift = 8 - bpc - (bitOffset & 7);
+        samples[y * width * channels + x] = (byte >> shift) & mask;
+      }
+    }
+    return { samples, bpc, width, height };
+  }
   const bytesPerSample = bpc === 16 ? BPC_16_BYTES : 1;
   const expectedBytes = sampleCount * bytesPerSample;
   if (decoded.byteLength !== expectedBytes) {
@@ -1238,8 +1377,8 @@ const decodeImageSamples = (stream: PDFRawStream, channels: number): { samples: 
 
 /**
  * Re-encodes an Image XObject's samples through a per-pixel tint transform,
- * emitting a fresh FlateDecode payload and updating `/ColorSpace` is left to the
- * caller.
+ * preserving 1/2/4/8/16-bit depth and honoring a non-default `/Decode`.
+ * The output uses the default `[0, 1]` decode; the input `/Decode` is removed.
  *
  * @param state - Active rewrite state.
  * @param ref - Indirect reference of the image stream.
@@ -1248,7 +1387,7 @@ const decodeImageSamples = (stream: PDFRawStream, channels: number): { samples: 
  * @param channelsOut - New channel count.
  * @param toOperands - Per-pixel tint transform (normalized 0..1 → 0..1).
  * @returns Nothing.
- * @throws {Error} On unsupported compression/bit-depth/`/Decode`.
+ * @throws {Error} On unsupported bit-depth or malformed `/Decode`.
  */
 const reencodeImageSamples = (
   state: RewriteState,
@@ -1258,26 +1397,39 @@ const reencodeImageSamples = (
   channelsOut: number,
   toOperands: (tints: number[]) => number[],
 ): void => {
-  if (stream.dict.get(PDFName.of('Decode')) !== undefined) {
-    throw new Error('artworkSpotRewriter: spot-colour image with a non-default /Decode is not supported');
-  }
+  const decodeRanges = readDecodeArray(stream, channelsIn);
   const { samples, bpc, width, height } = decodeImageSamples(stream, channelsIn);
   const pixelCount = width * height;
-  const max = bpc === 16 ? 0xffff : 0xff;
+  const max = bpc === 16 ? 0xffff : (2 ** bpc) - 1;
   const out = new Array<number>(pixelCount * channelsOut);
+  const clamp01 = (value: number): number => Math.max(0, Math.min(1, value));
   for (let px = 0; px < pixelCount; px += 1) {
     const tints = new Array<number>(channelsIn);
     for (let c = 0; c < channelsIn; c += 1) {
-      tints[c] = (samples[px * channelsIn + c] ?? 0) / max;
+      const raw = (samples[px * channelsIn + c] ?? 0) / max;
+      const [min, decodeMax] = decodeRanges[c] ?? [0, 1];
+      tints[c] = min + raw * (decodeMax - min);
     }
     const operands = toOperands(tints);
     for (let c = 0; c < channelsOut; c += 1) {
-      out[px * channelsOut + c] = Math.round((operands[c] ?? 0) * max);
+      out[px * channelsOut + c] = Math.round(clamp01(operands[c] ?? 0) * max);
     }
   }
 
   let encoded: Uint8Array;
-  if (bpc === 8) {
+  if (bpc === 1 || bpc === 2 || bpc === 4) {
+    const rowBytes = Math.ceil((width * channelsOut * bpc) / 8);
+    encoded = new Uint8Array(rowBytes * height);
+    for (let y = 0; y < height; y += 1) {
+      const rowStart = y * rowBytes;
+      for (let x = 0; x < width * channelsOut; x += 1) {
+        const sample = out[y * width * channelsOut + x] ?? 0;
+        const bitOffset = x * bpc;
+        const shift = 8 - bpc - (bitOffset & 7);
+        encoded[rowStart + (bitOffset >> 3)] = (encoded[rowStart + (bitOffset >> 3)] ?? 0) | ((sample & max) << shift);
+      }
+    }
+  } else if (bpc === 8) {
     const bytes = new Uint8Array(out.length);
     for (let i = 0; i < out.length; i += 1) bytes[i] = (out[i] ?? 0) & 0xff;
     encoded = bytes;
@@ -1289,6 +1441,7 @@ const reencodeImageSamples = (
   }
 
   replaceStreamContents(state.doc, ref, stream, deflateSync(Buffer.from(encoded)));
+  stream.dict.delete(PDFName.of('Decode'));
   state.changed = true;
 };
 
@@ -1397,6 +1550,105 @@ const processResourceStream = async (
 };
 
 /**
+ * Processes one stream contained in a dictionary (`/SMask /G`, `/AP /N|R|D`)
+ * and updates the dictionary reference when an inherited-scope variant or
+ * direct stream replacement is required.
+ *
+ * @param state - Active rewrite state.
+ * @param container - Owning dictionary whose entry may be replaced.
+ * @param key - Entry key inside `container`.
+ * @param fallbackScope - Scope inherited when the stream has no own `/Resources`.
+ * @returns Nothing.
+ * @throws {Error} On unsupported direct content stream recursion.
+ */
+const processContainedStream = async (
+  state: RewriteState,
+  container: PDFDict,
+  key: PDFName,
+  fallbackScope: ColorRewriteScope,
+): Promise<void> => {
+  const raw = container.get(key);
+  if (raw === undefined) return;
+  if (raw instanceof PDFRef) {
+    const resolved = deref(state.doc, raw);
+    if (resolved instanceof PDFRawStream) {
+      await processResourceStream(state, container, key, raw, resolved, fallbackScope);
+    }
+    return;
+  }
+  const resolved = deref(state.doc, raw);
+  if (!(resolved instanceof PDFRawStream)) return;
+  const copy = PDFRawStream.of(resolved.dict.clone(state.doc.context), resolved.getContents());
+  const copyRef = state.doc.context.register(copy);
+  container.set(key, copyRef);
+  state.changed = true;
+  await processResourceStream(state, container, key, copyRef, copy, fallbackScope);
+};
+
+/**
+ * Processes a page annotation appearance value recursively. `/AP /N`, `/R`,
+ * `/D` may be a single form stream or a dictionary of appearance-state streams.
+ *
+ * @param state - Active rewrite state.
+ * @param value - Appearance value (stream, ref, or state dictionary).
+ * @param container - Owning dictionary for stream entries.
+ * @param key - Entry key in `container`.
+ * @param fallbackScope - Scope inherited by appearance streams without `/Resources`.
+ * @returns Nothing.
+ * @throws {Error} On malformed appearance streams.
+ */
+const processAppearanceValue = async (
+  state: RewriteState,
+  value: unknown,
+  container: PDFDict,
+  key: PDFName,
+  fallbackScope: ColorRewriteScope,
+): Promise<void> => {
+  const resolved = deref(state.doc, value);
+  if (resolved instanceof PDFRawStream) {
+    await processContainedStream(state, container, key, fallbackScope);
+    return;
+  }
+  if (resolved instanceof PDFDict) {
+    for (const [childKey] of resolved.entries()) {
+      await processAppearanceValue(state, resolved.get(childKey), resolved, childKey, fallbackScope);
+    }
+  }
+};
+
+/**
+ * Rewrites page annotation appearance streams (`/Annots[i] /AP /N|/R|/D`)
+ * using the page resource scope as their fallback resources.
+ *
+ * @param state - Active rewrite state.
+ * @param page - Page whose annotations are processed.
+ * @param pageScope - Page-level colour rewrite scope.
+ * @returns Nothing.
+ * @throws {Error} On unsupported appearance stream content.
+ */
+const processPageAnnotations = async (
+  state: RewriteState,
+  page: ReturnType<PDFDocument['getPages']>[number],
+  pageScope: ColorRewriteScope,
+): Promise<void> => {
+  const annots = deref(state.doc, page.node.get(PDFName.of('Annots')));
+  if (!(annots instanceof PDFArray)) return;
+  for (let i = 0; i < annots.size(); i += 1) {
+    const annot = deref(state.doc, annots.get(i));
+    if (!(annot instanceof PDFDict)) continue;
+    const apValue = annot.get(PDFName.of('AP'));
+    const ap = deref(state.doc, apValue);
+    if (!(ap instanceof PDFDict)) continue;
+    for (const key of ['N', 'R', 'D'] as const) {
+      const entry = ap.get(PDFName.of(key));
+      if (entry !== undefined) {
+        await processAppearanceValue(state, entry, ap, PDFName.of(key), pageScope);
+      }
+    }
+  }
+};
+
+/**
  * Processes a `/Resources` dictionary: canonicalizes/rewrites its `/ColorSpace`
  * entries and recurses into Form XObjects, tiling/shading Patterns, and
  * Shadings. Returns the resource-key rewrite scope for content streams that use
@@ -1489,6 +1741,18 @@ const processResources = async (
     }
   }
 
+  const extGStates = resources.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+  if (extGStates !== undefined) {
+    for (const rawValue of extGStates.values()) {
+      const gs = deref(state.doc, rawValue);
+      if (!(gs instanceof PDFDict)) continue;
+      const smask = deref(state.doc, gs.get(PDFName.of('SMask')));
+      if (smask instanceof PDFDict) {
+        await processContainedStream(state, smask, PDFName.of('G'), scope);
+      }
+    }
+  }
+
   return scope;
 };
 
@@ -1567,8 +1831,10 @@ export const rewriteArtworkSpots = async (
     const preScanImages = new Set<string>();
     for (const page of doc.getPages()) {
       const resources = page.node.Resources();
-      if (resources === undefined) continue;
-      preScanResources(state, resources, preScanStreams, preScanImages);
+      if (resources !== undefined) {
+        preScanResources(state, resources, preScanStreams, preScanImages);
+      }
+      preScanAnnotations(state, page, preScanStreams, preScanImages);
     }
     await state.labResolver.flush();
 
@@ -1577,6 +1843,7 @@ export const rewriteArtworkSpots = async (
       if (resources === undefined) continue;
       const scope = await processResources(state, resources);
       processContentStreams(state, page.node.get(PDFName.of('Contents')), scope);
+      await processPageAnnotations(state, page, scope);
     }
 
     return { changed: state.changed };

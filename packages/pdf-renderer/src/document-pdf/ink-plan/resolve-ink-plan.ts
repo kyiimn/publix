@@ -17,6 +17,7 @@
 
 import {
   FORBIDDEN_ALIAS_TARGETS,
+  clampTintPercent,
   type CMYKColor,
   type InkManagerConfig,
   type InkType,
@@ -74,16 +75,7 @@ export type ResolvedInkPlan = {
   resolveSpec(spec: PrintColorSpec): ResolvedPdfColor;
 };
 
-/** Canonical process colourant order used for `/PrintingOrder` and DeviceN process channels. */
-const PROCESS_COLORANT_ORDER: readonly string[] = ['Cyan', 'Magenta', 'Yellow', 'Black'];
-
-/** Maps a process colourant name to its CMYK channel index (0..3). */
-const PROCESS_COLORANT_CHANNELS: Readonly<Record<string, 0 | 1 | 2 | 3>> = {
-  Cyan: 0,
-  Magenta: 1,
-  Yellow: 2,
-  Black: 3,
-};
+import { PROCESS_COLORANT_CHANNELS, PROCESS_COLORANT_ORDER } from './process-colorants.js';
 
 /** Number of DeviceCMYK channels. */
 const CMYK_CHANNEL_COUNT = 4;
@@ -154,8 +146,7 @@ export class InkAliasCycleError extends Error {
  * @returns Clamped tint in `[0, 100]`.
  * @throws This function does not throw.
  */
-const clampTint = (tint: number): number =>
-  Number.isFinite(tint) ? Math.max(TINT_MIN, Math.min(TINT_MAX, tint)) : TINT_MIN;
+const clampTint = (tint: number): number => clampTintPercent(tint);
 
 /**
  * Resolves the CMYK channel index (0..3) of a process colourant name.

@@ -322,6 +322,10 @@ NativeRasterResult RenderNativeCmykPam(const std::vector<uint8_t>& pdf_bytes,
     return res;
   }
   const std::string eff_icc = EffectiveIccPath(icc_path);
+  if (eff_icc.empty()) {
+    res.error = "Missing CMYK ICC profile for PDF/X-1a rasterization";
+    return res;
+  }
   // PrepareInputPdf guarantees a 1-page PDF; omit -dFirstPage/-dLastPage
   // (GS 10.00.0 tiffsep blanks solid spot plates when page filters are set).
   std::vector<std::string> args = {
@@ -370,6 +374,10 @@ NativeRasterResult RenderNativeSpotTiffSep(
     return res;
   }
   const std::string eff_icc = EffectiveIccPath(icc_path);
+  if (eff_icc.empty()) {
+    res.error = "Missing CMYK ICC profile for PDF/X-1a rasterization";
+    return res;
+  }
   // PrepareInputPdf guarantees a 1-page PDF; omit -dFirstPage/-dLastPage
   // (GS 10.00.0 tiffsep blanks solid spot plates when page filters are set).
   std::vector<std::string> args = {

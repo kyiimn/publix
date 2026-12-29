@@ -121,6 +121,9 @@ struct Region {
   bool is_nchannel = false;
   std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
   std::map<std::string, double> spot_tints;
+  // Overprint state of the opaque topmost source object (WU-10-17).
+  bool overprint = false;
+  int overprint_mode = 0;
 };
 
 /// Decomposes filled objects into atomic regions, compositing each face's
