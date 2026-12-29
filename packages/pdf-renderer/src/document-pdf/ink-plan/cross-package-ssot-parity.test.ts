@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { FORBIDDEN_ALIAS_TARGETS, type LabColor } from '@publix/core';
+import {
+  FORBIDDEN_ALIAS_TARGETS,
+  getEncodedPdfNameByteLength,
+  isSpotSwatch,
+  isValidMixedInkSpotComponent,
+  isValidSpotPlateName,
+  validateSwatchGraph,
+  type BaseColorSwatch,
+  type LabColor,
+} from '@publix/core';
 import {
   applyTintToRgb as imagingApplyTintToRgb,
   blendSubtractiveInksToRgb as imagingBlendSubtractiveInksToRgb,
+  encodePdfSpotName,
   labD50ToSrgb as imagingLabD50ToSrgb,
 } from '@publix/imaging';
 import {
@@ -15,6 +25,7 @@ import {
   type InkManagerConfig,
 } from 'layout-element/engine';
 import { mergeInkManagers } from './merge-ink-manager.js';
+import { resolveInkPlan } from './resolve-ink-plan.js';
 
 const LAB_VECTORS: LabColor[] = [
   { l: 100, a: 0, b: 0 },
@@ -139,5 +150,70 @@ describe('cross-package SSOT parity', () => {
     expect(synced.inkManager).toEqual(expected);
     expect(merged).toEqual(expected);
     expect(synced.inkManager).toEqual(merged);
+  });
+
+  it('keeps encoded PDF Name length and isValidSpotPlateName in parity across core, imaging, and pdf-renderer (P20-T16)', async () => {
+    const lengthVectors = [
+      'PANTONE 185 C',
+      'A'.repeat(127),
+      'A'.repeat(128),
+      'Spot(1) [2] <3> {4} %5 /6 #7',
+      '가'.repeat(14),
+      '가'.repeat(15),
+      '🎨Spot',
+    ];
+    for (const raw of lengthVectors) {
+      expect(getEncodedPdfNameByteLength(raw)).toBe(
+        Buffer.byteLength(encodePdfSpotName(raw), 'ascii'),
+      );
+    }
+
+    const plateVectors = [
+      '[Registration]',
+      '[Black]',
+      '[None]',
+      '[Paper]',
+      'default',
+      '__proto__',
+      'constructor',
+      'prototype',
+      '가'.repeat(14),
+      '가'.repeat(15),
+      'A'.repeat(127),
+      'A'.repeat(128),
+    ];
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    for (const name of plateVectors) {
+      const expectedValid = isValidSpotPlateName(name);
+      const swatch: BaseColorSwatch = {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 255, k: 0 },
+        spotName: name,
+      };
+      const set = { MySpot: swatch };
+      expect(validateSwatchGraph(set).length === 0).toBe(expectedValid);
+      expect(isSpotSwatch('MySpot', set)).toBe(expectedValid);
+      expect(isValidMixedInkSpotComponent(set, 'MySpot')).toBe(expectedValid);
+
+      const planPromise = resolveInkPlan({
+        pages: [[{
+          type: 'rect',
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          colorSpec: { kind: 'spot', spotName: name, tint: 100, alternate: alt },
+        } as unknown as Parameters<typeof resolveInkPlan>[0]['pages'][number][number]]],
+        spotColorPolicy: 'preserve',
+        pdfStandard: 'PDFX4',
+      });
+      if (expectedValid) {
+        await expect(planPromise).resolves.toBeDefined();
+      } else {
+        await expect(planPromise).rejects.toThrow();
+      }
+    }
   });
 });

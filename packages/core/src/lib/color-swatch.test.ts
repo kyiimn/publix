@@ -294,15 +294,59 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     } as unknown as TintColorSwatch) as Record<string, unknown>;
     expect('extra' in tint).toBe(false);
 
-    const labArr = sanitizeSwatchForSerialization({
-      kind: 'base',
-      colorType: 'spot',
-      colorModel: 'lab',
-      cmyk: { c: 0, m: 0, y: 0, k: 0 },
-      lab: [50, 10, -20],
-      spotName: 'LabArr',
-    } as unknown as BaseColorSwatch) as Record<string, unknown>;
-    expect('lab' in labArr).toBe(false);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        cmyk: { c: 0, m: 0, y: 0, k: 0 },
+        lab: [50, 10, -20],
+        spotName: 'LabArr',
+      } as unknown as BaseColorSwatch),
+    ).toThrow(RangeError);
+  });
+
+  it('rejects non-finite/out-of-range lab and solidity in sanitize and invalid entries in normalize (P20-T06, P20-T07)', () => {
+    for (const badLab of [
+      { l: Number.NaN, a: 0, b: 0 },
+      { l: 50, a: Number.POSITIVE_INFINITY, b: 0 },
+      { l: 101, a: 0, b: 0 },
+      { l: 50, a: -129, b: 0 },
+    ]) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'lab',
+          lab: badLab,
+          spotName: 'BadLab',
+        } as unknown as BaseColorSwatch),
+      ).toThrow(RangeError);
+    }
+    for (const badSolidity of [Number.NaN, Number.POSITIVE_INFINITY, -0.1, 1.1]) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 0, k: 0 },
+          solidity: badSolidity,
+          spotName: 'BadSolidity',
+        }),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        spotName: 'MissingLab',
+      } as unknown as BaseColorSwatch),
+    ).toThrow(RangeError);
+
+    expect(() => normalizeSwatchEntry({ c: Number.NaN, m: 0, y: 0, k: 0 })).toThrow(RangeError);
+    expect(() => normalizeSwatchEntry(null as unknown as ColorSwatchEntry)).toThrow(RangeError);
+    expect(() => normalizeSwatchEntry({} as unknown as ColorSwatchEntry)).toThrow(RangeError);
   });
 
   it('throws RangeError on missing/invalid base cmyk while allowing omitted cmyk for Lab (WU-P18-04 / W3-L3)', () => {

@@ -296,7 +296,7 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
  *
  * @param entry - Legacy or discriminated swatch entry.
  * @returns Normalized `BaseColorSwatch`, `TintColorSwatch`, or `MixedInkColorSwatch`.
- * @throws This function does not throw.
+ * @throws {RangeError} When `entry` is neither a valid legacy CMYK color nor a discriminated swatch.
  *
  * @example
  * ```ts
@@ -307,15 +307,23 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
 export const normalizeSwatchEntry = (
   entry: ColorSwatchEntry,
 ): BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch => {
-  if (!isLegacyCmykColor(entry)) {
+  if (isLegacyCmykColor(entry)) {
+    return {
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: entry.c, m: entry.m, y: entry.y, k: entry.k },
+    };
+  }
+  if (
+    typeof entry === 'object' &&
+    entry !== null &&
+    'kind' in entry &&
+    (entry.kind === 'base' || entry.kind === 'tint' || entry.kind === 'mixed-ink')
+  ) {
     return entry;
   }
-  return {
-    kind: 'base',
-    colorType: 'process',
-    colorModel: 'cmyk',
-    cmyk: { c: entry.c, m: entry.m, y: entry.y, k: entry.k },
-  };
+  throw new RangeError('Swatch entry must be a valid legacy CMYK color or discriminated swatch with kind');
 };
 
 /**
@@ -446,6 +454,9 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   if (entry.colorModel !== 'lab' && entry.cmyk === undefined) {
     throw new RangeError('Base swatch cmyk must contain finite c, m, y, k values');
   }
+  if (entry.colorModel === 'lab' && entry.lab === undefined) {
+    throw new RangeError('Lab base swatch requires a finite lab value');
+  }
   const validCmyk = hasValidCmyk(entry.cmyk);
 
   const normalizedBase: Record<string, unknown> = {};
@@ -470,9 +481,28 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
       continue;
     }
     if (key === 'lab') {
-      const cleanedLab = pickAllowedPlainObject(rawRecord.lab, ALLOWED_LAB_KEYS);
-      if (cleanedLab !== undefined) {
-        normalizedBase.lab = cleanedLab;
+      const rawLab = rawRecord.lab;
+      if (rawLab !== undefined) {
+        const cleanedLab = pickAllowedPlainObject(rawLab, ALLOWED_LAB_KEYS);
+        if (
+          cleanedLab === undefined ||
+          typeof cleanedLab.l !== 'number' || !Number.isFinite(cleanedLab.l) || cleanedLab.l < 0 || cleanedLab.l > 100 ||
+          typeof cleanedLab.a !== 'number' || !Number.isFinite(cleanedLab.a) || cleanedLab.a < -128 || cleanedLab.a > 127 ||
+          typeof cleanedLab.b !== 'number' || !Number.isFinite(cleanedLab.b) || cleanedLab.b < -128 || cleanedLab.b > 127
+        ) {
+          throw new RangeError('Base swatch lab must contain finite l (0–100) and a, b (-128–127) values');
+        }
+        normalizedBase.lab = { l: cleanedLab.l, a: cleanedLab.a, b: cleanedLab.b };
+      }
+      continue;
+    }
+    if (key === 'solidity') {
+      const rawSolidity = rawRecord.solidity;
+      if (rawSolidity !== undefined) {
+        if (typeof rawSolidity !== 'number' || !Number.isFinite(rawSolidity) || rawSolidity < 0 || rawSolidity > 1) {
+          throw new RangeError('Base swatch solidity must be a finite number in 0–1');
+        }
+        normalizedBase.solidity = rawSolidity;
       }
       continue;
     }

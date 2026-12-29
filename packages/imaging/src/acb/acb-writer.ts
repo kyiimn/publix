@@ -276,6 +276,12 @@ const resolveEntryName = (entry: { name: unknown; isSpacer?: boolean }): string 
       `Spacer entry must have an empty name (got "${name}")`,
     );
   }
+  if (entry.isSpacer !== true && name.length === 0) {
+    throw new AcbError(
+      'INVALID_BOOK_FIELD',
+      'Non-spacer entry must have a non-empty name (set isSpacer: true for spacer entries)',
+    );
+  }
   return name;
 };
 
@@ -488,6 +494,9 @@ const writeLabEntry = (state: AcbWriteState, entry: AcbLabColorEntry): void => {
  * ```
  */
 export const serializeAcb = (book: AcbColorBook): Uint8Array => {
+  if (typeof book !== 'object' || book === null) {
+    throw new AcbError('INVALID_BOOK_FIELD', 'ACB color book must be a non-null object');
+  }
   if (book.version !== ACB_VERSION) {
     throw new AcbError(
       'UNSUPPORTED_VERSION',

@@ -1085,3 +1085,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`pdf-units`, `spot-color-space`, `acb-parser`, `acb-writer`, `lab-conversion`, `icc-profile`, `icc-transform`) **234/234 PASS**
 * `@publix/pdf-renderer`: `tsc --noEmit` PASS, `resolve-ink-plan.test.ts` **52/52 PASS**
 
+---
+
+## Patch 20 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/color/icc-transform.ts`, `packages/imaging/src/pdf/spot-color-space.ts`, `packages/pdf-renderer/src/document-pdf/ink-plan/cross-package-ssot-parity.test.ts`
+* `P20-T08` (`H-5`): `transformRgbPlanesToCmykWithIcc` / `transformRgbToLabWithIccSync` `VALID_SOURCE_ICC_DEVICE_CLASSES` 화이트리스트 검증(`link`/`nmcl`/`abst` 차단).
+* `P20-T09` (`M-4`): `toMagickIccArg`로 모든 ImageMagick `-profile` 인자에 `icc:` 접두어 일관화.
+* `P20-T10` (`M-5`): `assertFiniteLab` / `assertFiniteCmyk` / `transformRgbToLabWithIccSync` null·비객체 `INVALID_INPUT` 가드.
+* `P20-T11` (`H-6`): `resolveSpotColorant` `alternate.cmyk` vs `colorant.cmyk` 불일치 `RangeError` 차단.
+* `P20-T12` (`H-7`): `separationSignature`에서 `solidity`/`inkType` 분리하고 `recordedSolidities`·`colorant.solidity`·`def.solidities` 일관 검증 및 `hasOrder` 시 병합 방출.
+* `P20-T13` (`M-6`): `deviceNSignature`에서 `?? 0` 제거 및 `undefined`/`NaN`/`Infinity` 고유 직렬화로 캐시 우회 차단.
+* `P20-T16`: 교차 패키지 `getEncodedPdfNameByteLength`·`isValidSpotPlateName` 패리티 테스트 확장.
+

@@ -305,11 +305,18 @@ describe('createPdfColorSpaceFactory', () => {
       }),
     ).toThrow('Conflicting');
 
+    // First explicit solidity=0.5 alongside undefined is allowed (not a conflict, P20-T12)
+    factory.getSeparationRef({
+      spotName: 'PANTONE 185 C',
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
+      solidity: 0.5,
+    });
+    // Conflicting explicit solidity=0.9 throws
     expect(() =>
       factory.getSeparationRef({
         spotName: 'PANTONE 185 C',
         alternate: { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } },
-        solidity: 0.5,
+        solidity: 0.9,
       }),
     ).toThrow('Conflicting');
   });
@@ -1212,5 +1219,83 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     expect(() =>
       factory.getSeparationRef({ spotName: 'SpotA', alternate: alt2 }),
     ).not.toThrow();
+  });
+
+  it('rejects conflicting alternate.cmyk vs cmyk, merges colorant.solidity with solidities, and separates solidity from separationSignature (P20-T11, P20-T12, P20-T13)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const altA = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const altB = { model: 'cmyk' as const, cmyk: { c: 255, m: 0, y: 0, k: 0 } };
+
+    // P20-T11: conflicting alternate.cmyk vs colorant.cmyk
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [{ name: 'MismatchSpot', type: 'spot', alternate: altA, cmyk: altB.cmyk }],
+      }),
+    ).toThrow(RangeError);
+
+    // P20-T12: colorant.solidity vs solidities conflict
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [{ name: 'SolSpot', type: 'spot', alternate: altA, solidity: 0.8 }],
+        printingOrder: ['SolSpot'],
+        solidities: { SolSpot: 0.2 },
+      }),
+    ).toThrow(RangeError);
+
+    // P20-T12: registerSeparation with solidity=0.5 + DeviceN with same alternate & solidity=0.5 succeeds
+    const page = doc.addPage([100, 100]);
+    const registry = createPdfColorSpaceRegistry(page, { factory });
+    registry.registerSeparation({ spotName: 'SharedSpot', alternate: altA, solidity: 0.5 });
+    expect(() =>
+      registry.registerDeviceN({
+        colorants: [{ name: 'SharedSpot', type: 'spot', alternate: altA }],
+        printingOrder: ['SharedSpot'],
+        solidities: { SharedSpot: 0.5 },
+      }),
+    ).not.toThrow();
+
+    // P20-T12: conflicting solidity across registerSeparation and registerDeviceN throws
+    expect(() =>
+      registry.registerDeviceN({
+        colorants: [{ name: 'SharedSpot', type: 'spot', alternate: altA }],
+        printingOrder: ['SharedSpot'],
+        solidities: { SharedSpot: 0.9 },
+      }),
+    ).toThrow(/Conflicting/);
+
+    // P20-T12: printingOrder + colorant.solidity (without solidities map) emits /Solidities
+    const csKey = registry.registerDeviceN({
+      colorants: [{ name: 'MergedSol', type: 'spot', alternate: altA, solidity: 0.6 }],
+      printingOrder: ['MergedSol'],
+    });
+    const csDict = page.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const devNArr = doc.context.lookup(csDict?.get(csKey) as PDFRef, PDFArray);
+    const hints = devNArr.lookup(4, PDFDict).lookup(PDFName.of('MixingHints'), PDFDict);
+    expect(hints.lookup(PDFName.of('Solidities'), PDFDict).lookup(PDFName.of('MergedSol'), PDFNumber).asNumber()).toBe(0.6);
+
+    // P20-T13: undefined/NaN solidity must NOT hit cached solidities: { SpotA: 0 }
+    const doc2 = await PDFDocument.create();
+    const page2 = doc2.addPage([100, 100]);
+    const reg2 = createPdfColorSpaceRegistry(page2);
+    reg2.registerDeviceN({
+      colorants: [{ name: 'SpotCache', type: 'spot', alternate: altA }],
+      printingOrder: ['SpotCache'],
+      solidities: { SpotCache: 0 },
+    });
+    expect(() =>
+      reg2.registerDeviceN({
+        colorants: [{ name: 'SpotCache', type: 'spot', alternate: altA }],
+        printingOrder: ['SpotCache'],
+        solidities: { SpotCache: undefined as unknown as number },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      reg2.registerDeviceN({
+        colorants: [{ name: 'SpotCache', type: 'spot', alternate: altA }],
+        printingOrder: ['SpotCache'],
+        solidities: { SpotCache: Number.NaN },
+      }),
+    ).toThrow(RangeError);
   });
 });

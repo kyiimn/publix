@@ -338,6 +338,15 @@ const resolveSpotColorant = (colorant: PdfDeviceNColorantDefinition): ResolvedSp
   if (alternate === undefined) {
     throw new Error(`DeviceN spot colourant "${colorant.name}" requires alternate or cmyk`);
   }
+  if (alternate.model === 'cmyk' && colorant.cmyk !== undefined) {
+    const a = alternate.cmyk;
+    const b = colorant.cmyk;
+    if (a.c !== b.c || a.m !== b.m || a.y !== b.y || a.k !== b.k) {
+      throw new RangeError(
+        `DeviceN spot colourant "${colorant.name}" has conflicting alternate.cmyk (${a.c},${a.m},${a.y},${a.k}) and cmyk (${b.c},${b.m},${b.y},${b.k})`,
+      );
+    }
+  }
   const cmyk: CMYKColor | undefined = colorant.cmyk
     ?? (alternate.model === 'cmyk' ? alternate.cmyk : undefined);
   if (cmyk === undefined) {
@@ -347,7 +356,9 @@ const resolveSpotColorant = (colorant: PdfDeviceNColorantDefinition): ResolvedSp
 };
 
 /**
- * Canonical conflict signature for a `/Separation` definition.
+ * Canonical conflict signature for a `/Separation` definition (ISO 15930-7 §6.4.3.4).
+ * Compares only the PDF `/Separation` alternateSpace/tintTransform, not metadata
+ * like `solidity` or `inkType` (tracked separately in `recordedSolidities`).
  *
  * @param def - Separation definition.
  * @returns Deterministic signature string.
@@ -355,14 +366,12 @@ const resolveSpotColorant = (colorant: PdfDeviceNColorantDefinition): ResolvedSp
  */
 const separationSignature = (
   def: PdfSeparationDefinition,
-  profile: PdfSpotProfile = 'pdfx4',
+  _profile: PdfSpotProfile = 'pdfx4',
 ): string => {
   const alt = def.alternate;
-  const altSig = alt.model === 'cmyk'
+  return alt.model === 'cmyk'
     ? `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`
     : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
-  if (profile === 'pdfx1a') return altSig;
-  return `${altSig}|solidity=${def.solidity ?? ''}|inkType=${def.inkType ?? ''}`;
 };
 
 /**
@@ -568,7 +577,10 @@ const deviceNSignature = (
       ? null
       : Object.keys(hints.solidities)
         .sort()
-        .map((name) => [name, hints.solidities?.[name] ?? 0]);
+        .map((name) => {
+          const v = hints.solidities?.[name];
+          return [name, typeof v === 'number' && Number.isFinite(v) ? v : `__invalid__:${String(v)}`];
+        });
   const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
     if (profile !== "pdfx1a") {
       return [
@@ -647,6 +659,14 @@ export const createPdfColorSpaceFactory = (
     if (existing !== undefined && existing.signature !== signature) {
       throw new Error(`Conflicting /Separation definition for spot colour "${def.spotName}"`);
     }
+    if (profile !== 'pdfx1a' && def.solidity !== undefined) {
+      const prevSolidity = recordedSolidities.get(def.spotName);
+      if (prevSolidity !== undefined && prevSolidity !== def.solidity) {
+        throw new Error(
+          `Conflicting solidity value for "${def.spotName}" across /Separation and /MixingHints (ISO 15930-7 §6.4.3.4)`,
+        );
+      }
+    }
     return signature;
   };
 
@@ -654,11 +674,17 @@ export const createPdfColorSpaceFactory = (
     const signature = assertSeparationCompatible(def);
     const existing = separations.get(def.spotName);
     if (existing !== undefined) {
+      if (profile !== 'pdfx1a' && def.solidity !== undefined) {
+        recordedSolidities.set(def.spotName, def.solidity);
+      }
       return existing.ref;
     }
     const array = buildSeparationArray(doc, def);
     const ref = doc.context.register(array);
     separations.set(def.spotName, { ref, signature });
+    if (profile !== 'pdfx1a' && def.solidity !== undefined) {
+      recordedSolidities.set(def.spotName, def.solidity);
+    }
     return ref;
   };
 
@@ -738,7 +764,24 @@ export const createPdfColorSpaceFactory = (
     if (profile !== 'pdfx1a') {
       const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
       const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
-      const hasSolidities = solidities !== undefined && Object.keys(solidities).length > 0;
+      const explicitSolidities = solidities ?? {};
+      const hasExplicitSolidities = Object.keys(explicitSolidities).length > 0;
+      const mergedSolidities: Record<string, number> = { ...explicitSolidities };
+      for (const spotDef of spotColorantDefs) {
+        if (spotDef.solidity === undefined) continue;
+        const explicit = Object.prototype.hasOwnProperty.call(explicitSolidities, spotDef.spotName)
+          ? explicitSolidities[spotDef.spotName]
+          : undefined;
+        if (explicit !== undefined && explicit !== spotDef.solidity) {
+          throw new RangeError(
+            `Conflicting solidity for DeviceN colorant "${spotDef.spotName}": colorant.solidity=${spotDef.solidity} vs solidities[${spotDef.spotName}]=${explicit}`,
+          );
+        }
+        if (hasOrder && explicit === undefined) {
+          mergedSolidities[spotDef.spotName] = spotDef.solidity;
+        }
+      }
+      const hasSolidities = hasExplicitSolidities || (hasOrder && Object.keys(mergedSolidities).length > 0);
       if (hasOrder) {
         const seenOrder = new Set<string>();
         for (const name of printingOrder) {
@@ -774,7 +817,7 @@ export const createPdfColorSpaceFactory = (
         }
       }
       if (hasSolidities) {
-        for (const [name, value] of Object.entries(solidities ?? {})) {
+        for (const [name, value] of Object.entries(mergedSolidities)) {
           validateSpotColorantName(name, 'DeviceN Solidities');
           if (!Number.isFinite(value) || value < 0 || value > 1) {
             throw new RangeError(
@@ -789,13 +832,13 @@ export const createPdfColorSpaceFactory = (
           }
           pendingSolidities.push([name, value]);
         }
-        if (!hasOrder) {
+        if (!hasOrder && hasExplicitSolidities) {
           throw new Error(
             'DeviceN MixingHints /Solidities requires /PrintingOrder (ISO 32000-1 Table 73)',
           );
         }
       }
-      resolvedMixingHints = { hasOrder, hasSolidities, printingOrder, solidities };
+      resolvedMixingHints = { hasOrder, hasSolidities, printingOrder, solidities: hasSolidities ? mergedSolidities : solidities };
     }
 
     // Pre-validate every spot /Separation compatibility BEFORE registering tintStream or

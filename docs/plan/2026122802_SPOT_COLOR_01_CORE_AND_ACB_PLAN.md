@@ -876,3 +876,24 @@ pnpm --dir packages/pdf-renderer test
 ### 검증 결과
 * `@publix/core`: `tsc --noEmit` PASS, `vitest` **128/128 PASS**
 * `@publix/dtp-dto`: `tsc --noEmit` PASS, `output-job.schema.test.ts` **10/10 PASS**
+
+---
+
+## Patch 20 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `a2eb678d`
+* **대상**: `@publix/core` (`color-swatch-graph.ts`, `color-swatch.ts`), `@publix/imaging` (`icc-transform.ts`, `spot-color-space.ts`, `acb-writer.ts`), 교차 패리티 테스트
+
+### 적용 내역 (`P20-T01` ~ `P20-T16`)
+* **Phase A (`@publix/core`)**:
+  * `P20-T01` (`H-2`): `MAX_PDF_NAME_ENCODED_BYTES = 127` 및 `TextEncoder` 기반 `getEncodedPdfNameByteLength` SSOT 추가·export.
+  * `P20-T02` (`H-1`, `H-2`): `isValidSpotPlateName` 127바이트 적용 및 `validateBaseSwatch`/`isValidMixedInkSpotComponent`/`isSpotEntry` SSOT 통합.
+  * `P20-T03` (`H-3`): `validateSwatchGraph` Base 별색 스와치 간 중복 `spotName` 충돌 탐지(`duplicate-spot-plate-name`).
+  * `P20-T04` (`H-4`): `isSpotEntry` Tint 분기 비재귀화(직접 Base 부모만 허용).
+  * `P20-T05` (`M-3`): 비별색 키 공백/패딩, `process+spotName` 모순, `description`/`linkedExternal`/`groupId` 타입, `validateMixedInkGroups` `id`/`name` 금지 키·패딩 검증 추가.
+  * `P20-T06` (`M-1`): `sanitizeSwatchForSerialization` 비유한/범위 외 `lab`·`solidity` 및 Lab 누락 `RangeError` 차단.
+  * `P20-T07` (`M-2`): `normalizeSwatchEntry` 비정상 레거시/비객체 `RangeError` 차단.
+* **Phase B (`icc-transform.ts`)**: `P20-T08` (`H-5`) `VALID_SOURCE_ICC_DEVICE_CLASSES` 화이트리스트 검증, `P20-T09` (`M-4`) `toMagickIccArg` `icc:` 접두어 일관화, `P20-T10` (`M-5`) null/비객체 입력 `INVALID_INPUT` 가드.
+* **Phase C (`spot-color-space.ts`)**: `P20-T11` (`H-6`) `alternate.cmyk` vs `colorant.cmyk` 불일치 차단, `P20-T12` (`H-7`) `separationSignature` 메타데이터 분리 및 `recordedSolidities`/`colorant.solidity`/`def.solidities` 일관 검증·병합, `P20-T13` (`M-6`) `deviceNSignature` 비유한/`undefined` solidity 고유 직렬화.
+* **Phase D (`acb-writer.ts`)**: `P20-T14` (`M-7`) `isSpacer !== true` 빈 이름 차단, `P20-T15` (`L-1`) `serializeAcb` 최상위 null/비객체 가드.
+* **Phase E (`P20-T16`)**: `packages/pdf-renderer/src/document-pdf/ink-plan/cross-package-ssot-parity.test.ts`에 `getEncodedPdfNameByteLength`·`isValidSpotPlateName` 전수 패리티 테스트 확장.

@@ -13,7 +13,9 @@ import {
   type TintColorSwatch,
 } from './color-swatch.js';
 import {
+  MAX_PDF_NAME_ENCODED_BYTES,
   collectSwatchDependents,
+  getEncodedPdfNameByteLength,
   isSpotSwatch,
   isValidMixedInkSpotComponent,
   isValidSpotPlateName,
@@ -119,7 +121,7 @@ describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
     const mutated: CMYKColorSet = {
       [SYSTEM_SWATCH_REGISTRATION]: { ...registration!, colorType: 'process' },
     };
-    expect(issueCodes(mutated)).toEqual(['system-swatch-mutation']);
+    expect(issueCodes(mutated)).toContain('system-swatch-mutation');
   });
 
   it('system-swatch-mutation: detects cmyk/role/name/type tampering of reserved swatches', () => {
@@ -462,9 +464,9 @@ describe('isSpotSwatch', () => {
     }
   });
 
-  it('resolves spot tints and mixed inks with spot components', () => {
+  it('resolves spot tints (1-level base parent only) and mixed inks with spot components', () => {
     expect(isSpotSwatch('Tint A', set)).toBe(true);
-    expect(isSpotSwatch('Nested Tint', set)).toBe(true);
+    expect(isSpotSwatch('Nested Tint', set)).toBe(false);
     expect(isSpotSwatch('Mixed Spot', set)).toBe(true);
   });
 
@@ -834,5 +836,107 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(isValidSpotPlateName('Spot/1')).toBe(false);
     expect(isValidSpotPlateName('Spot#1')).toBe(false);
     expect(isValidSpotPlateName('Spot\0Null')).toBe(false);
+  });
+
+  it('computes encoded PDF Name byte length and enforces 127-byte limit (P20-T01, P20-T02)', () => {
+    expect(MAX_PDF_NAME_ENCODED_BYTES).toBe(127);
+    expect(getEncodedPdfNameByteLength('A'.repeat(127))).toBe(127);
+    expect(getEncodedPdfNameByteLength('A'.repeat(128))).toBe(128);
+    expect(getEncodedPdfNameByteLength('A B')).toBe(5);
+    expect(getEncodedPdfNameByteLength('Spot(1)')).toBe(11);
+    expect(getEncodedPdfNameByteLength('가'.repeat(14))).toBe(126);
+    expect(getEncodedPdfNameByteLength('가'.repeat(15))).toBe(135);
+
+    expect(isValidSpotPlateName('가'.repeat(14))).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(15))).toBe(false);
+    expect(isValidSpotPlateName('A'.repeat(127))).toBe(true);
+    expect(isValidSpotPlateName('A'.repeat(128))).toBe(false);
+
+    for (const reserved of ['[Registration]', '[Black]', '[None]', '[Paper]', 'default', '__proto__', 'constructor', 'prototype']) {
+      const s: CMYKColorSet = {
+        MySpot: makeSpotBase(reserved),
+        Mix: { kind: 'mixed-ink', components: [{ name: 'MySpot', type: 'spot', tint: 50 }] },
+      };
+      expect(validateSwatchGraph(s).length).toBeGreaterThan(0);
+      expect(isSpotSwatch('MySpot', s)).toBe(false);
+      expect(isValidMixedInkSpotComponent(s, 'MySpot')).toBe(false);
+    }
+    expect(issueCodes({ TooLong: makeSpotBase('가'.repeat(15)) })).toContain('invalid-spot-name');
+  });
+
+  it('detects duplicate spot plate names across base swatches (P20-T03)', () => {
+    expect(
+      issueCodes({
+        BrandRed: makeSpotBase('PANTONE 185 C'),
+        AltRed: makeSpotBase('PANTONE 185 C'),
+      }),
+    ).toContain('duplicate-spot-plate-name');
+
+    expect(
+      issueCodes({
+        'PANTONE 185 C': {
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 255, k: 0 },
+        },
+        BrandRed: makeSpotBase('PANTONE 185 C'),
+      }),
+    ).toContain('duplicate-spot-plate-name');
+
+    // Case-sensitive PDF Name (ISO 32000-1 §7.3.5)
+    expect(
+      issueCodes({
+        Upper: makeSpotBase('PANTONE 185 C'),
+        Title: makeSpotBase('Pantone 185 C'),
+      }),
+    ).toEqual([]);
+  });
+
+  it('rejects padded non-spot keys, process+spotName, bad metadata types, and forbidden group ids/names (P20-T05)', () => {
+    expect(issueCodes({ '': legacyCmyk() })).toContain('invalid-swatch-entry');
+    expect(issueCodes({ '   ': legacyCmyk() })).toContain('invalid-swatch-entry');
+    expect(issueCodes({ ' Red ': legacyCmyk() })).toContain('invalid-swatch-entry');
+    expect(
+      issueCodes({
+        BadProc: {
+          kind: 'base',
+          colorType: 'process',
+          colorModel: 'cmyk',
+          cmyk: legacyCmyk(),
+          spotName: 'ShouldNotExist',
+        },
+      }),
+    ).toContain('invalid-swatch-entry');
+    expect(
+      issueCodes({
+        BadMeta: makeSpotBase('SpotMeta', {
+          description: 123 as unknown as string,
+          linkedExternal: 'yes' as unknown as boolean,
+        }),
+      }),
+    ).toContain('invalid-swatch-entry');
+    expect(
+      issueCodes({
+        Base: makeSpotBase('SpotG'),
+        BadMix: {
+          kind: 'mixed-ink',
+          groupId: '  ',
+          components: [{ name: 'Base', type: 'spot', tint: 50 }],
+        },
+      }),
+    ).toContain('invalid-swatch-entry');
+    expect(
+      validateMixedInkGroups(
+        [
+          {
+            id: '__proto__',
+            name: 'constructor',
+            inks: [{ name: 'SpotG', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 }],
+          },
+        ],
+        { SpotG: makeSpotBase('SpotG') },
+      ).some((i) => i.code === 'invalid-mixed-ink-group'),
+    ).toBe(true);
   });
 });

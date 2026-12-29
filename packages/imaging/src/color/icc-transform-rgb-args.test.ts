@@ -21,7 +21,10 @@ vi.mock('node:child_process', async (importOriginal) => {
         const firstProfileIndex = args.indexOf('-profile');
         const sourceProfilePath = firstProfileIndex >= 0 ? args[firstProfileIndex + 1] : undefined;
         if (sourceProfilePath !== undefined) {
-          capturedSourceProfiles.push(readFileSync(sourceProfilePath));
+          const fsPath = sourceProfilePath.startsWith('icc:')
+            ? sourceProfilePath.slice(4)
+            : sourceProfilePath;
+          capturedSourceProfiles.push(readFileSync(fsPath));
         }
       }
       // transformRgbPlanesToCmykWithIcc expects 16-bit big-endian CMYK per pixel.

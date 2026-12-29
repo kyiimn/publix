@@ -226,7 +226,7 @@ describe('serializeAcb → parseAcb roundtrips', () => {
       isSpot: false,
       entries: [
         { name: 'A', code: 'AB', channels: { l: 50, a: 0, b: 0 } },
-        { name: '', code: '', channels: { l: 0, a: -128, b: 127 } },
+        { name: '', code: '', isSpacer: true, channels: { l: 0, a: -128, b: 127 } },
       ],
     };
     const firstPass = serializeAcb(book);
@@ -679,5 +679,34 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
         entries: [],
       }),
     ).toThrow(/pageSelectorOffset/);
+  });
+
+  it('rejects empty name on non-spacer entries and null/non-object book (P20-T14, P20-T15)', () => {
+    expect(() =>
+      serializeAcb({
+        ...baseMeta,
+        colorSpace: 'LAB',
+        isSpot: true,
+        entries: [{ name: '', code: '      ', isSpacer: false, channels: { l: 0, a: 0, b: 0 } }],
+      }),
+    ).toThrow(/Non-spacer entry/);
+    expect(() =>
+      serializeAcb({
+        ...baseMeta,
+        colorSpace: 'LAB',
+        isSpot: true,
+        entries: [{ name: '', code: '      ', channels: { l: 0, a: 0, b: 0 } }],
+      }),
+    ).toThrow(/Non-spacer entry/);
+    const spacerBytes = serializeAcb({
+      ...baseMeta,
+      colorSpace: 'LAB',
+      isSpot: true,
+      entries: [{ name: '', code: '      ', isSpacer: true, channels: { l: 0, a: 0, b: 0 } }],
+    });
+    expect(parseAcb(spacerBytes).entries[0]?.isSpacer).toBe(true);
+
+    expect(() => serializeAcb(null as unknown as Parameters<typeof serializeAcb>[0])).toThrow(/non-null object/);
+    expect(() => serializeAcb(undefined as unknown as Parameters<typeof serializeAcb>[0])).toThrow(/non-null object/);
   });
 });

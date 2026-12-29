@@ -398,7 +398,29 @@ const setCachedValue = <T>(cache: Map<string, T>, key: string, value: T): void =
  * @returns This function does not return a value.
  * @throws {IccTransformError} When a channel is `NaN` or infinite.
  */
+/**
+ * ICC.1 §7.2.5 profile/device classes that provide a valid Device <-> PCS
+ * transform for source RGB/GRAY color conversion. Excludes DeviceLink
+ * (`link`), NamedColor (`nmcl`), and Abstract (`abst`) profiles.
+ */
+const VALID_SOURCE_ICC_DEVICE_CLASSES: ReadonlySet<string> = new Set([
+  'mntr', // Display device
+  'scnr', // Input device
+  'prtr', // Output device
+  'spac', // ColorSpace conversion (Device <-> PCS)
+]);
+
+/** Prefixes a verified profile path with `icc:` so extensionless files are recognized by ImageMagick. */
+const toMagickIccArg = (profilePath: string): string =>
+  profilePath.startsWith('icc:') ? profilePath : `icc:${profilePath}`;
+
 const assertFiniteLab = (value: LabColor, index: number, profilePath: string): void => {
+  if (typeof value !== 'object' || value === null) {
+    throw new IccTransformError(`Lab input at index ${index} must be a non-null object`, {
+      code: 'INVALID_INPUT',
+      profilePath,
+    });
+  }
   if (
     !Number.isFinite(value.l) ||
     !Number.isFinite(value.a) ||
@@ -430,6 +452,12 @@ const assertFiniteLab = (value: LabColor, index: number, profilePath: string): v
  * @throws {IccTransformError} When a channel is `NaN`, infinite, or outside 0–255.
  */
 const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string): void => {
+  if (typeof value !== 'object' || value === null) {
+    throw new IccTransformError(`CMYK input at index ${index} must be a non-null object`, {
+      code: 'INVALID_INPUT',
+      profilePath,
+    });
+  }
   if (
     !Number.isFinite(value.c) ||
     !Number.isFinite(value.m) ||
@@ -929,8 +957,8 @@ const runLabToCmykBatch = (
     '-intent', magickIntent,
     formatMagickBpcArg(bpc),
     '-define', ICC_HIGH_RES,
-    '-profile', labPath,
-    '-profile', targetPath,
+    '-profile', toMagickIccArg(labPath),
+    '-profile', toMagickIccArg(targetPath),
     '-depth', '16',
     '-endian', 'MSB',
     'cmyk:-',
@@ -1105,9 +1133,9 @@ export const transformCmykToLabWithIcc = async (
         formatMagickBpcArg(bpc),
         '-define', ICC_HIGH_RES,
         '-profile',
-        profile.safePath,
+        toMagickIccArg(profile.safePath),
         '-profile',
-        labProfilePath,
+        toMagickIccArg(labProfilePath),
         ...rawOutputArgs,
       ],
       iccProfilePath,
@@ -1348,6 +1376,12 @@ export const transformRgbPlanesToCmykWithIcc = async (
         { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath },
       );
     }
+    if (!VALID_SOURCE_ICC_DEVICE_CLASSES.has(info.deviceClass)) {
+      throw new IccTransformError(
+        `Embedded source ICC profile for RGB planes has unsupported device class "${info.deviceClass}" (expected mntr, scnr, prtr, or spac)`,
+        { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath },
+      );
+    }
     inputRgbProfile = options.sourceIccProfile;
   } else {
     inputRgbProfile = getStandardSrgbIccProfile();
@@ -1403,9 +1437,9 @@ export const transformRgbPlanesToCmykWithIcc = async (
         formatMagickBpcArg(useBpc),
         '-define', ICC_HIGH_RES,
         '-profile',
-        srcProfilePath,
+        toMagickIccArg(srcProfilePath),
         '-profile',
-        profile.safePath,
+        toMagickIccArg(profile.safePath),
         '-depth',
         '16',
         '-endian',
@@ -1572,6 +1606,12 @@ export const transformRgbToLabWithIccSync = (
       { code: 'INVALID_ICC_PROFILE', profilePath: '<embedded>' },
     );
   }
+  if (!VALID_SOURCE_ICC_DEVICE_CLASSES.has(info.deviceClass)) {
+    throw new IccTransformError(
+      `Embedded RGB/gray alternate ICC profile has unsupported device class "${info.deviceClass}" (expected mntr, scnr, prtr, or spac)`,
+      { code: 'INVALID_ICC_PROFILE', profilePath: '<embedded>' },
+    );
+  }
   // Resolve intent and BPC before creating temp dirs or spawning ImageMagick (W4-L4).
   const { magickIntent } = resolveIntent(options, '<embedded>');
   const useBpc = resolveBpcFlag(options);
@@ -1613,6 +1653,12 @@ export const transformRgbToLabWithIccSync = (
       }
       input = Buffer.from([Math.round(grayValue)]);
     } else {
+      if (typeof rgb !== 'object' || rgb === null) {
+        throw new IccTransformError('RGB input must be a non-null object', {
+          code: 'INVALID_INPUT',
+          profilePath: '<embedded>',
+        });
+      }
       if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
         throw new IccTransformError('RGB input channels must be finite', {
           code: 'INVALID_INPUT',

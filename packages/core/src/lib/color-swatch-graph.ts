@@ -33,12 +33,47 @@ export const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
 // `encodePdfSpotName` when serialized to a PDF Name token.
 export const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
 
+/** ISO 32000-1 Annex C.2 Table C.1 maximum encoded PDF Name byte length. */
+export const MAX_PDF_NAME_ENCODED_BYTES = 127;
+
+const PDF_NAME_DELIMITER_BYTES: ReadonlySet<number> = new Set([
+  0x23, // '#'
+  0x25, // '%'
+  0x28, // '('
+  0x29, // ')'
+  0x2f, // '/'
+  0x3c, // '<'
+  0x3e, // '>'
+  0x5b, // '['
+  0x5d, // ']'
+  0x7b, // '{'
+  0x7d, // '}'
+]);
+
+const UTF8_ENCODER = new TextEncoder();
+
+/**
+ * Computes the exact ASCII byte length of a string after ISO 32000-1 §7.3.5
+ * `#XX` escaping (matching `encodePdfSpotName` in `@publix/imaging`).
+ */
+export const getEncodedPdfNameByteLength = (rawName: string): number => {
+  const bytes = UTF8_ENCODER.encode(rawName);
+  let total = 0;
+  for (let i = 0; i < bytes.length; i += 1) {
+    const b = bytes[i]!;
+    const needsEscape = b < 0x21 || b > 0x7e || PDF_NAME_DELIMITER_BYTES.has(b);
+    total += needsEscape ? 3 : 1;
+  }
+  return total;
+};
+
 /**
  * Validates whether a string is a legal, non-reserved PDF spot plate / ink name.
  *
  * Blocks empty/whitespace/padded strings, prototype-pollution keys, `'default'`,
  * system swatches, PDF reserved/process colorant names (case-insensitive),
- * control characters, and PDF Name delimiters (`/` and `#`).
+ * control characters, PDF Name delimiters (`/` and `#`), and strings whose
+ * ISO 32000-1 §7.3.5 encoded byte length exceeds 127 bytes.
  */
 export const isValidSpotPlateName = (name: string): boolean => {
   if (typeof name !== 'string') return false;
@@ -47,6 +82,7 @@ export const isValidSpotPlateName = (name: string): boolean => {
   if (FORBIDDEN_SWATCH_KEYS.has(name) || name === 'default') return false;
   if (FORBIDDEN_ALIAS_TARGETS.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
   if (INVALID_SPOT_NAME_CHAR_RE.test(name)) return false;
+  if (getEncodedPdfNameByteLength(name) > MAX_PDF_NAME_ENCODED_BYTES) return false;
   return !isReservedSpotNameInsensitive(trimmed);
 };
 
@@ -114,6 +150,7 @@ export type SwatchGraphIssueCode =
   | 'invalid-mixed-component-ref'
   | 'invalid-spot-name'
   | 'reserved-spot-name'
+  | 'duplicate-spot-plate-name'
   | 'invalid-solidity'
   | 'invalid-mixed-ink-group'
   | 'invalid-swatch-entry';
@@ -509,21 +546,69 @@ const validateBaseSwatch = (
         swatchName,
         'Spot name must not be empty or whitespace-only',
       );
-    } else if (rawSpotName !== rawSpotName.trim() || INVALID_SPOT_NAME_CHAR_RE.test(rawSpotName)) {
+    } else if (
+      rawSpotName !== rawSpotName.trim() ||
+      INVALID_SPOT_NAME_CHAR_RE.test(rawSpotName) ||
+      FORBIDDEN_SWATCH_KEYS.has(rawSpotName)
+    ) {
       pushIssue(
         issues,
         'invalid-spot-name',
         swatchName,
-        `Spot name "${rawSpotName}" must not have leading/trailing whitespace, control characters, or PDF delimiters (/ or #)`,
+        `Spot name "${rawSpotName}" must not have leading/trailing whitespace, control characters, forbidden keys, or PDF delimiters (/ or #)`,
       );
-    } else if (isReservedSpotNameInsensitive(rawSpotName)) {
+    } else if (getEncodedPdfNameByteLength(rawSpotName) > MAX_PDF_NAME_ENCODED_BYTES) {
+      pushIssue(
+        issues,
+        'invalid-spot-name',
+        swatchName,
+        `Spot name "${rawSpotName}" exceeds ISO 32000-1 Annex C.2 127-byte encoded PDF Name limit`,
+      );
+    } else if (
+      rawSpotName === 'default' ||
+      FORBIDDEN_ALIAS_TARGETS.has(rawSpotName) ||
+      SYSTEM_SWATCH_SPEC_BY_NAME.has(rawSpotName) ||
+      isReservedSpotNameInsensitive(rawSpotName)
+    ) {
       pushIssue(
         issues,
         'reserved-spot-name',
         swatchName,
-        `Spot name "${rawSpotName}" is reserved by PDF or process colorants`,
+        `Spot name "${rawSpotName}" is reserved by system swatches, PDF, or process colorants`,
+      );
+    } else if (!isValidSpotPlateName(rawSpotName)) {
+      pushIssue(
+        issues,
+        'invalid-spot-name',
+        swatchName,
+        `Spot name "${rawSpotName}" is not a valid PDF spot plate name`,
       );
     }
+  }
+
+  if (entry.colorType === 'process' && entry.spotName !== undefined) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Process swatch "${swatchName}" must not define spotName`,
+    );
+  }
+  if (entry.description !== undefined && typeof entry.description !== 'string') {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Base swatch "${swatchName}" description must be a string`,
+    );
+  }
+  if (entry.linkedExternal !== undefined && typeof entry.linkedExternal !== 'boolean') {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Base swatch "${swatchName}" linkedExternal must be a boolean`,
+    );
   }
 
   if (entry.solidity !== undefined && !isFiniteInRange(entry.solidity, 0, 1)) {
@@ -557,6 +642,14 @@ const validateTintSwatch = (
   }
   if (!isFiniteInRange(entry.tint, 0, 100)) {
     pushIssue(issues, 'invalid-tint', swatchName, 'Tint must be a finite number in 0–100');
+  }
+  if (entry.description !== undefined && typeof entry.description !== 'string') {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Tint swatch "${swatchName}" description must be a string`,
+    );
   }
 
   if (typeof entry.parentName !== 'string' || !hasOwnSwatch(set, entry.parentName)) {
@@ -612,6 +705,27 @@ const validateMixedInkSwatch = (
       'invalid-swatch-entry',
       swatchName,
       `Mixed ink swatch "${swatchName}" contains unexpected extra properties`,
+    );
+  }
+  if (entry.description !== undefined && typeof entry.description !== 'string') {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Mixed ink swatch "${swatchName}" description must be a string`,
+    );
+  }
+  if (
+    entry.groupId !== undefined &&
+    (typeof entry.groupId !== 'string' ||
+      entry.groupId.trim().length === 0 ||
+      entry.groupId !== entry.groupId.trim())
+  ) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Mixed ink swatch "${swatchName}" groupId must be a non-empty, unpadded string`,
     );
   }
   const components = Array.isArray(entry.components) ? entry.components : [];
@@ -777,12 +891,23 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
     }
   }
 
+  const seenSpotPlates = new Map<string, string>(); // effectiveSpotName -> first swatchName
+
   for (const swatchName of Object.keys(set)) {
     if (FORBIDDEN_SWATCH_KEYS.has(swatchName)) {
       continue;
     }
     const entry = set[swatchName];
     if (entry === undefined) continue;
+
+    if (swatchName.trim().length === 0 || swatchName !== swatchName.trim()) {
+      pushIssue(
+        issues,
+        'invalid-swatch-entry',
+        swatchName,
+        `Swatch key "${swatchName}" must not be empty or have leading/trailing whitespace`,
+      );
+    }
 
     if (swatchName === 'default') {
       pushIssue(
@@ -865,6 +990,22 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
     switch (entry.kind) {
       case 'base':
         validateBaseSwatch(swatchName, entry, issues);
+        if (entry.colorType === 'spot' && entry.systemRole !== 'registration') {
+          const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : swatchName;
+          if (typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName)) {
+            const existingOwner = seenSpotPlates.get(effectiveSpotName);
+            if (existingOwner !== undefined) {
+              pushIssue(
+                issues,
+                'duplicate-spot-plate-name',
+                swatchName,
+                `Duplicate spot plate name "${effectiveSpotName}" already defined by swatch "${existingOwner}" (ISO 15930-7 §6.4.3.4)`,
+              );
+            } else {
+              seenSpotPlates.set(effectiveSpotName, swatchName);
+            }
+          }
+        }
         break;
       case 'tint':
         validateTintSwatch(swatchName, entry, set, issues);
@@ -987,11 +1128,7 @@ export const isValidMixedInkSpotComponent = (
     return false;
   }
   const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : componentName;
-  if (typeof effectiveSpotName !== 'string') return false;
-  if (effectiveSpotName.trim().length === 0) return false;
-  if (effectiveSpotName !== effectiveSpotName.trim()) return false;
-  if (INVALID_SPOT_NAME_CHAR_RE.test(effectiveSpotName)) return false;
-  return !isReservedSpotNameInsensitive(effectiveSpotName);
+  return typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName);
 };
 
 /**
@@ -1019,14 +1156,18 @@ export const validateMixedInkGroups = (
     const groupName = typeof group.name === 'string' ? group.name : '';
     if (groupId.trim().length === 0 || groupId !== groupId.trim()) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group id must not be empty or padded');
+    } else if (FORBIDDEN_SWATCH_KEYS.has(groupId)) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Forbidden mixed ink group id "${groupId}"`);
     } else if (seenIds.has(groupId)) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Duplicate mixed ink group id "${groupId}"`);
     } else {
       seenIds.add(groupId);
     }
 
-    if (groupName.trim().length === 0) {
-      pushIssue(issues, 'invalid-mixed-ink-group', groupId, 'Mixed ink group name must not be empty');
+    if (groupName.trim().length === 0 || groupName !== groupName.trim()) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupId, 'Mixed ink group name must not be empty or padded');
+    } else if (FORBIDDEN_SWATCH_KEYS.has(groupName)) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupId, `Forbidden mixed ink group name "${groupName}"`);
     }
 
     if (!Array.isArray(group.inks) || group.inks.length === 0) {
@@ -1145,7 +1286,6 @@ export const validateMixedInkGroups = (
 const isSpotEntry = (
   entry: ColorSwatchEntry,
   set: CMYKColorSet,
-  visited: Set<string>,
   swatchName: string,
 ): boolean => {
   if (isLegacyCmykColor(entry)) return false;
@@ -1153,15 +1293,11 @@ const isSpotEntry = (
   switch (entry.kind) {
     case 'base': {
       const effectiveSpotName = entry.spotName ?? swatchName;
-      if (typeof effectiveSpotName !== 'string') return false;
-      const trimmed = effectiveSpotName.trim();
       return (
         entry.colorType === 'spot' &&
         entry.systemRole === undefined &&
-        trimmed.length > 0 &&
-        effectiveSpotName === trimmed &&
-        !INVALID_SPOT_NAME_CHAR_RE.test(trimmed) &&
-        !isReservedSpotNameInsensitive(trimmed)
+        typeof effectiveSpotName === 'string' &&
+        isValidSpotPlateName(effectiveSpotName)
       );
     }
     case 'mixed-ink':
@@ -1175,10 +1311,30 @@ const isSpotEntry = (
       );
     case 'tint': {
       const parentName = entry.parentName;
-      if (typeof parentName !== 'string' || visited.has(parentName) || SYSTEM_SWATCH_SPEC_BY_NAME.has(parentName)) return false;
-      visited.add(parentName);
+      if (
+        typeof parentName !== 'string' ||
+        FORBIDDEN_SWATCH_KEYS.has(parentName) ||
+        SYSTEM_SWATCH_SPEC_BY_NAME.has(parentName)
+      ) {
+        return false;
+      }
       const parent = getOwnSwatch(set, parentName);
-      return parent !== undefined && isSpotEntry(parent, set, visited, parentName);
+      if (
+        parent === undefined ||
+        typeof parent !== 'object' ||
+        parent === null ||
+        isLegacyCmykColor(parent) ||
+        parent.kind !== 'base'
+      ) {
+        return false;
+      }
+      const effectiveSpotName = parent.spotName ?? parentName;
+      return (
+        parent.colorType === 'spot' &&
+        parent.systemRole === undefined &&
+        typeof effectiveSpotName === 'string' &&
+        isValidSpotPlateName(effectiveSpotName)
+      );
     }
     default:
       return false;
@@ -1207,5 +1363,5 @@ export const isSpotSwatch = (name: string, set: CMYKColorSet): boolean => {
   if (SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
   const entry = getOwnSwatch(set, name);
   if (entry === undefined) return false;
-  return isSpotEntry(entry, set, new Set([name]), name);
+  return isSpotEntry(entry, set, name);
 };

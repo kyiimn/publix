@@ -673,4 +673,13 @@ describe('blackPointCompensation propagation and cache keys', () => {
       ),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
+
+  it('rejects null/undefined Lab and CMYK inputs with INVALID_INPUT (P20-T10)', async () => {
+    await expect(
+      transformLabToCmykWithIcc([null as unknown as LabColor], ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      transformCmykToLabWithIcc([undefined as unknown as CMYKColor], ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
 });
