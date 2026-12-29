@@ -48,4 +48,11 @@ describe('tint clamping SSOT (WU-10-04)', () => {
     expect(clampUnitTint(1.5)).toBe(1);
     expect(clampUnitTint(0.425)).toBe(0.425);
   });
+
+  it('normalizes -0 to +0 across all helpers (P24-T08)', () => {
+    expect(Object.is(cmykPercentToByte(-0), 0)).toBe(true);
+    expect(Object.is(cmykByteToPercent(-0), 0)).toBe(true);
+    expect(Object.is(clampTintPercent(-0), 0)).toBe(true);
+    expect(Object.is(clampUnitTint(-0), 0)).toBe(true);
+  });
 });

@@ -8,6 +8,7 @@ import {
   type BaseColorSwatch,
   type CMYKColor,
   type CMYKColorSet,
+  type ColorSwatchEntry,
   type MixedInkColorSwatch,
   type MixedInkComponent,
   type TintColorSwatch,
@@ -29,22 +30,24 @@ const legacyCmyk = (): CMYKColor => ({ c: 0, m: 255, y: 255, k: 0 });
 const makeSpotBase = (
   spotName = 'Spot A',
   overrides: Partial<BaseColorSwatch> = {},
-): BaseColorSwatch => ({
-  kind: 'base',
-  colorType: 'spot',
-  colorModel: 'cmyk',
-  cmyk: { c: 0, m: 255, y: 255, k: 0 },
-  spotName,
-  ...overrides,
-});
+): BaseColorSwatch =>
+  ({
+    kind: 'base',
+    colorType: 'spot',
+    colorModel: 'cmyk',
+    cmyk: { c: 0, m: 255, y: 255, k: 0 },
+    spotName,
+    ...overrides,
+  }) as BaseColorSwatch;
 
-const makeProcessBase = (overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch => ({
-  kind: 'base',
-  colorType: 'process',
-  colorModel: 'cmyk',
-  cmyk: { c: 255, m: 0, y: 0, k: 0 },
-  ...overrides,
-});
+const makeProcessBase = (overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
+  ({
+    kind: 'base',
+    colorType: 'process',
+    colorModel: 'cmyk',
+    cmyk: { c: 255, m: 0, y: 0, k: 0 },
+    ...overrides,
+  }) as BaseColorSwatch;
 
 const makeTint = (parentName: string, tint = 50): TintColorSwatch => ({
   kind: 'tint',
@@ -884,13 +887,13 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
       }),
     ).toContain('duplicate-spot-plate-name');
 
-    // Case-sensitive PDF Name (ISO 32000-1 §7.3.5)
+    // Case-insensitive duplicate detection unified in P24-T04 (authoring SSOT)
     expect(
       issueCodes({
         Upper: makeSpotBase('PANTONE 185 C'),
         Title: makeSpotBase('Pantone 185 C'),
       }),
-    ).toEqual([]);
+    ).toContain('duplicate-spot-plate-name');
   });
 
   it('rejects padded non-spot keys, process+spotName, bad metadata types, and forbidden group ids/names (P20-T05)', () => {
@@ -950,5 +953,100 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
         { SpotG: makeSpotBase('SpotG') },
       ).some((i) => i.code === 'invalid-mixed-ink-group'),
     ).toBe(true);
+  });
+
+  it('guards null/non-object/non-array inputs without throwing (P24-T01)', () => {
+    for (const bad of [null, undefined, [], 'bad']) {
+      const issues = validateSwatchGraph(bad as unknown as CMYKColorSet);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.code).toBe('invalid-swatch-entry');
+    }
+    expect(collectSwatchDependents('SpotA', null as unknown as CMYKColorSet)).toEqual([]);
+    expect(collectSwatchDependents('SpotA', [] as unknown as CMYKColorSet)).toEqual([]);
+    expect(collectSwatchDependents(null as unknown as string, {})).toEqual([]);
+    expect(isSpotSwatch('SpotA', null as unknown as CMYKColorSet)).toBe(false);
+    expect(isSpotSwatch('SpotA', [] as unknown as CMYKColorSet)).toBe(false);
+    expect(isSpotSwatch(123 as unknown as string, {})).toBe(false);
+    expect(
+      validateMixedInkGroups({} as unknown as [], {}).some((i) => i.code === 'invalid-mixed-ink-group'),
+    ).toBe(true);
+    const validGroup = {
+      id: 'g1',
+      name: 'Group1',
+      inks: [{ name: 'SpotA', type: 'spot' as const, initialPct: 10, repeat: 0, incrementPct: 0 }],
+    };
+    const nullSwatchIssues = validateMixedInkGroups([validGroup], null as unknown as CMYKColorSet);
+    expect(nullSwatchIssues.map((i) => i.code)).toContain('invalid-mixed-ink-group');
+    expect(nullSwatchIssues.map((i) => i.code)).toContain('missing-spot-in-mixed-ink');
+  });
+
+  it('rejects array-shaped objects across all validation branches (P24-T02)', () => {
+    const arrayBase = Object.assign([], {
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 0 },
+    }) as unknown as BaseColorSwatch;
+    expect(issueCodes({ ArrBase: arrayBase })).toContain('invalid-swatch-entry');
+
+    const arrayCmyk = Object.assign([], { c: 0, m: 0, y: 0, k: 0 }) as unknown as CMYKColor;
+    expect(issueCodes({ ArrCmyk: makeProcessBase({ cmyk: arrayCmyk }) })).toContain('invalid-cmyk-range');
+
+    const arrayLab = Object.assign([], { l: 50, a: 0, b: 0 }) as unknown as { l: number; a: number; b: number };
+    expect(
+      issueCodes({
+        ArrLab: {
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'lab',
+          lab: arrayLab,
+          spotName: 'ArrLab',
+        },
+      }),
+    ).toContain('invalid-lab-range');
+
+    const arrayComp = Object.assign([], { name: 'SpotA', type: 'spot', tint: 50 });
+    expect(
+      issueCodes({
+        SpotA: makeSpotBase('SpotA'),
+        Mix: { kind: 'mixed-ink', components: [arrayComp as never] },
+      }),
+    ).toContain('invalid-mixed-component-ref');
+
+    const arrayGroup = Object.assign([], {
+      id: 'g1',
+      name: 'Group1',
+      inks: [{ name: 'SpotA', type: 'spot' as const, initialPct: 10, repeat: 0, incrementPct: 0 }],
+    });
+    expect(
+      validateMixedInkGroups([arrayGroup], { SpotA: makeSpotBase('SpotA') }).some(
+        (i) => i.code === 'invalid-mixed-ink-group',
+      ),
+    ).toBe(true);
+  });
+
+  it('detects case-insensitive duplicate spot plate names (P24-T04)', () => {
+    expect(
+      issueCodes({
+        SpotA: makeSpotBase('BrandRed'),
+        SpotB: makeSpotBase('brandred'),
+      }),
+    ).toContain('duplicate-spot-plate-name');
+  });
+
+  it('reports undefined own keys, forbidden tint parentName, and partial legacy extra keys (P24-T07)', () => {
+    expect(issueCodes({ Bad: undefined as unknown as ColorSwatchEntry })).toContain('invalid-swatch-entry');
+    const protoParentSet = JSON.parse(
+      '{"__proto__":{"c":0,"m":0,"y":0,"k":0},"T":{"kind":"tint","parentName":"__proto__","tint":50}}',
+    ) as CMYKColorSet;
+    const protoIssues = issueCodes(protoParentSet);
+    expect(protoIssues).toContain('forbidden-swatch-key');
+    expect(protoIssues).toContain('missing-parent');
+
+    const partialExtraCodes = issueCodes({
+      Bad: { c: Number.NaN, m: 0, y: 0, k: 0, extra: 1 } as unknown as ColorSwatchEntry,
+    });
+    expect(partialExtraCodes).toContain('invalid-cmyk-range');
+    expect(partialExtraCodes).toContain('invalid-swatch-entry');
   });
 });

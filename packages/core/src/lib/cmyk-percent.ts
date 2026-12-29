@@ -1,6 +1,8 @@
 const MAX_PERCENT = 100;
 const MAX_BYTE = 255;
 
+const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
+
 /**
  * Clamps a tint percentage using the cross-package SSOT contract:
  * - omitted (`undefined`/`null`) → 100
@@ -14,7 +16,7 @@ const MAX_BYTE = 255;
 export const clampTintPercent = (tint: number | undefined | null): number => {
   if (tint === undefined || tint === null) return 100;
   if (!Number.isFinite(tint)) return 0;
-  return Math.max(0, Math.min(MAX_PERCENT, tint));
+  return normalizeZero(Math.max(0, Math.min(MAX_PERCENT, tint)));
 };
 
 /**
@@ -28,7 +30,7 @@ export const clampTintPercent = (tint: number | undefined | null): number => {
 export const clampUnitTint = (tint: number | undefined | null): number => {
   if (tint === undefined || tint === null) return 1;
   if (!Number.isFinite(tint)) return 0;
-  return Math.max(0, Math.min(1, tint));
+  return normalizeZero(Math.max(0, Math.min(1, tint)));
 };
 
 /**
@@ -57,7 +59,7 @@ export const combineSubtractiveCoverage = (
       : 0;
     transmitted *= 1 - clamped;
   }
-  return 1 - transmitted;
+  return normalizeZero(1 - transmitted);
 };
 
 const clampPercent = (value: number): number => {
@@ -83,7 +85,7 @@ const clampByte = (value: number): number =>
  * ```
  */
 export const cmykPercentToByte = (percent: number): number =>
-  Math.round((clampPercent(percent) / MAX_PERCENT) * MAX_BYTE);
+  normalizeZero(Math.round((clampPercent(percent) / MAX_PERCENT) * MAX_BYTE));
 
 /**
  * Converts a CMYK channel byte (`0–255`) back to a 0–100 percentage.
@@ -99,4 +101,4 @@ export const cmykPercentToByte = (percent: number): number =>
  * ```
  */
 export const cmykByteToPercent = (byte: number): number =>
-  Math.round((clampByte(byte) / MAX_BYTE) * MAX_PERCENT);
+  normalizeZero(Math.round((clampByte(byte) / MAX_BYTE) * MAX_PERCENT));

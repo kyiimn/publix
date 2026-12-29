@@ -441,4 +441,39 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       k: 255,
     });
   });
+
+  it('fails closed for malformed tint, mixed-ink, and base metadata in sanitizeSwatchForSerialization (P24-T03, P24-T05, P24-T08)', () => {
+    const malformedInputs: unknown[] = [
+      { kind: 'mixed-ink', components: null },
+      { kind: 'mixed-ink', components: {} },
+      { kind: 'mixed-ink', components: [Object.assign([], { name: 'S', type: 'spot', tint: 50 })] },
+      { kind: 'mixed-ink', components: [{ name: 123, type: 'spot', tint: 50 }] },
+      { kind: 'mixed-ink', components: [{ name: 'S', type: 'bogus', tint: 50 }] },
+      { kind: 'tint', parentName: 123, tint: 50 },
+      { kind: 'tint', parentName: undefined, tint: 50 },
+      { kind: 'tint', parentName: 'SpotA', tint: 50, description: ['bad'] },
+      { kind: 'base', colorType: 'bogus', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 } },
+      { kind: 'base', colorType: 'process', colorModel: 'rgb', cmyk: { c: 0, m: 0, y: 0, k: 0 } },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, inkType: 'metallic' },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, systemRole: 'unknown' },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, bookRef: 'bad' },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, bookRef: [] },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, bookRef: { bookId: 123, bookName: 'B', code: 'C' } },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, bookRef: { bookId: '1', bookName: 'B', code: 'C', acbVersion: Number.NaN } },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, linkedExternal: 'true' },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 }, description: 42 },
+    ];
+    for (const bad of malformedInputs) {
+      expect(() => sanitizeSwatchForSerialization(bad as ColorSwatchEntry)).toThrow(RangeError);
+    }
+
+    // P24-T05: normalizeSwatchEntry array and range guards
+    expect(() => normalizeSwatchEntry(Object.assign([], { kind: 'base' }) as unknown as ColorSwatchEntry)).toThrow(RangeError);
+    expect(() => normalizeSwatchEntry({ c: -1, m: 0, y: 0, k: 0 })).toThrow(RangeError);
+    expect(() => normalizeSwatchEntry({ c: 256, m: 0, y: 0, k: 0 })).toThrow(RangeError);
+
+    // P24-T08: -0 normalized to +0
+    const normalizedNegZero = sanitizeSwatchForSerialization({ c: -0, m: 0, y: 0, k: 0 }) as CMYKColor;
+    expect(Object.is(normalizedNegZero.c, 0)).toBe(true);
+  });
 });

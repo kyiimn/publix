@@ -164,6 +164,9 @@ const readBytes = (state: AcbReadState, length: number): Uint8Array => {
  * Reads a `.acb` Unicode string: big-endian uint32 charCount followed by
  * `charCount` UTF-16BE code units.
  *
+ * Note: Only empty strings (`name.length === 0`) are classified as spacers;
+ * UTF-16 code units are decoded verbatim to preserve original data.
+ *
  * @param state - Byte cursor.
  * @returns Decoded JavaScript string (UTF-16 code units preserved).
  * @throws {AcbError} `TRUNCATED_FILE` when the declared character count exceeds the remaining buffer.

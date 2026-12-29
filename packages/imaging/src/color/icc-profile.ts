@@ -337,6 +337,92 @@ export const inspectIccProfile = (
     if (tag.length < typeMinBytes) {
       throw new Error(`ICC profile tag ${tagName} (${typeSig}) is truncated (${tag.length} < ${typeMinBytes} bytes)`);
     }
+    if (typeSig === 'mAB ' || typeSig === 'mBA ') {
+      const subOffsets = [
+        { name: 'bCurve', offset: view.getUint32(tag.offset + 12, false) },
+        { name: 'matrix', offset: view.getUint32(tag.offset + 16, false) },
+        { name: 'mCurve', offset: view.getUint32(tag.offset + 20, false) },
+        { name: 'clut', offset: view.getUint32(tag.offset + 24, false) },
+        { name: 'aCurve', offset: view.getUint32(tag.offset + 28, false) },
+      ];
+      for (const sub of subOffsets) {
+        if (sub.offset === 0) continue;
+        if (sub.offset < 32 || sub.offset >= tag.length || sub.offset % 4 !== 0) {
+          throw new Error(
+            `ICC profile tag ${tagName} (${typeSig}) ${sub.name}Offset ${sub.offset} is out of bounds or unaligned (tag length ${tag.length})`,
+          );
+        }
+        if (sub.name === 'matrix' && sub.offset + 48 > tag.length) {
+          throw new Error(
+            `ICC profile tag ${tagName} (${typeSig}) matrix exceeds tag length (${sub.offset + 48} > ${tag.length})`,
+          );
+        }
+        if (sub.name === 'clut') {
+          if (sub.offset + 20 > tag.length) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) clut header exceeds tag length (${sub.offset + 20} > ${tag.length})`,
+            );
+          }
+          const precision = bytes[tag.offset + sub.offset + 16] ?? 0;
+          if (precision !== 1 && precision !== 2) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) clut precision ${precision} is invalid (expected 1 or 2)`,
+            );
+          }
+        }
+      }
+    } else if (typeSig === 'mluc') {
+      const recordCount = view.getUint32(tag.offset + 8, false);
+      const recordSize = view.getUint32(tag.offset + 12, false);
+      if (recordSize < 12) {
+        throw new Error(`ICC profile tag ${tagName} (mluc) recordSize ${recordSize} must be >= 12`);
+      }
+      const recordsEnd = 16 + recordCount * recordSize;
+      if (!Number.isSafeInteger(recordsEnd) || recordsEnd > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mluc) record table (${recordsEnd}) exceeds tag length ${tag.length}`,
+        );
+      }
+      for (let r = 0; r < recordCount; r += 1) {
+        const recOff = tag.offset + 16 + r * recordSize;
+        const strLen = view.getUint32(recOff + 4, false);
+        const strOffset = view.getUint32(recOff + 8, false);
+        if (!Number.isSafeInteger(strOffset + strLen) || strOffset + strLen > tag.length) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) record ${r} string [${strOffset}, ${strOffset + strLen}) exceeds tag length ${tag.length}`,
+          );
+        }
+      }
+    } else if (typeSig === 'mft1') {
+      const inCh = bytes[tag.offset + 8] ?? 0;
+      const outCh = bytes[tag.offset + 9] ?? 0;
+      const gridPoints = bytes[tag.offset + 10] ?? 0;
+      const clutEntries = Math.pow(gridPoints, inCh);
+      const minPayload = 48 + 256 * inCh + clutEntries * outCh + 256 * outCh;
+      if (!Number.isSafeInteger(clutEntries) || !Number.isSafeInteger(minPayload) || minPayload > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft1) payload (${minPayload}) exceeds tag length ${tag.length}`,
+        );
+      }
+    } else if (typeSig === 'mft2') {
+      const inCh = bytes[tag.offset + 8] ?? 0;
+      const outCh = bytes[tag.offset + 9] ?? 0;
+      const gridPoints = bytes[tag.offset + 10] ?? 0;
+      const inEnt = view.getUint16(tag.offset + 48, false);
+      const outEnt = view.getUint16(tag.offset + 50, false);
+      if (inEnt < 2 || inEnt > 4096 || outEnt < 2 || outEnt > 4096) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft2) table entry counts (${inEnt}, ${outEnt}) must be in 2–4096`,
+        );
+      }
+      const clutEntries = Math.pow(gridPoints, inCh);
+      const minPayload = 52 + 2 * inEnt * inCh + 2 * clutEntries * outCh + 2 * outEnt * outCh;
+      if (!Number.isSafeInteger(clutEntries) || !Number.isSafeInteger(minPayload) || minPayload > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft2) payload (${minPayload}) exceeds tag length ${tag.length}`,
+        );
+      }
+    }
     return typeSig;
   };
 

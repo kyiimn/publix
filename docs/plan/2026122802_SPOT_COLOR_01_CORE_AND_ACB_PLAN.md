@@ -16,7 +16,7 @@
 ## 2. 목표 및 완료 조건 (게이트 G1)
 
 1. `@publix/core`가 모든 스와치 타입, 시스템 예약 스와치 상수, 정규화·직렬화(byte-identity)·DAG 무결성 검증의 **단일 소스**가 된다.
-2. `@publix/imaging`이 **CIE Lab(D50) ↔ XYZ(D50) ↔ Bradford ↔ XYZ(D65) ↔ sRGB**, **CIEDE2000(`deltaE2000`)**, **감산 잉크 화면 합성(`blendPrintColorsToRgb`)**, **ICC 프로파일 기반 Lab↔CMYK 배치 변환**을 제공한다.
+2. `@publix/imaging`이 **CIE Lab(D50) ↔ XYZ(D50) ↔ Bradford ↔ XYZ(D65) ↔ sRGB**, **CIEDE2000(`deltaE2000`)**, **감산 잉크 화면 합성(`blendSubtractiveInksToRgb`)**, **ICC 프로파일 기반 Lab↔CMYK 배치 변환**을 제공한다.
 3. `@publix/imaging`이 **Adobe Color Book (`.acb`) v1** 바이너리 파서 및 시리얼라이저(RGB/CMYK/Lab 3종, UTF-16BE, 스페이서 보존, `spfl` 트레일러)를 제공한다.
 4. `packages/core`·`packages/imaging` 모두 `pnpm tsc --noEmit` 통과 및 모든 신규 테스트 파일 PASS, 커버리지 ≥ 80%.
 
@@ -62,7 +62,7 @@
 - **수정 파일**:
   - `packages/core/src/index.ts`
 - **정확한 구현 계약**:
-  - `SwatchGraphIssueCode`: `'reserved-name-default' | 'system-swatch-mutation' | 'missing-parent' | 'tint-parent-not-base' | 'cycle' | 'invalid-tint' | 'invalid-cmyk-range' | 'invalid-lab-range' | 'missing-lab' | 'invalid-channel-count' | 'duplicate-component' | 'missing-spot-in-mixed-ink' | 'invalid-mixed-component-ref' | 'reserved-spot-name' | 'invalid-solidity'`.
+  - `SwatchGraphIssueCode` (21종): `'forbidden-swatch-key' | 'invalid-swatch-entry' | 'reserved-name-default' | 'system-swatch-mutation' | 'missing-parent' | 'tint-parent-not-base' | 'cycle' | 'invalid-tint' | 'invalid-cmyk-range' | 'invalid-lab-range' | 'missing-lab' | 'invalid-channel-count' | 'duplicate-component' | 'duplicate-mixed-ink-spot-name' | 'duplicate-spot-plate-name' | 'missing-spot-in-mixed-ink' | 'invalid-mixed-component-ref' | 'invalid-mixed-ink-group' | 'reserved-spot-name' | 'invalid-solidity' | 'invalid-ink-type'`.
   - `validateSwatchGraph(set: CMYKColorSet): SwatchGraphIssue[]`:
     - `'default'` 키 거부.
     - `TintColorSwatch`: `parentName`이 존재해야 하며, 부모는 반드시 `kind === 'base'`(또는 레거시 CMYK)여야 한다(Tint→Tint 중첩 거부, InDesign 표준). `tint`는 `0 <= tint <= 100` 유한수.
@@ -965,3 +965,41 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` PASS, **14/14 files (136/136 tests) PASS** (`cross-package-ssot-parity.test.ts` 7/7 PASS).
 * `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **64/64 PASS**, 전체 **37/38 files (624 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
 * `packages/layout-element`: `tsc --noEmit` PASS, **131/131 files (1474/1474 tests) PASS**.
+
+---
+
+## Patch 24 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `8a178779`, `packages/layout-element` 서브모듈 `40debcb`
+* **대상**: `@publix/core`, `@publix/imaging`, `@publix/pdf-renderer`, `docs/plan/*.md`
+
+### 적용 내역 (`P24-T01` ~ `P24-T17`)
+* **Phase A (`@publix/core`)**:
+  * `P24-T01` (`H-01`): `color-swatch-graph.ts` — `isPlainObjectRecord` 공용 헬퍼 추가 및 `getOwnSwatch`/`hasOwnSwatch`/`validateSwatchGraph`/`collectSwatchDependents`/`validateMixedInkGroups`/`isSpotSwatch` 진입부 `null`/비객체/비배열 가드 추가.
+  * `P24-T02` (`H-02` Core): `color-swatch-graph.ts` — 전 객체 검증 분기(8개 그룹, `bookRef` 포함)를 `isPlainObjectRecord`로 통일해 배열형 객체 차단.
+  * `P24-T03` (`H-03`): `color-swatch.ts` — `sanitizeSwatchForSerialization`에 `tint`/`mixed-ink`/`base` 전 필드 타입·열거형(`VALID_*`)·`bookRef` fail-closed `RangeError` 검증 강화(`.filter` 침묵 삭제 및 `[]` 침묵 치환 제거).
+  * `P24-T04` (`H-04`): `color-swatch-graph.ts` — `seenSpotPlates` 키를 `.trim().toLowerCase()`로 통일(`color-swatch-graph.test.ts`의 구 `P20-T03` case-sensitive 단언도 `duplicate-spot-plate-name`으로 정합 갱신).
+  * `P24-T05` (`M-01`, `M-04`): `color-swatch.ts` — `normalizeSwatchEntry`에 `!Array.isArray(entry)` 및 레거시 CMYK `0–255` `RangeError` 가드 추가. `CMYKColor` JSDoc에 연속 유한 `0–255` 스케일(통상 정수 바이트) 명시.
+  * `P24-T06` (`M-02`): `color-swatch.ts` — `BaseColorSwatch`를 `colorModel` 판별 유니온(`cmyk` 시 필수, `lab` 시 선택)으로 분리하고 `2026122801` §5.1–§5.2 동기화.
+  * `P24-T07` (`L-01`, `L-02`): `color-swatch-graph.ts` — `undefined` own key `invalid-swatch-entry` 보고, `validateTintSwatch` 금지 `parentName` 차단, 부분 레거시 CMYK 추가 키 검사 추가 및 본 문서 WU-SC01-02 21개 코드 목록 동기화.
+  * `P24-T08` (`L-03`): `cmyk-percent.ts`, `color-swatch.ts` — `normalizeZero`로 `-0` → `+0` 정규화.
+* **Phase B (`@publix/core` ↔ `@publix/imaging` ↔ `@publix/pdf-renderer`)**:
+  * `P24-T09` (`M-03`): `PDF_PROCESS_COLORANT_ORDER`, `MAX_PDF_NAME_ENCODED_BYTES`, `PDF_NAME_DELIMITER_BYTES`를 `@publix/core` `color-swatch.ts` SSOT로 통합하고 `spot-color-space.ts`/`spot-color-registry.ts`가 직접 import하도록 정리. `[Registration]` UI(K=100%) vs PDF `/Separation /All`(CMYK 100%) 의도 주석 명시.
+* **Phase C (`@publix/imaging` PDF)**:
+  * `P24-T10` (`H-05`): `spot-color-space.ts` — `clonePdfDictShallow` 도입 및 `getOrCreateLocalResources`/`getColorSpaceDict`에서 상속 `/ColorSpace` 복제·인스턴스 캐시로 형제 페이지 오염 차단.
+  * `P24-T11` (`H-02` PDF, `L-08`, `L-09`): `validateAlternateCmyk`/`validateAlternateLab` 배열 가드, `assertValidAlternateModel` 추가(`separationSignature`/`buildSeparationArray` 적용), `/None` 금지 정책 JSDoc 명시.
+* **Phase D (`@publix/imaging` ICC / Lab)**:
+  * `P24-T12` (`M-06`): `icc-profile.ts` — `mAB `/`mBA ` 서브 오프셋·정렬·`matrix`/`clut`, `mluc` 레코드 테이블/문자열 범위, `mft1`/`mft2` 페이로드 경계 검증 추가.
+  * `P24-T13` (`M-05`, `L-04`): `icc-transform.ts` — `decodeCmykPlanes`를 `@publix/core` `cmykPercentToByte` SSOT로 통일.
+  * `P24-T14` (`L-05`): `icc-transform.ts` — `buildCmykCacheKey` 16-bit 양자화, `setCachedValue` `!cache.has` 가드, `interpretLabProbeOutput` HDRI `1e-4` 허용오차, `runMagickBatch` `inputExtension`('.icc'), Node 전용 `getTempDirSync`, JSDoc 정합화. (브라우저 번들 안전을 위해 `@publix/core/src/lib/temp-dir.ts`에는 정적 `node:os` import를 추가하지 않음.)
+  * `P24-T15` (`L-06`): `lab-conversion.ts` 비유한 클램핑 정책 JSDoc 명시 및 본 문서 §2 `blendSubtractiveInksToRgb` 정정.
+* **Phase E (`@publix/imaging` ACB)**:
+  * `P24-T16` (`M-07`): `acb-writer.ts` — `assertValidRawCodeBytes`로 `rawCode` 제어문자(`0x01..0x1F`, `0x7F`)·내부 NUL 차단(`P1-M9` 라틴-1 왕복 보존 유지).
+  * `P24-T17` (`L-07`): `acb-writer.ts` 미사용 `ASCII_MAX` 제거, `serializeAcb` 사전 계산으로 중복 인코딩 제거, `acb-parser.ts` 스페이서/UTF-16 JSDoc 명시.
+
+### 검증 결과 (`P24-T18`)
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (142/142 tests) PASS** (`cross-package-ssot-parity.test.ts` 7/7 PASS).
+* `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 24 대상 10개 테스트 파일 **10/10 files (267/267 tests) PASS** (ICC 번들 프로파일 3종 + `P1-M9` + `P24-T10/T11/T12/T16` 모두 PASS).
+* `@publix/dto`: `tsc --noEmit` **PASS**.
+* `@publix/dtp-api`: `tsc --noEmit` **PASS**.
+* **블로커(빌드 승인 필요)**: `@publix/pdf-renderer` (5 TS errors) 및 `@publix/layout-editor` (21 TS errors)는 `P24-T06`(`BaseColorSwatch` 판별 유니온) 도입에 따라 `packages/layout-element/dist/types/style/color.type.d.ts`의 구형 `BaseColorSwatch` 타입과 불일치하여 발생. `packages/layout-element` 타입 동기화 + `dist/` 리빌드 승인 후 해소 필요(`AGENTS.md` 규칙상 미수행).

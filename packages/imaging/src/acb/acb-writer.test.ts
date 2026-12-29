@@ -709,4 +709,37 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
     expect(() => serializeAcb(null as unknown as Parameters<typeof serializeAcb>[0])).toThrow(/non-null object/);
     expect(() => serializeAcb(undefined as unknown as Parameters<typeof serializeAcb>[0])).toThrow(/non-null object/);
   });
+
+  it('rejects control chars and interior NUL in rawCode while preserving Latin-1 round-trip (P24-T16)', () => {
+    const baseMeta = {
+      version: 1,
+      bookId: 9001,
+      title: 'RawCodeTest',
+      prefix: '',
+      suffix: '',
+      description: '',
+      pageSize: 1,
+      pageSelectorOffset: 0,
+      colorSpace: 'RGB' as const,
+      isSpot: true,
+    };
+    const badRawCodes = [
+      new Uint8Array([0x41, 0x00, 0x42, 0x20, 0x20, 0x20]), // interior NUL
+      new Uint8Array([0x41, 0x07, 0x20, 0x20, 0x20, 0x20]), // BEL control char
+      new Uint8Array([0x41, 0x7f, 0x20, 0x20, 0x20, 0x20]), // DEL control char
+    ];
+    for (const rawCode of badRawCodes) {
+      const code = Array.from(rawCode, (b) => String.fromCharCode(b))
+        .join('')
+        .replace(/^[\x00 ]+|[\x00 ]+$/g, '');
+      expectErrorCode(
+        () =>
+          serializeAcb({
+            ...baseMeta,
+            entries: [{ name: 'Bad', code, rawCode, channels: { r: 0, g: 0, b: 0 } }],
+          }),
+        'INVALID_COLOR_CODE',
+      );
+    }
+  });
 });

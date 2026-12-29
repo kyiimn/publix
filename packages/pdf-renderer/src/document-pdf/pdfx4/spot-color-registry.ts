@@ -8,7 +8,11 @@
  */
 
 import { createHash } from 'node:crypto';
-import { PDF_PROCESS_COLORANT_NAMES, PDF_RESERVED_SPOT_NAMES } from '@publix/core';
+import {
+  PDF_PROCESS_COLORANT_NAMES,
+  PDF_PROCESS_COLORANT_ORDER,
+  PDF_RESERVED_SPOT_NAMES,
+} from '@publix/core';
 import { formatErrorMessage } from '@publix/dto';
 import { getIccColorSpaceChannelCount, getIccProfileId, inspectIccProfile } from '@publix/imaging';
 import type { RuleNode, RuleViolation } from './rules.js';
@@ -856,7 +860,7 @@ export const checkDeviceNColorSpace = (
           }
           const standardOrder: readonly string[] | undefined =
             processSpaceName === 'DeviceCMYK'
-              ? ['Cyan', 'Magenta', 'Yellow', 'Black']
+              ? PDF_PROCESS_COLORANT_ORDER
               : processSpaceName === 'DeviceRGB'
                 ? ['Red', 'Green', 'Blue']
                 : undefined;

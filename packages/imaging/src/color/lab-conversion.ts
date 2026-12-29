@@ -431,6 +431,10 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
  * @returns Tinted RGB color with rounded channels in 0–255.
  * @throws {RangeError} When `rgb` is not a non-null object.
  *
+ * Non-finite (`NaN`/`±Infinity`) channels and `tintPct` are clamped to `0`
+ * per the `clampTintPercent` SSOT contract (intentionally distinct from the
+ * `RangeError` policy of `labD50ToSrgb`/`srgbToLabD50`/`deltaE2000`).
+ *
  * @example
  * ```ts
  * applyTintToRgb({ r: 0, g: 0, b: 0 }, 50); // { r: 128, g: 128, b: 128 }
@@ -461,6 +465,10 @@ export const applyTintToRgb = (rgb: RgbColor, tintPct: number): RgbColor => {
  * @param inks - Representative ink RGB colors with tint percentages.
  * @returns Composed RGB color with rounded channels in 0–255.
  * @throws {RangeError} When `inks` is not an array or an element lacks a non-null `rgb` object.
+ *
+ * Non-finite (`NaN`/`±Infinity`) channels and `tintPct` are clamped to `0`
+ * per the `clampTintPercent` SSOT contract (intentionally distinct from the
+ * `RangeError` policy of `labD50ToSrgb`/`srgbToLabD50`/`deltaE2000`).
  *
  * @example
  * ```ts

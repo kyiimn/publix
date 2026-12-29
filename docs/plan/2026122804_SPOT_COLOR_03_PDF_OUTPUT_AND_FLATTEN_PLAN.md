@@ -1138,3 +1138,22 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **64/64 PASS**, 전체 **37/38 files (624 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
 
+---
+
+## Patch 24 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/color/icc-profile.ts`, `packages/imaging/src/color/icc-transform.ts`, `packages/imaging/src/color/lab-conversion.ts`, `packages/imaging/src/acb/acb-writer.ts`, `packages/imaging/src/acb/acb-parser.ts`, `packages/pdf-renderer/src/document-pdf/pdfx4/spot-color-registry.ts`
+* `P24-T09` (`M-03`): `PDF_PROCESS_COLORANT_ORDER`, `MAX_PDF_NAME_ENCODED_BYTES`, `PDF_NAME_DELIMITER_BYTES`를 `@publix/core` SSOT import로 통일, `[Registration]` CMYK 의도 주석 명시.
+* `P24-T10` (`H-05`): 상속 `/Resources /ColorSpace` 공유 딕셔너리 복제(`clonePdfDictShallow`) + 레지스트리 캐시로 형제 페이지 오염 차단.
+* `P24-T11` (`H-02` PDF, `L-08`, `L-09`): `validateAlternate*` 배열 가드, `assertValidAlternateModel` 명시 검증, `/None` 금지 정책 JSDoc 명시.
+* `P24-T12` (`M-06`): `mAB `/`mBA `, `mluc`, `mft1`/`mft2` 내부 오프셋·테이블·페이로드 경계 검증 추가.
+* `P24-T13` (`M-05`, `L-04`): `decodeCmykPlanes`를 `@publix/core` `cmykPercentToByte` SSOT로 통일.
+* `P24-T14` (`L-05`): `buildCmykCacheKey` 양자화, `setCachedValue` `!cache.has` 가드, HDRI 프로브 `1e-4`, `runMagickBatch` `.icc` 확장자, `getTempDirSync`, JSDoc 정합화.
+* `P24-T15` (`L-06`): `lab-conversion.ts` 비유한 클램핑 정책 JSDoc 명시.
+* `P24-T16` (`M-07`): `rawCode` 제어문자·내부 NUL 차단(`P1-M9` 라틴-1 왕복 보존 유지).
+* `P24-T17` (`L-07`): 미사용 `ASCII_MAX` 제거, `serializeAcb` 중복 인코딩 제거, 스페이서/UTF-16 JSDoc 명시.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 24 대상 10개 테스트 파일 **10/10 files (267/267 tests) PASS**.
+* **블로커(빌드 승인 필요)**: `@publix/pdf-renderer` `tsc --noEmit`는 `packages/layout-element/dist/types/style/color.type.d.ts`의 구형 `BaseColorSwatch` 타입 불일치 5건으로 미통과(`P24-T06` 후속 동기화·리빌드 필요).
+

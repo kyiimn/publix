@@ -14,6 +14,9 @@ import { PDFArray, PDFDict, PDFName } from 'pdf-lib';
 import type { PDFDocument, PDFPage, PDFRef } from 'pdf-lib';
 import {
   MAX_DEVICEN_CHANNELS,
+  MAX_PDF_NAME_ENCODED_BYTES,
+  PDF_NAME_DELIMITER_BYTES,
+  PDF_PROCESS_COLORANT_ORDER,
   PDF_RESERVED_SPOT_NAMES,
   VALID_INK_TYPES,
   type CMYKColor,
@@ -127,20 +130,8 @@ export type PdfColorSpaceRegistry = {
   registerRegistration(): PDFName;
 };
 
-/** PDF 1.7 §7.3.5 name delimiters that must be escaped even inside `0x21..0x7E`. */
-const NAME_DELIMITER_BYTES: ReadonlySet<number> = new Set([
-  0x23, // '#'
-  0x28, // '('
-  0x29, // ')'
-  0x3c, // '<'
-  0x3e, // '>'
-  0x5b, // '['
-  0x5d, // ']'
-  0x7b, // '{'
-  0x7d, // '}'
-  0x2f, // '/'
-  0x25, // '%'
-]);
+/** PDF 1.7 §7.3.5 name delimiters that must be escaped even inside `0x21..0x7E` (SSOT: `@publix/core`). */
+const NAME_DELIMITER_BYTES = PDF_NAME_DELIMITER_BYTES;
 
 /** Lowest printable name byte (excludes space 0x20). */
 const MIN_PRINTABLE_NAME_BYTE = 0x21;
@@ -150,12 +141,17 @@ const MAX_PRINTABLE_NAME_BYTE = 0x7e;
 const HEX_RADIX = 16;
 /** Channel count for CMYK. */
 const CMYK_CHANNELS = 4;
-/** Canonical CMYK process component order per ISO 32000-1 Table 72. */
-const CANONICAL_CMYK_COMPONENTS = ['Cyan', 'Magenta', 'Yellow', 'Black'] as const;
+/** Canonical CMYK process component order per ISO 32000-1 Table 72 (SSOT: `@publix/core`). */
+const CANONICAL_CMYK_COMPONENTS = PDF_PROCESS_COLORANT_ORDER;
 /** Maximum colourant count supported by the Type 4 tint transform (SSOT: `@publix/core`). */
 const MAX_DEVICE_N_COLORANTS = MAX_DEVICEN_CHANNELS;
 
-/** Standard `[Registration]` alternate colour: all process channels at 100%. */
+/**
+ * Standard `[Registration]` alternate colour: all CMYK process channels at 100%.
+ * UI 스와치 미리보기/기본값은 시각적 검정(`{ c: 0, m: 0, y: 0, k: 255 }`, `@publix/core`)을
+ * 사용하지만, PDF `/Separation /All` alternateSpace는 모든 분판 100% 인쇄를 나타내기 위해
+ * 의도적으로 `{ c: 255, m: 255, y: 255, k: 255 }`로 구분된다.
+ */
 export const REGISTRATION_CMYK: Readonly<CMYKColor> = Object.freeze({
   c: 255,
   m: 255,
@@ -369,36 +365,48 @@ const separationSignature = (
   _profile: PdfSpotProfile = 'pdfx4',
 ): string => {
   const alt = def.alternate;
-  if (typeof alt !== 'object' || alt === null) {
+  if (typeof alt !== 'object' || alt === null || Array.isArray(alt)) {
     return `__invalid_alternate__:${String(alt)}`;
   }
   if (alt.model === 'cmyk') {
-    if (typeof alt.cmyk !== 'object' || alt.cmyk === null) {
+    if (typeof alt.cmyk !== 'object' || alt.cmyk === null || Array.isArray(alt.cmyk)) {
       return `cmyk(__invalid__:${String(alt.cmyk)})`;
     }
     return `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`;
   }
-  if (typeof alt.lab !== 'object' || alt.lab === null) {
-    return `lab(__invalid__:${String(alt.lab)})`;
+  if (alt.model === 'lab') {
+    if (typeof alt.lab !== 'object' || alt.lab === null || Array.isArray(alt.lab)) {
+      return `lab(__invalid__:${String(alt.lab)})`;
+    }
+    return `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
   }
-  return `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
+  return `__unsupported_model__:${String((alt as { model?: unknown }).model)}`;
 };
 
-/**
- * Builds the `/Separation` colour-space array for a definition.
- *
- * @param doc - Target PDF document.
- * @param def - Separation definition.
- * @returns `[/Separation /<name> <alternate> <tintTransform>]` array.
- * @throws This function does not throw.
- */
-const MAX_PDF_NAME_ENCODED_BYTES = 127;
+const assertValidAlternateModel = (
+  alt: unknown,
+  context: string,
+  profile?: PdfSpotProfile,
+): void => {
+  if (typeof alt !== 'object' || alt === null || Array.isArray(alt)) {
+    throw new Error(`${context} alternate must be a non-null object`);
+  }
+  const model = (alt as { model?: unknown }).model;
+  if (model !== 'cmyk' && model !== 'lab') {
+    throw new Error(
+      `${context} unsupported alternate color model "${String(model)}" (expected "cmyk" or "lab")`,
+    );
+  }
+  if (profile === 'pdfx1a' && model !== 'cmyk') {
+    throw new Error(`${context} Lab alternate is forbidden in PDF/X-1a mode (ISO 15930-1 §6.3.3)`);
+  }
+};
 
 const validateAlternateCmyk = (
   cmyk: { c: number; m: number; y: number; k: number },
   context: string,
 ): void => {
-  if (typeof cmyk !== 'object' || cmyk === null) {
+  if (typeof cmyk !== 'object' || cmyk === null || Array.isArray(cmyk)) {
     throw new Error(`${context} CMYK alternate must be a non-null object`);
   }
   const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
@@ -413,7 +421,7 @@ const validateAlternateLab = (
   lab: { l: number; a: number; b: number },
   context: string,
 ): void => {
-  if (typeof lab !== 'object' || lab === null) {
+  if (typeof lab !== 'object' || lab === null || Array.isArray(lab)) {
     throw new Error(`${context} Lab alternate must be a non-null object`);
   }
   if (
@@ -469,6 +477,11 @@ const validateSpotColorantName = (
   if (rawName !== rawName.trim()) {
     throw new Error(`${context} colorant name "${rawName}" must not have leading or trailing whitespace`);
   }
+  /**
+   * Note: ISO 32000-1 §8.6.6.5 allows `/None` in non-NChannel DeviceN,
+   * but this engine intentionally rejects `/None` in all DeviceN definitions
+   * for consistency with PDF/X-4 NChannel and to avoid accidental empty channels.
+   */
   if (context !== 'Separation' && PDF_RESERVED_SPOT_NAMES.has(rawName)) {
     throw new Error(`${context} colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
   }
@@ -481,6 +494,7 @@ const validateSpotColorantName = (
 
 const buildSeparationArray = (doc: PDFDocument, def: PdfSeparationDefinition): PDFArray => {
   validateSpotColorantName(def.spotName, 'Separation');
+  assertValidAlternateModel(def.alternate, `Separation "${def.spotName}"`);
   const name = PDFName.of(encodePdfSpotName(def.spotName));
   if (def.alternate.model === 'cmyk') {
     validateAlternateCmyk(def.alternate.cmyk, `Separation "${def.spotName}"`);
@@ -1003,6 +1017,14 @@ export const createPdfColorSpaceFactory = (
  * @returns The page-local `/Resources` dictionary.
  * @throws This function does not throw.
  */
+const clonePdfDictShallow = (doc: PDFDocument, source: PDFDict): PDFDict => {
+  const cloned = PDFDict.withContext(doc.context);
+  for (const [key, value] of source.entries()) {
+    cloned.set(key, value);
+  }
+  return cloned;
+};
+
 const getOrCreateLocalResources = (page: PDFPage): PDFDict => {
   const own = page.node.get(PDFName.Resources);
   if (own !== undefined) {
@@ -1012,6 +1034,10 @@ const getOrCreateLocalResources = (page: PDFPage): PDFDict => {
   const fresh = PDFDict.withContext(page.doc.context);
   if (inherited !== undefined) {
     for (const [key, value] of inherited.entries()) fresh.set(key, value);
+    const inheritedCs = inherited.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
+    if (inheritedCs !== undefined) {
+      fresh.set(PDFName.of('ColorSpace'), clonePdfDictShallow(page.doc, inheritedCs));
+    }
   }
   page.node.set(PDFName.Resources, fresh);
   return fresh;
@@ -1052,13 +1078,20 @@ export const createPdfColorSpaceRegistry = (
   const separationKeys = new Map<string, PDFName>();
   const deviceNKeys = new Map<string, PDFName>();
   const registryProfile: PdfSpotProfile = factory.defaultOptions.profile ?? "pdfx4";
+  let localColorSpaceDict: PDFDict | undefined;
 
   const getColorSpaceDict = (): PDFDict => {
+    if (localColorSpaceDict !== undefined) return localColorSpaceDict;
     const resources = getOrCreateLocalResources(page);
     const existing = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
-    if (existing !== undefined) return existing;
+    if (existing !== undefined) {
+      localColorSpaceDict = clonePdfDictShallow(page.doc, existing);
+      resources.set(PDFName.of('ColorSpace'), localColorSpaceDict);
+      return localColorSpaceDict;
+    }
     const fresh = PDFDict.withContext(page.doc.context);
     resources.set(PDFName.of('ColorSpace'), fresh);
+    localColorSpaceDict = fresh;
     return fresh;
   };
 

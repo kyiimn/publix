@@ -118,14 +118,9 @@ export type InkType = "normal" | "opaque" | "opaque-ignore" | "transparent";
 
 export type SystemSwatchRole = "none" | "paper" | "black" | "registration";
 
-export type BaseColorSwatch = {
+type BaseColorSwatchCommon = {
   kind: "base";
   colorType: "process" | "spot";
-  colorModel: "cmyk" | "lab";
-  /** 0~255. colorModel==='cmyk'일 때 원본, 'lab'일 때 ICC 변환 캐시/폴백 */
-  cmyk: CMYKColor;
-  /** D50 Lab. colorModel==='lab'일 때 원본 */
-  lab?: LabColor;
   /** PDF `/Separation` 판 이름. colorType==='spot'일 때 필수(미지정 시 스와치 키) */
   spotName?: string;
   systemRole?: SystemSwatchRole;
@@ -137,6 +132,21 @@ export type BaseColorSwatch = {
   linkedExternal?: boolean;
   description?: string;
 };
+
+export type BaseColorSwatch =
+  | (BaseColorSwatchCommon & {
+      colorModel: "cmyk";
+      /** 0~255. colorModel==='cmyk'일 때 원본 */
+      cmyk: CMYKColor;
+      lab?: LabColor;
+    })
+  | (BaseColorSwatchCommon & {
+      colorModel: "lab";
+      /** D50 Lab. colorModel==='lab'일 때 원본 */
+      lab: LabColor;
+      /** colorModel==='lab'일 때 선택적 ICC 변환 캐시/폴백 */
+      cmyk?: CMYKColor;
+    });
 
 export type TintColorSwatch = {
   kind: "tint";
@@ -189,7 +199,7 @@ export type CMYKColorSet = Record<string, ColorSwatchEntry>;
 ```ts
 export type SpotAlternateSpec =
   | { model: "cmyk"; cmyk: CMYKColor }
-  | { model: "lab"; lab: LabColor; fallbackCmyk: CMYKColor };
+  | { model: "lab"; lab: LabColor; fallbackCmyk?: CMYKColor };
 
 export type PrintColorSpec =
   | { kind: "none" }
@@ -204,6 +214,7 @@ export type PrintColorSpec =
       kind: "registration";
       tint: number; // 0~100
       overprint?: boolean;
+      overprintMode?: 0 | 1;
     }
   | {
       kind: "spot";
@@ -213,6 +224,7 @@ export type PrintColorSpec =
       inkType?: InkType;
       solidity?: number;
       overprint?: boolean;
+      overprintMode?: 0 | 1;
     }
   | {
       kind: "devicen";

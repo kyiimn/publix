@@ -25,14 +25,15 @@ import {
   clampUnitTint as layoutClampUnitTint,
 } from '@layout-engine/tint.js';
 
-const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch => ({
-  kind: 'base',
-  colorType: 'spot',
-  colorModel: 'cmyk',
-  cmyk: { c: 0, m: 255, y: 255, k: 0 },
-  ...(spotName !== undefined ? { spotName } : {}),
-  ...overrides,
-});
+const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
+  ({
+    kind: 'base',
+    colorType: 'spot',
+    colorModel: 'cmyk',
+    cmyk: { c: 0, m: 255, y: 255, k: 0 },
+    ...(spotName !== undefined ? { spotName } : {}),
+    ...overrides,
+  }) as BaseColorSwatch;
 
 describe('cross-package SSOT parity contract (Patch 10)', () => {
   it('rejects all six PDF-reserved and process colorant names as spots', () => {

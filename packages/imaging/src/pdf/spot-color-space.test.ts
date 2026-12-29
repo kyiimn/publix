@@ -1446,4 +1446,65 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/Lab alternate must be a non-null object/);
   });
+
+  it('isolates inherited /Resources /ColorSpace dictionary so sibling pages are not polluted (P24-T10)', async () => {
+    const doc = await PDFDocument.create();
+    const page1 = doc.addPage([100, 100]);
+    const page2 = doc.addPage([100, 100]);
+    page1.node.delete(PDFName.Resources);
+    page2.node.delete(PDFName.Resources);
+
+    const sharedCs = doc.context.obj({ CS0: PDFName.of('DeviceCMYK') });
+    const sharedResources = doc.context.obj({ ColorSpace: sharedCs });
+    const pagesNode = doc.catalog.Pages();
+    pagesNode.set(PDFName.Resources, sharedResources);
+
+    const reg = createPdfColorSpaceRegistry(page1);
+    const registeredKey = reg.registerSeparation({
+      spotName: 'Page1Spot',
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } },
+    });
+
+    const p1Cs = page1.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const parentCs = pagesNode.lookup(PDFName.Resources, PDFDict).lookup(PDFName.of('ColorSpace'), PDFDict);
+    const p2Cs = page2.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    expect(p1Cs?.has(PDFName.of('CS0'))).toBe(true);
+    expect(p1Cs?.has(registeredKey)).toBe(true);
+    expect(parentCs.has(PDFName.of('CS0'))).toBe(true);
+    expect(parentCs.has(registeredKey)).toBe(false);
+    expect(p2Cs?.has(PDFName.of('CS0'))).toBe(true);
+    expect(p2Cs?.has(registeredKey)).toBe(false);
+  });
+
+  it('rejects array-shaped alternates and unsupported alternate.model (P24-T11)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'ArrCmyk',
+        alternate: { model: 'cmyk', cmyk: Object.assign([], { c: 0, m: 0, y: 0, k: 0 }) as never },
+      }),
+    ).toThrow(/CMYK alternate must be a non-null object/);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'ArrLab',
+        alternate: { model: 'lab', lab: Object.assign([], { l: 50, a: 0, b: 0 }) as never },
+      }),
+    ).toThrow(/Lab alternate must be a non-null object/);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'BadModel4',
+        alternate: { model: 'rgb' } as never,
+      }),
+    ).toThrow(/unsupported alternate color model/);
+
+    const doc1a = await PDFDocument.create();
+    const factory1a = createPdfColorSpaceFactory(doc1a, { profile: 'pdfx1a' });
+    expect(() =>
+      factory1a.getSeparationRef({
+        spotName: 'BadModel1a',
+        alternate: { model: 'rgb' } as never,
+      }),
+    ).toThrow(/unsupported alternate color model/);
+  });
 });

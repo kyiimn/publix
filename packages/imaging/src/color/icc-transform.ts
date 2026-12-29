@@ -363,12 +363,21 @@ const buildLabCacheKey = (
  * @returns Cache key.
  * @throws This function does not throw.
  */
+const getTempDirSync = (): string => {
+  const env = process.env['PUBLIX_TEMP_DIR'];
+  if (env !== undefined && env.length > 0) {
+    return path.resolve(env);
+  }
+  return tmpdir();
+};
+
 const buildCmykCacheKey = (
   profileId: string,
   intent: IccTransformIntent,
   bpc: boolean,
   cmyk: CMYKColor,
-): string => `${profileId}|${intent}|${bpc ? 'bpc1' : 'bpc0'}|${cmyk.c}|${cmyk.m}|${cmyk.y}|${cmyk.k}`;
+): string =>
+  `${profileId}|${intent}|${bpc ? 'bpc1' : 'bpc0'}|${Math.round(cmyk.c * CMYK_BYTE_TO_QUANTUM_SCALE)}|${Math.round(cmyk.m * CMYK_BYTE_TO_QUANTUM_SCALE)}|${Math.round(cmyk.y * CMYK_BYTE_TO_QUANTUM_SCALE)}|${Math.round(cmyk.k * CMYK_BYTE_TO_QUANTUM_SCALE)}`;
 
 /**
  * Inserts an entry into a bounded FIFO cache, evicting the oldest entry when full.
@@ -380,7 +389,7 @@ const buildCmykCacheKey = (
  * @throws This function does not throw.
  */
 const setCachedValue = <T>(cache: Map<string, T>, key: string, value: T): void => {
-  if (cache.size >= MAX_CACHE_ENTRIES) {
+  if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) {
     const oldest = cache.keys().next();
     if (!oldest.done) {
       cache.delete(oldest.value);
@@ -758,10 +767,11 @@ const runMagickBatch = async (
   buildArgs: (rawPath: string, labProfilePath: string) => string[],
   profilePath: string,
   sideProfileBytes: Uint8Array = LAB_IDENTITY_ICC_PROFILE,
+  inputExtension = '.raw',
 ): Promise<Buffer> => {
   const tempDir = await getTempDir();
   const id = randomUUID();
-  const rawPath = path.join(tempDir, `publix-icc-${id}.raw`);
+  const rawPath = path.join(tempDir, `publix-icc-${id}${inputExtension}`);
   const labProfilePath = path.join(tempDir, `publix-lab-${id}.icc`);
 
   try {
@@ -810,7 +820,7 @@ export const interpretLabProbeOutput = (
   transportMode: MagickBuildInfo['transportMode'],
   profilePath: string,
 ): LabTransportConfig => {
-  const tolerance = 1 / QUANTUM_MAX;
+  const tolerance = transportMode === 'hdri-float' ? 1e-4 : 1 / QUANTUM_MAX;
   if (transportMode === 'q16-integer') {
     if (
       output.length === 2 * LAB_Q16_PIXEL_BYTES &&
@@ -868,7 +878,7 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
       build.transportMode === 'hdri-float'
         ? LAB_FLOAT_RAW_OUTPUT_ARGS
         : LAB_Q16_RAW_OUTPUT_ARGS;
-    const tempDir = mkdtempSync(path.join(tmpdir(), 'publix-lab-probe-'));
+    const tempDir = mkdtempSync(path.join(getTempDirSync(), 'publix-lab-probe-'));
     const srgbPath = path.join(tempDir, 'srgb.icc');
     const labPath = path.join(tempDir, 'lab.icc');
     try {
@@ -929,6 +939,8 @@ const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig>
         ...rawOutputArgs,
       ],
       profilePath,
+      LAB_IDENTITY_ICC_PROFILE,
+      '.icc',
     );
     return interpretLabProbeOutput(output, build.transportMode, profilePath);
   })().catch((error: unknown) => {
@@ -970,8 +982,8 @@ const runLabToCmykBatch = (
  * Converts CIE Lab (D50) colors to CMYK through a real CMYK `prtr` ICC profile.
  *
  * Inputs are grouped into one ImageMagick batch call for cache misses; results
- * are cached by `(profileId, intent, L*100, a*100, b*100)` up to 10,000 entries.
- * Never falls back to an approximate formula on failure.
+ * are cached by `(profileId, intent, bpc1|bpc0, round(L*1e6), round(a*1e6), round(b*1e6))`
+ * up to 10,000 entries. Never falls back to an approximate formula on failure.
  *
  * @param labs - Lab colors to convert.
  * @param iccProfilePath - Path to a CMYK `prtr` ICC profile (e.g., ISOcoated_v2_eci.icc).
@@ -1306,10 +1318,10 @@ const decodeCmykPlanes = (
       (out.y as Uint16Array)[i] = values[2] as number;
       (out.k as Uint16Array)[i] = values[3] as number;
     } else {
-      (out.c as Uint8Array)[i] = q16ToByte(values[0] as number);
-      (out.m as Uint8Array)[i] = q16ToByte(values[1] as number);
-      (out.y as Uint8Array)[i] = q16ToByte(values[2] as number);
-      (out.k as Uint8Array)[i] = q16ToByte(values[3] as number);
+      (out.c as Uint8Array)[i] = cmykPercentToByte(((values[0] as number) / QUANTUM_MAX) * 100);
+      (out.m as Uint8Array)[i] = cmykPercentToByte(((values[1] as number) / QUANTUM_MAX) * 100);
+      (out.y as Uint8Array)[i] = cmykPercentToByte(((values[2] as number) / QUANTUM_MAX) * 100);
+      (out.k as Uint8Array)[i] = cmykPercentToByte(((values[3] as number) / QUANTUM_MAX) * 100);
     }
   }
   return out;
@@ -1641,7 +1653,7 @@ export const transformRgbToLabWithIccSync = (
   const useBpc = resolveBpcFlag(options);
   let dir: string;
   try {
-    dir = mkdtempSync(path.join(tmpdir(), 'publix-spot-icc-'));
+    dir = mkdtempSync(path.join(getTempDirSync(), 'publix-spot-icc-'));
   } catch (error) {
     throw new IccTransformError(
       `Failed to create temporary directory for embedded ICC conversion: ${errorMessage(error)}`,
