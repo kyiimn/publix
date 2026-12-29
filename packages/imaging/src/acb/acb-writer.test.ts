@@ -457,7 +457,7 @@ describe('serializeAcb — validation', () => {
     expectErrorCode(() => serializeAcb(lab), 'INVALID_CHANNEL_VALUE');
   });
 
-  it('preserves rawCode bytes losslessly and rejects malformed raw codes', () => {
+  it('preserves rawCode bytes when code matches and re-encodes when code is edited (P1-M9)', () => {
     const rawCode = new Uint8Array([0x80, 0x90, 0x41, 0x20, 0x20, 0x20]);
     const book: AcbRgbColorBook = {
       ...baseMeta,
@@ -465,7 +465,7 @@ describe('serializeAcb — validation', () => {
       isSpot: true,
       entries: [{
         name: 'Legacy Code',
-        code: 'legacy',
+        code: '\u0080\u0090A',
         rawCode,
         channels: { r: 1, g: 2, b: 3 },
       }],
@@ -474,6 +474,14 @@ describe('serializeAcb — validation', () => {
     if (parsed.colorSpace !== 'RGB') throw new Error('Expected RGB book');
     expect(parsed.entries[0]?.rawCode).toEqual(rawCode);
     expect(parsed.entries[0]?.code).toBe('\u0080\u0090A');
+
+    const editedBook: AcbRgbColorBook = {
+      ...book,
+      entries: [{ ...book.entries[0]!, code: 'NEW001' }],
+    };
+    const editedParsed = parseAcb(serializeAcb(editedBook));
+    if (editedParsed.colorSpace !== 'RGB') throw new Error('Expected RGB book');
+    expect(editedParsed.entries[0]?.code).toBe('NEW001');
 
     expectErrorCode(
       () =>
@@ -590,5 +598,32 @@ describe('serializeAcb — 2,500-color roundtrip performance', () => {
       expectClose(actual.channels.y, expected.channels.y);
       expectClose(actual.channels.k, expected.channels.k);
     }
+  });
+});
+
+describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', () => {
+  it('rejects sparse entries array and non-boolean isSpot (P1-L15)', () => {
+    const sparse = new Array(2);
+    sparse[1] = { name: 'Red', code: 'RED', channels: { r: 255, g: 0, b: 0 } };
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...baseMeta,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: sparse as AcbRgbColorBook['entries'],
+        }),
+      'INVALID_BOOK_FIELD',
+    );
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          ...baseMeta,
+          colorSpace: 'RGB',
+          isSpot: 'yes' as unknown as boolean,
+          entries: [{ name: 'Red', code: 'RED', channels: { r: 255, g: 0, b: 0 } }],
+        }),
+      'INVALID_BOOK_FIELD',
+    );
   });
 });

@@ -19,7 +19,9 @@ import {
   FORBIDDEN_ALIAS_TARGETS,
   clampTintPercent,
   combineSubtractiveCoverage,
+  validateSwatchGraph,
   type CMYKColor,
+  type CMYKColorSet,
   type InkManagerConfig,
   type InkType,
   type LabColor,
@@ -58,6 +60,8 @@ export type ResolveInkPlanInput = {
   spotColorPolicy: 'preserve' | 'convert-to-process';
   pdfStandard: 'NONE' | 'PDFX4' | 'PDFX1A';
   outputIntentIccPath?: string;
+  /** Optional document swatch set validated fail-closed via `validateSwatchGraph` before PDF output. */
+  colors?: CMYKColorSet;
 };
 
 /** Fully-resolved document-wide ink plan. */
@@ -261,6 +265,15 @@ const collectPostSpecs = (post: PrintPostData): PrintColorSpec[] => {
  * ```
  */
 export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<ResolvedInkPlan> => {
+  if (input.colors !== undefined) {
+    const graphIssues = validateSwatchGraph(input.colors);
+    if (graphIssues.length > 0) {
+      const first = graphIssues[0]!;
+      throw new Error(
+        `Invalid document swatch graph (${first.code} at "${first.swatchName}"): ${first.message}`,
+      );
+    }
+  }
   const inks: InkOverrideMap = input.inkManager?.inks ?? {};
 
   // ── 1. Scan pages for colour specs and placed spot ink metadata. ──────────
@@ -277,12 +290,26 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const rawDefs = new Map<string, RawSeparationDef>();
   const orderedRawDefs: RawSeparationDef[] = [];
 
+  const validateSpotPlateName = (rawName: string): void => {
+    if (typeof rawName !== 'string' || rawName.trim().length === 0) {
+      throw new Error('Spot colorant name must not be empty or whitespace-only');
+    }
+    if (rawName !== rawName.trim()) {
+      throw new Error(`Spot colorant name "${rawName}" must not have leading or trailing whitespace`);
+    }
+    const lower = rawName.toLowerCase();
+    if (lower === 'all' || lower === 'none') {
+      throw new Error(`Spot colorant name "${rawName}" is reserved by PDF (ISO 32000-1)`);
+    }
+  };
+
   const registerRaw = (
     rawName: string,
     alternate: SpotAlternateSpec,
     solidity: number | undefined,
     inkType: InkType | undefined,
   ): void => {
+    validateSpotPlateName(rawName);
     if (rawDefs.has(rawName)) return;
     const def: RawSeparationDef = {
       rawName,

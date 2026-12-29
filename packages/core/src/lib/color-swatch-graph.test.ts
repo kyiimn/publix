@@ -16,6 +16,7 @@ import {
   collectSwatchDependents,
   isSpotSwatch,
   isValidMixedInkSpotComponent,
+  validateMixedInkGroups,
   validateSwatchGraph,
   type SwatchGraphIssueCode,
 } from './color-swatch-graph.js';
@@ -500,16 +501,19 @@ describe('isValidMixedInkSpotComponent nested rejection (WU-11-04)', () => {
   });
 });
 
-describe('validateMixedInkSwatch spot tint reference parity (WU-12-14)', () => {
-  it('accepts a tint-referenced spot component in both validation APIs', () => {
+describe('validateMixedInkSwatch spot tint reference parity (WU-12-14 / P1-L5)', () => {
+  it('rejects a tint-referenced spot component in both validation APIs (direct spot base only)', () => {
     const set: CMYKColorSet = {
       'Spot A': makeSpotBase('Spot A'),
       'Spot A 50': makeTint('Spot A', 50),
       Mix: makeMixed([{ name: 'Spot A 50', type: 'spot', tint: 100 }]),
     };
-    expect(isValidMixedInkSpotComponent(set, 'Spot A 50')).toBe(true);
-    expect(validateSwatchGraph(set)).toEqual([]);
-    expect(isSpotSwatch('Mix', set)).toBe(true);
+    expect(isValidMixedInkSpotComponent(set, 'Spot A 50')).toBe(false);
+    expect(issueCodes(set)).toEqual([
+      'invalid-mixed-component-ref',
+      'missing-spot-in-mixed-ink',
+    ]);
+    expect(isSpotSwatch('Mix', set)).toBe(false);
   });
 
   it('still rejects process tint and cyclic tint references', () => {
@@ -533,5 +537,106 @@ describe('validateMixedInkSwatch spot tint reference parity (WU-12-14)', () => {
       'invalid-mixed-component-ref',
       'missing-spot-in-mixed-ink',
     ]));
+  });
+});
+
+describe('Patch 15 WU-P15-07~10: spotName, prototype keys, duplicate spotName, transitive dependents, groups', () => {
+  it('rejects empty, whitespace-only, padded, and trimmed reserved spotNames (P1-H2, P1-M2)', () => {
+    for (const bad of ['', '   ', ' PANTONE 185 C ', ' All ', ' None ']) {
+      const issues = validateSwatchGraph({
+        Bad: makeSpotBase(bad),
+      });
+      expect(issues.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('blocks forbidden prototype keys (P1-M4)', () => {
+    const set: CMYKColorSet = {};
+    Object.defineProperty(set, '__proto__', {
+      value: makeProcessBase(),
+      enumerable: true,
+      configurable: true,
+    });
+    expect(issueCodes(set)).toContain('forbidden-swatch-key');
+
+    const withCtor: CMYKColorSet = {};
+    Object.defineProperty(withCtor, 'constructor', {
+      value: makeProcessBase(),
+      enumerable: true,
+      configurable: true,
+    });
+    expect(issueCodes(withCtor)).toContain('forbidden-swatch-key');
+  });
+
+  it('detects duplicate resolved spotName in mixed ink (P1-M3)', () => {
+    const set: CMYKColorSet = {
+      Red1: makeSpotBase('PANTONE 185 C'),
+      Red2: makeSpotBase('PANTONE 185 C'),
+      Mix: makeMixed([
+        { name: 'Red1', type: 'spot', tint: 50 },
+        { name: 'Red2', type: 'spot', tint: 50 },
+      ]),
+    };
+    expect(issueCodes(set)).toContain('duplicate-mixed-ink-spot-name');
+  });
+
+  it('collects transitive dependents and tolerates null entries (P1-L3)', () => {
+    const set = {
+      SpotA: makeSpotBase('SpotA'),
+      TintA: makeTint('SpotA', 50),
+      TintB: makeTint('TintA', 50),
+      MixViaTint: makeMixed([{ name: 'TintA', type: 'spot', tint: 50 }]),
+      Broken: null,
+    } as unknown as CMYKColorSet;
+    const deps = collectSwatchDependents('SpotA', set);
+    expect(deps).toEqual(expect.arrayContaining(['TintA', 'TintB', 'MixViaTint']));
+  });
+
+  it('accepts inkType: normal on system swatch and rejects extra props (P1-L4)', () => {
+    const defaults = createDefaultSystemSwatches();
+    const blackBase = defaults[SYSTEM_SWATCH_BLACK];
+    expect(blackBase).toBeDefined();
+    if (!blackBase) return;
+    const blackWithNormal: BaseColorSwatch = { ...blackBase, inkType: 'normal' };
+    expect(validateSwatchGraph({ [SYSTEM_SWATCH_BLACK]: blackWithNormal })).toEqual([]);
+
+    const blackWithExtra = { ...blackBase, malicious: true } as unknown as BaseColorSwatch;
+    expect(issueCodes({ [SYSTEM_SWATCH_BLACK]: blackWithExtra })).toContain('system-swatch-mutation');
+  });
+
+  it('validates MixedInkGroupDef entries (P1-L6)', () => {
+    const swatches: CMYKColorSet = {
+      SpotA: makeSpotBase('PANTONE 185 C'),
+    };
+    expect(
+      validateMixedInkGroups(
+        [
+          {
+            id: 'g1',
+            name: 'Valid',
+            inks: [
+              { name: 'Cyan', type: 'process', initialPct: 10, repeat: 2, incrementPct: 20 },
+              { name: 'SpotA', type: 'spot', initialPct: 20, repeat: 2, incrementPct: 20 },
+            ],
+          },
+        ],
+        swatches,
+      ),
+    ).toEqual([]);
+
+    const invalid = validateMixedInkGroups(
+      [
+        {
+          id: '  ',
+          name: 'Bad',
+          inks: [
+            { name: 'Orange', type: 'process', initialPct: 10, repeat: 1, incrementPct: 10 },
+            { name: 'MissingSpot', type: 'spot', initialPct: 50, repeat: 5, incrementPct: 20 },
+          ],
+        },
+      ],
+      swatches,
+    );
+    expect(invalid.length).toBeGreaterThanOrEqual(4);
   });
 });

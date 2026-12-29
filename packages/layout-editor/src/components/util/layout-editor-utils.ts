@@ -28,11 +28,18 @@ import {
   type TextStyle,
   type ParagraphStyle,
   type NamedStyleDefinition,
+  type CMYKColor,
   type CMYKColorSet,
+  type ColorSwatchEntry,
   type ImageObjectFit,
   type TextWrapMode,
   type LayoutElement,
 } from 'layout-element/react';
+import {
+  isLegacyCmykColor,
+  isSystemSwatchName,
+} from '@publix/core';
+import { rgbToCmyk } from '@publix/ui';
 import {
   LayoutTextFrameElement,
   LayoutFrameElement,
@@ -40,7 +47,7 @@ import {
   LayoutTableCellElement,
   Z_INDEX_MAX_LAYOUT,
 } from 'layout-element';
-import { areStructuredValuesEqual } from 'layout-element/engine';
+import { areStructuredValuesEqual, labD50ToSrgb } from 'layout-element/engine';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
@@ -581,31 +588,233 @@ export const seedStyleResourcesIfMissing = (
   return result;
 };
 
+const PROCESS_COLORANT_PREVIEW_CMYK: Readonly<Record<string, CMYKColor>> = {
+  Cyan: { c: 255, m: 0, y: 0, k: 0 },
+  Magenta: { c: 0, m: 255, y: 0, k: 0 },
+  Yellow: { c: 0, m: 0, y: 255, k: 0 },
+  Black: { c: 0, m: 0, y: 0, k: 255 },
+};
+
+const FALLBACK_PREVIEW_CMYK: CMYKColor = { c: 0, m: 0, y: 0, k: 255 };
+
+const isFiniteCmyk = (cmyk: unknown): cmyk is CMYKColor => {
+  if (typeof cmyk !== 'object' || cmyk === null) return false;
+  const candidate = cmyk as Partial<CMYKColor>;
+  return (
+    typeof candidate.c === 'number' && Number.isFinite(candidate.c) &&
+    typeof candidate.m === 'number' && Number.isFinite(candidate.m) &&
+    typeof candidate.y === 'number' && Number.isFinite(candidate.y) &&
+    typeof candidate.k === 'number' && Number.isFinite(candidate.k)
+  );
+};
+
+/**
+ * 레거시/Base(CMYK·Lab)/Tint/Mixed-Ink 모든 스와치 엔트리를
+ * 유한한 화면 미리보기용 CMYK(0~255 정수)로 안전하게 해석한다.
+ */
+export const resolveSwatchPreviewCmyk = (
+  entry: ColorSwatchEntry | undefined,
+  allColors: CMYKColorSet,
+  visited: Set<string> = new Set(),
+): CMYKColor => {
+  if (!entry || typeof entry !== 'object') {
+    return { ...FALLBACK_PREVIEW_CMYK };
+  }
+  if (isLegacyCmykColor(entry)) {
+    return {
+      c: Math.round(Math.max(0, Math.min(255, entry.c))),
+      m: Math.round(Math.max(0, Math.min(255, entry.m))),
+      y: Math.round(Math.max(0, Math.min(255, entry.y))),
+      k: Math.round(Math.max(0, Math.min(255, entry.k))),
+    };
+  }
+  if (entry.kind === 'base') {
+    if (
+      entry.colorModel === 'lab' &&
+      entry.lab &&
+      Number.isFinite(entry.lab.l) &&
+      Number.isFinite(entry.lab.a) &&
+      Number.isFinite(entry.lab.b)
+    ) {
+      const rgb = labD50ToSrgb(entry.lab);
+      return rgbToCmyk(rgb.r, rgb.g, rgb.b);
+    }
+    if (isFiniteCmyk(entry.cmyk)) {
+      return {
+        c: Math.round(Math.max(0, Math.min(255, entry.cmyk.c))),
+        m: Math.round(Math.max(0, Math.min(255, entry.cmyk.m))),
+        y: Math.round(Math.max(0, Math.min(255, entry.cmyk.y))),
+        k: Math.round(Math.max(0, Math.min(255, entry.cmyk.k))),
+      };
+    }
+    return { ...FALLBACK_PREVIEW_CMYK };
+  }
+  if (entry.kind === 'tint') {
+    if (typeof entry.parentName !== 'string' || visited.has(entry.parentName)) {
+      return { ...FALLBACK_PREVIEW_CMYK };
+    }
+    const parent = Object.prototype.hasOwnProperty.call(allColors, entry.parentName)
+      ? allColors[entry.parentName]
+      : undefined;
+    if (!parent) {
+      return { ...FALLBACK_PREVIEW_CMYK };
+    }
+    const nextVisited = new Set(visited);
+    nextVisited.add(entry.parentName);
+    const parentCmyk = resolveSwatchPreviewCmyk(parent, allColors, nextVisited);
+    const factor = Number.isFinite(entry.tint)
+      ? Math.max(0, Math.min(100, entry.tint)) / 100
+      : 0;
+    return {
+      c: Math.round(parentCmyk.c * factor),
+      m: Math.round(parentCmyk.m * factor),
+      y: Math.round(parentCmyk.y * factor),
+      k: Math.round(parentCmyk.k * factor),
+    };
+  }
+  if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
+    let cRem = 1;
+    let mRem = 1;
+    let yRem = 1;
+    let kRem = 1;
+    let applied = false;
+    for (const comp of entry.components) {
+      if (!comp || typeof comp !== 'object') continue;
+      const factor = Number.isFinite(comp.tint)
+        ? Math.max(0, Math.min(100, comp.tint)) / 100
+        : 0;
+      let compCmyk: CMYKColor | undefined;
+      if (comp.type === 'process') {
+        compCmyk = PROCESS_COLORANT_PREVIEW_CMYK[comp.name];
+      } else if (comp.type === 'spot' && !visited.has(comp.name)) {
+        const target = Object.prototype.hasOwnProperty.call(allColors, comp.name)
+          ? allColors[comp.name]
+          : undefined;
+        if (target) {
+          const nextVisited = new Set(visited);
+          nextVisited.add(comp.name);
+          compCmyk = resolveSwatchPreviewCmyk(target, allColors, nextVisited);
+        }
+      }
+      if (!compCmyk) continue;
+      cRem *= 1 - (compCmyk.c / 255) * factor;
+      mRem *= 1 - (compCmyk.m / 255) * factor;
+      yRem *= 1 - (compCmyk.y / 255) * factor;
+      kRem *= 1 - (compCmyk.k / 255) * factor;
+      applied = true;
+    }
+    if (!applied) {
+      return { ...FALLBACK_PREVIEW_CMYK };
+    }
+    return {
+      c: Math.round((1 - cRem) * 255),
+      m: Math.round((1 - mRem) * 255),
+      y: Math.round((1 - yRem) * 255),
+      k: Math.round((1 - kRem) * 255),
+    };
+  }
+  return { ...FALLBACK_PREVIEW_CMYK };
+};
+
+export type SwatchColorOption = {
+  name: string;
+  cyan: number;
+  magenta: number;
+  yellow: number;
+  black: number;
+  isSpot?: boolean;
+  swatchKind?: 'process' | 'spot' | 'tint' | 'mixed-ink' | 'lab';
+};
+
 /**
  * 문서의 `CMYKColorSet`(0~255)을 UI 컴포넌트용 `ColorOption[]`으로 변환한다.
+ * 비레거시(Spot/Lab/Tint/Mixed-Ink) 스와치도 `resolveSwatchPreviewCmyk`를 통해
+ * 유한한 미리보기 CMYK 채널로 안전하게 변환한다.
  */
 export const cmykColorSetToOptions = (
   colors: CMYKColorSet | undefined,
-): { name: string; cyan: number; magenta: number; yellow: number; black: number }[] => {
+): SwatchColorOption[] => {
   if (!colors) return [];
-  return Object.entries(colors).map(([name, cmyk]) => ({
-    name,
-    cyan: cmyk.c,
-    magenta: cmyk.m,
-    yellow: cmyk.y,
-    black: cmyk.k,
-  }));
+  return Object.entries(colors).map(([name, entry]) => {
+    const preview = resolveSwatchPreviewCmyk(entry, colors);
+    if (isLegacyCmykColor(entry)) {
+      return {
+        name,
+        cyan: preview.c,
+        magenta: preview.m,
+        yellow: preview.y,
+        black: preview.k,
+      };
+    }
+    const swatchKind: SwatchColorOption['swatchKind'] =
+      entry.kind === 'tint'
+        ? 'tint'
+        : entry.kind === 'mixed-ink'
+          ? 'mixed-ink'
+          : entry.colorModel === 'lab'
+            ? 'lab'
+            : entry.colorType === 'spot'
+              ? 'spot'
+              : 'process';
+    const isSpot =
+      entry.kind === 'base' && entry.colorType === 'spot' && entry.systemRole !== 'registration';
+    return {
+      name,
+      cyan: preview.c,
+      magenta: preview.m,
+      yellow: preview.y,
+      black: preview.k,
+      ...(isSpot && { isSpot: true }),
+      swatchKind,
+    };
+  });
+};
+
+/**
+ * 어드민 기본 `ColorOption[]`을 기존 문서 스와치셋과 병합한다.
+ * 기존 문서의 비레거시(Spot/Lab/Tint/Mixed-Ink) 및 시스템 스와치를 손실 없이 보존한다.
+ */
+export const mergeAdminColorOptionsIntoCmykColorSet = (
+  options: readonly { name: string; cyan: number; magenta: number; yellow: number; black: number }[],
+  existingColors?: CMYKColorSet,
+): CMYKColorSet => {
+  const next: CMYKColorSet = {};
+  if (existingColors) {
+    for (const [name, entry] of Object.entries(existingColors)) {
+      if (!isLegacyCmykColor(entry) || isSystemSwatchName(name)) {
+        next[name] = entry;
+      }
+    }
+  }
+  for (const option of options) {
+    if (Object.prototype.hasOwnProperty.call(next, option.name)) {
+      continue;
+    }
+    next[option.name] = {
+      c: option.cyan,
+      m: option.magenta,
+      y: option.yellow,
+      k: option.black,
+    };
+  }
+  return next;
 };
 
 /**
  * `ColorOption[]`을 문서 저장용 `CMYKColorSet`(0~255)으로 변환한다.
+ * `existingColors`가 주어지면 기존 비레거시/시스템 스와치를 보존하며 병합한다.
  */
 export const colorOptionsToCmykColorSet = (
   options: readonly { name: string; cyan: number; magenta: number; yellow: number; black: number }[],
-): CMYKColorSet =>
-  Object.fromEntries(
+  existingColors?: CMYKColorSet,
+): CMYKColorSet => {
+  if (existingColors) {
+    return mergeAdminColorOptionsIntoCmykColorSet(options, existingColors);
+  }
+  return Object.fromEntries(
     options.map((c) => [c.name, { c: c.cyan, m: c.magenta, y: c.yellow, k: c.black }]),
   );
+};
 
 /**
  * 어드민 스타일 프리셋(`RibbonStylePresetOption[]`)을 문서 저장용 `NamedStyleDefinition[]`으로 변환한다.
@@ -622,22 +831,6 @@ export const stylePresetsToDefinitions = (
     textStyle: p.textStyle,
     ...(p.styleType !== 'character' && { paragraphStyle: p.paragraphStyle }),
   }));
-
-/**
- * UI 표시용 CMYK 퍼센트(0~100)를 엔진 저장용 바이트(0~255 정수)로 변환한다.
- */
-export const cmykPercentToByte = (percent: number): number => {
-  const clamped = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
-  return Math.round((clamped / 100) * 255);
-};
-
-/**
- * 엔진 저장용 CMYK 바이트(0~255)를 UI 표시용 퍼센트(0~100 정수)로 변환한다.
- */
-export const cmykByteToPercent = (byte: number): number => {
-  const clamped = Math.max(0, Math.min(255, Number.isFinite(byte) ? byte : 0));
-  return Math.round((clamped / 255) * 100);
-};
 
 /**
  * 부분 스타일 객체에서 값이 `undefined`인 키를 제거하고, 남은 키가 없으면 `undefined`를 반환한다.
@@ -1733,8 +1926,47 @@ export const renameColorInDocumentData = (
   toName: string,
 ): DocumentData => {
   if (!fromName || !toName || fromName === toName) return doc;
+  const nextColors = doc.colors
+    ? Object.fromEntries(
+        Object.entries(doc.colors).map(([key, entry]) => {
+          if (typeof entry !== 'object' || entry === null || isLegacyCmykColor(entry)) {
+            return [key, entry];
+          }
+          if (entry.kind === 'tint' && entry.parentName === fromName) {
+            return [key, { ...entry, parentName: toName }];
+          }
+          if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
+            let changed = false;
+            const nextComponents = entry.components.map((comp) => {
+              if (comp && comp.type === 'spot' && comp.name === fromName) {
+                changed = true;
+                return { ...comp, name: toName };
+              }
+              return comp;
+            });
+            return [key, changed ? { ...entry, components: nextComponents } : entry];
+          }
+          return [key, entry];
+        }),
+      )
+    : undefined;
+
+  const nextMixedInkGroups = doc.mixedInkGroups?.map((group) => {
+    let changed = false;
+    const nextInks = group.inks.map((ink) => {
+      if (ink.type === 'spot' && ink.name === fromName) {
+        changed = true;
+        return { ...ink, name: toName };
+      }
+      return ink;
+    });
+    return changed ? { ...group, inks: nextInks } : group;
+  });
+
   return {
     ...doc,
+    ...(nextColors !== undefined && { colors: nextColors }),
+    ...(nextMixedInkGroups !== undefined && { mixedInkGroups: nextMixedInkGroups }),
     ...(doc.textStyle !== undefined && {
       textStyle: renameColorInTextStyle(doc.textStyle, fromName, toName),
     }),

@@ -338,12 +338,19 @@ const errorMessage = (error: unknown): string =>
  * @returns Cache key.
  * @throws This function does not throw.
  */
+const normalizeZeroKeyPart = (scaled: number): number => (scaled === 0 ? 0 : scaled);
+
 const buildLabCacheKey = (
   profileId: string,
   intent: IccTransformIntent,
   bpc: boolean,
   lab: LabColor,
-): string => `${profileId}|${intent}|${bpc ? 'bpc1' : 'bpc0'}|${lab.l * 100}|${lab.a * 100}|${lab.b * 100}`;
+): string => {
+  const l = normalizeZeroKeyPart(Math.round(lab.l * 1e6));
+  const a = normalizeZeroKeyPart(Math.round(lab.a * 1e6));
+  const b = normalizeZeroKeyPart(Math.round(lab.b * 1e6));
+  return `${profileId}|${intent}|${bpc ? 'bpc1' : 'bpc0'}|${l}|${a}|${b}`;
+};
 
 /**
  * Builds the cache key for CMYK→Lab entries.
@@ -603,6 +610,30 @@ export const decodeLabOutput = (
  * @returns Raw binary stdout buffer.
  * @throws {IccTransformError} `MAGICK_NOT_FOUND` when `magick` is missing, `MAGICK_FAILED` on non-zero exit.
  */
+/**
+ * Maximum pixels per single ImageMagick stdout batch.
+ * 1 MiPx keeps 16-bit CMYK (8 MB), 16-bit Lab (6 MB), and HDRI float Lab (12 MB)
+ * comfortably below `IMAGING_MAX_BUFFER_BYTES` (16 MB).
+ */
+const MAX_PIXELS_PER_MAGICK_CHUNK = 1_048_576;
+
+const q16ToByte = (value: number): number => Math.round(value / 257);
+
+const safeNormalizeMagickPath = (
+  rawPath: string,
+  profilePath: string,
+  options?: { forbidPercent?: boolean },
+): string => {
+  try {
+    return normalizeMagickPath(rawPath, options);
+  } catch (error) {
+    throw new IccTransformError(
+      `Invalid ImageMagick path "${rawPath}": ${errorMessage(error)}`,
+      { code: 'INVALID_INPUT', profilePath, cause: error },
+    );
+  }
+};
+
 const execMagick = (args: readonly string[], profilePath: string): Promise<Buffer> =>
   new Promise<Buffer>((resolve, reject) => {
     execFile(
@@ -623,9 +654,13 @@ const execMagick = (args: readonly string[], profilePath: string): Promise<Buffe
             return;
           }
           const stderrText = stderr.toString('utf8').trim();
+          const isMaxBuffer = errorCode === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER';
+          const detail = stderrText.length > 0 ? stderrText : error.message;
           reject(
             new IccTransformError(
-              `ImageMagick ICC transform failed: ${stderrText.length > 0 ? stderrText : error.message}`,
+              isMaxBuffer
+                ? `ImageMagick ICC transform maxBuffer exceeded: ${detail}`
+                : `ImageMagick ICC transform failed: ${detail}`,
               { code: 'MAGICK_FAILED', profilePath, cause: error },
             ),
           );
@@ -693,8 +728,8 @@ const runMagickBatch = async (
       );
     }
 
-    const safeRawPath = normalizeMagickPath(rawPath, { forbidPercent: true });
-    const safeLabProfilePath = normalizeMagickPath(labProfilePath);
+    const safeRawPath = safeNormalizeMagickPath(rawPath, profilePath, { forbidPercent: true });
+    const safeLabProfilePath = safeNormalizeMagickPath(labProfilePath, profilePath);
     const args = buildArgs(safeRawPath, safeLabProfilePath);
     logger.debug('Running ImageMagick ICC transform batch', {
       rawBytes: rawInput.byteLength,
@@ -742,8 +777,8 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
           '-type', 'TrueColor',
           '-intent', 'Relative',
           '-define', ICC_HIGH_RES,
-          '-profile', `icc:${normalizeMagickPath(srgbPath)}`,
-          '-profile', normalizeMagickPath(labPath),
+          '-profile', `icc:${safeNormalizeMagickPath(srgbPath, profilePath)}`,
+          '-profile', safeNormalizeMagickPath(labPath, profilePath),
           ...rawOutputArgs,
         ],
         { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
@@ -972,26 +1007,29 @@ export const transformLabToCmykWithIcc = async (
   }
 
   const transportConfig = await getLabTransportConfig(iccProfilePath);
-  const rawInput = encodeLabInput(uniqueMisses.map((miss) => miss.lab), transportConfig);
-  const stdout = await runLabToCmykBatch(
-    rawInput, `${uniqueMisses.length}x1`, magickIntent, bpc, profile.safePath, iccProfilePath,
-    transportConfig,
-  );
+  for (let start = 0; start < uniqueMisses.length; start += MAX_PIXELS_PER_MAGICK_CHUNK) {
+    const chunk = uniqueMisses.slice(start, start + MAX_PIXELS_PER_MAGICK_CHUNK);
+    const rawInput = encodeLabInput(chunk.map((miss) => miss.lab), transportConfig);
+    const stdout = await runLabToCmykBatch(
+      rawInput, `${chunk.length}x1`, magickIntent, bpc, profile.safePath, iccProfilePath,
+      transportConfig,
+    );
 
-  const converted = decodeCmykOutput(stdout, uniqueMisses.length, iccProfilePath);
-  uniqueMisses.forEach((miss, missIndex) => {
-    const value = converted[missIndex];
-    if (value === undefined) {
-      throw new IccTransformError('ImageMagick returned fewer CMYK colors than requested', {
-        code: 'INVALID_OUTPUT',
-        profilePath: iccProfilePath,
-      });
-    }
-    setCachedValue(labToCmykCache, miss.key, value);
-    for (const index of miss.indices) {
-      results[index] = { c: value.c, m: value.m, y: value.y, k: value.k };
-    }
-  });
+    const converted = decodeCmykOutput(stdout, chunk.length, iccProfilePath);
+    chunk.forEach((miss, missIndex) => {
+      const value = converted[missIndex];
+      if (value === undefined) {
+        throw new IccTransformError('ImageMagick returned fewer CMYK colors than requested', {
+          code: 'INVALID_OUTPUT',
+          profilePath: iccProfilePath,
+        });
+      }
+      setCachedValue(labToCmykCache, miss.key, value);
+      for (const index of miss.indices) {
+        results[index] = { c: value.c, m: value.m, y: value.y, k: value.k };
+      }
+    });
+  }
 
   return results;
 };
@@ -1053,51 +1091,54 @@ export const transformCmykToLabWithIcc = async (
   }
 
   const transportConfig = await getLabTransportConfig(iccProfilePath);
-  const rawInput = encodeCmykInput(uniqueMisses.map((miss) => miss.cmyk));
   const rawOutputArgs =
     transportConfig.mode === 'hdri-float'
       ? LAB_FLOAT_RAW_OUTPUT_ARGS
       : LAB_Q16_RAW_OUTPUT_ARGS;
-  const stdout = await runMagickBatch(
-    rawInput,
-    (rawPath, labProfilePath) => [
-      '-size',
-      `${uniqueMisses.length}x1`,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      `cmyk:${rawPath}`,
-      '-set',
-      'colorspace',
-      'CMYK',
-      '-intent',
-      magickIntent,
-      formatMagickBpcArg(bpc),
-      '-define', ICC_HIGH_RES,
-      '-profile',
-      profile.safePath,
-      '-profile',
-      labProfilePath,
-      ...rawOutputArgs,
-    ],
-    iccProfilePath,
-  );
+  for (let start = 0; start < uniqueMisses.length; start += MAX_PIXELS_PER_MAGICK_CHUNK) {
+    const chunk = uniqueMisses.slice(start, start + MAX_PIXELS_PER_MAGICK_CHUNK);
+    const rawInput = encodeCmykInput(chunk.map((miss) => miss.cmyk));
+    const stdout = await runMagickBatch(
+      rawInput,
+      (rawPath, labProfilePath) => [
+        '-size',
+        `${chunk.length}x1`,
+        '-depth',
+        '16',
+        '-endian',
+        'MSB',
+        `cmyk:${rawPath}`,
+        '-set',
+        'colorspace',
+        'CMYK',
+        '-intent',
+        magickIntent,
+        formatMagickBpcArg(bpc),
+        '-define', ICC_HIGH_RES,
+        '-profile',
+        profile.safePath,
+        '-profile',
+        labProfilePath,
+        ...rawOutputArgs,
+      ],
+      iccProfilePath,
+    );
 
-  const converted = decodeLabOutput(stdout, uniqueMisses.length, transportConfig, iccProfilePath);
-  uniqueMisses.forEach((miss, missIndex) => {
-    const value = converted[missIndex];
-    if (value === undefined) {
-      throw new IccTransformError('ImageMagick returned fewer Lab colors than requested', {
-        code: 'INVALID_OUTPUT',
-        profilePath: iccProfilePath,
-      });
-    }
-    setCachedValue(cmykToLabCache, miss.key, value);
-    for (const index of miss.indices) {
-      results[index] = { l: value.l, a: value.a, b: value.b };
-    }
-  });
+    const converted = decodeLabOutput(stdout, chunk.length, transportConfig, iccProfilePath);
+    chunk.forEach((miss, missIndex) => {
+      const value = converted[missIndex];
+      if (value === undefined) {
+        throw new IccTransformError('ImageMagick returned fewer Lab colors than requested', {
+          code: 'INVALID_OUTPUT',
+          profilePath: iccProfilePath,
+        });
+      }
+      setCachedValue(cmykToLabCache, miss.key, value);
+      for (const index of miss.indices) {
+        results[index] = { l: value.l, a: value.a, b: value.b };
+      }
+    });
+  }
 
   return results;
 };
@@ -1230,10 +1271,10 @@ const decodeCmykPlanes = (
       (out.y as Uint16Array)[i] = values[2] as number;
       (out.k as Uint16Array)[i] = values[3] as number;
     } else {
-      (out.c as Uint8Array)[i] = Math.round((values[0] as number) / 257);
-      (out.m as Uint8Array)[i] = Math.round((values[1] as number) / 257);
-      (out.y as Uint8Array)[i] = Math.round((values[2] as number) / 257);
-      (out.k as Uint8Array)[i] = Math.round((values[3] as number) / 257);
+      (out.c as Uint8Array)[i] = q16ToByte(values[0] as number);
+      (out.m as Uint8Array)[i] = q16ToByte(values[1] as number);
+      (out.y as Uint8Array)[i] = q16ToByte(values[2] as number);
+      (out.k as Uint8Array)[i] = q16ToByte(values[3] as number);
     }
   }
   return out;
@@ -1285,16 +1326,6 @@ export const transformRgbPlanesToCmykWithIcc = async (
   const { magickIntent } = resolveIntent(options, iccProfilePath);
   const useBpc = resolveBpcFlag(options);
 
-  const rawInput = new Uint8Array(pixelCount * 3 * BYTES_PER_QUANTUM);
-  for (let i = 0; i < pixelCount; i += 1) {
-    const offset = i * 3 * BYTES_PER_QUANTUM;
-    const r = planes.r[i] as number;
-    const g = planes.g[i] as number;
-    const b = planes.b[i] as number;
-    writeUint16BE(rawInput, offset, is16Bit ? r : clamp(r, 0, 255) * 257);
-    writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
-    writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
-  }
   let inputRgbProfile: Uint8Array;
   if (options?.sourceIccProfile !== undefined) {
     if (options.sourceIccProfile.byteLength === 0) {
@@ -1326,34 +1357,76 @@ export const transformRgbPlanesToCmykWithIcc = async (
   } else {
     inputRgbProfile = getStandardSrgbIccProfile();
   }
-  const stdout = await runMagickBatch(
-    rawInput,
-    (rawPath, srcProfilePath) => [
-      '-size',
-      `${width}x${height}`,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      `rgb:${rawPath}`,
-      '-intent',
-      magickIntent,
-      formatMagickBpcArg(useBpc),
-      '-define', ICC_HIGH_RES,
-      '-profile',
-      srcProfilePath,
-      '-profile',
-      profile.safePath,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      'cmyk:-',
-    ],
-    iccProfilePath,
-    inputRgbProfile,
-  );
-  return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
+
+  const out: CmykPlanes = is16Bit
+    ? {
+        c: new Uint16Array(pixelCount),
+        m: new Uint16Array(pixelCount),
+        y: new Uint16Array(pixelCount),
+        k: new Uint16Array(pixelCount),
+      }
+    : {
+        c: new Uint8Array(pixelCount),
+        m: new Uint8Array(pixelCount),
+        y: new Uint8Array(pixelCount),
+        k: new Uint8Array(pixelCount),
+      };
+
+  const chunkPixelLimit =
+    width <= MAX_PIXELS_PER_MAGICK_CHUNK
+      ? Math.max(1, Math.floor(MAX_PIXELS_PER_MAGICK_CHUNK / width)) * width
+      : MAX_PIXELS_PER_MAGICK_CHUNK;
+
+  for (let startPixel = 0; startPixel < pixelCount; startPixel += chunkPixelLimit) {
+    const chunkCount = Math.min(chunkPixelLimit, pixelCount - startPixel);
+    const chunkWidth = width <= MAX_PIXELS_PER_MAGICK_CHUNK ? width : chunkCount;
+    const chunkHeight =
+      width <= MAX_PIXELS_PER_MAGICK_CHUNK ? Math.round(chunkCount / width) : 1;
+    const rawInput = new Uint8Array(chunkCount * 3 * BYTES_PER_QUANTUM);
+    for (let i = 0; i < chunkCount; i += 1) {
+      const srcIdx = startPixel + i;
+      const offset = i * 3 * BYTES_PER_QUANTUM;
+      const r = planes.r[srcIdx] as number;
+      const g = planes.g[srcIdx] as number;
+      const b = planes.b[srcIdx] as number;
+      writeUint16BE(rawInput, offset, is16Bit ? r : clamp(r, 0, 255) * 257);
+      writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
+      writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
+    }
+    const stdout = await runMagickBatch(
+      rawInput,
+      (rawPath, srcProfilePath) => [
+        '-size',
+        `${chunkWidth}x${chunkHeight}`,
+        '-depth',
+        '16',
+        '-endian',
+        'MSB',
+        `rgb:${rawPath}`,
+        '-intent',
+        magickIntent,
+        formatMagickBpcArg(useBpc),
+        '-define', ICC_HIGH_RES,
+        '-profile',
+        srcProfilePath,
+        '-profile',
+        profile.safePath,
+        '-depth',
+        '16',
+        '-endian',
+        'MSB',
+        'cmyk:-',
+      ],
+      iccProfilePath,
+      inputRgbProfile,
+    );
+    const chunkOut = decodeCmykPlanes(stdout, chunkCount, is16Bit, iccProfilePath);
+    out.c.set(chunkOut.c, startPixel);
+    out.m.set(chunkOut.m, startPixel);
+    out.y.set(chunkOut.y, startPixel);
+    out.k.set(chunkOut.k, startPixel);
+  }
+  return out;
 };
 
 /**
@@ -1410,22 +1483,53 @@ export const transformLabPlanesToCmykWithIcc = async (
   const transportConfig = await getLabTransportConfig(iccProfilePath);
   const pixelBytes =
     transportConfig.mode === 'hdri-float' ? LAB_FLOAT_PIXEL_BYTES : LAB_Q16_PIXEL_BYTES;
-  const rawInput = new Uint8Array(pixelCount * pixelBytes);
-  const view = new DataView(rawInput.buffer);
-  for (let i = 0; i < pixelCount; i += 1) {
-    const lv = planes.l[i] as number;
-    const av = planes.a[i] as number;
-    const bv = planes.b[i] as number;
-    const lab: LabColor = is16Bit
-      ? { l: (lv / 65535) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 }
-      : { l: (lv / 255) * 100, a: av - 128, b: bv - 128 };
-    writeEncodedLabPixel(view, i * pixelBytes, lab, transportConfig);
+  const out: CmykPlanes = is16Bit
+    ? {
+        c: new Uint16Array(pixelCount),
+        m: new Uint16Array(pixelCount),
+        y: new Uint16Array(pixelCount),
+        k: new Uint16Array(pixelCount),
+      }
+    : {
+        c: new Uint8Array(pixelCount),
+        m: new Uint8Array(pixelCount),
+        y: new Uint8Array(pixelCount),
+        k: new Uint8Array(pixelCount),
+      };
+
+  const chunkPixelLimit =
+    width <= MAX_PIXELS_PER_MAGICK_CHUNK
+      ? Math.max(1, Math.floor(MAX_PIXELS_PER_MAGICK_CHUNK / width)) * width
+      : MAX_PIXELS_PER_MAGICK_CHUNK;
+
+  for (let startPixel = 0; startPixel < pixelCount; startPixel += chunkPixelLimit) {
+    const chunkCount = Math.min(chunkPixelLimit, pixelCount - startPixel);
+    const chunkWidth = width <= MAX_PIXELS_PER_MAGICK_CHUNK ? width : chunkCount;
+    const chunkHeight =
+      width <= MAX_PIXELS_PER_MAGICK_CHUNK ? Math.round(chunkCount / width) : 1;
+    const rawInput = new Uint8Array(chunkCount * pixelBytes);
+    const view = new DataView(rawInput.buffer);
+    for (let i = 0; i < chunkCount; i += 1) {
+      const srcIdx = startPixel + i;
+      const lv = planes.l[srcIdx] as number;
+      const av = planes.a[srcIdx] as number;
+      const bv = planes.b[srcIdx] as number;
+      const lab: LabColor = is16Bit
+        ? { l: (lv / 65535) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 }
+        : { l: (lv / 255) * 100, a: av - 128, b: bv - 128 };
+      writeEncodedLabPixel(view, i * pixelBytes, lab, transportConfig);
+    }
+    const stdout = await runLabToCmykBatch(
+      rawInput, `${chunkWidth}x${chunkHeight}`, magickIntent, useBpc, profile.safePath, iccProfilePath,
+      transportConfig,
+    );
+    const chunkOut = decodeCmykPlanes(stdout, chunkCount, is16Bit, iccProfilePath);
+    out.c.set(chunkOut.c, startPixel);
+    out.m.set(chunkOut.m, startPixel);
+    out.y.set(chunkOut.y, startPixel);
+    out.k.set(chunkOut.k, startPixel);
   }
-  const stdout = await runLabToCmykBatch(
-    rawInput, `${width}x${height}`, magickIntent, useBpc, profile.safePath, iccProfilePath,
-    transportConfig,
-  );
-  return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
+  return out;
 };
 
 /**
@@ -1446,6 +1550,7 @@ export const transformRgbToLabWithIccSync = (
   rgb: { r: number; g: number; b: number },
   iccProfileBytes: Uint8Array,
   grayValue?: number,
+  options?: Pick<IccTransformOptions, 'blackPointCompensation'>,
 ): LabColor => {
   if (iccProfileBytes.byteLength === 0) {
     throw new IccTransformError('Embedded ICC profile is empty', {
@@ -1472,13 +1577,28 @@ export const transformRgbToLabWithIccSync = (
       { code: 'INVALID_ICC_PROFILE', profilePath: '<embedded>' },
     );
   }
-  const dir = mkdtempSync(path.join(tmpdir(), 'publix-spot-icc-'));
+  let dir: string;
+  try {
+    dir = mkdtempSync(path.join(tmpdir(), 'publix-spot-icc-'));
+  } catch (error) {
+    throw new IccTransformError(
+      `Failed to create temporary directory for embedded ICC conversion: ${errorMessage(error)}`,
+      { code: 'TEMP_FILE_FAILED', profilePath: '<embedded>', cause: error },
+    );
+  }
   const sourceProfilePath = path.join(dir, 'source.icc');
   const labProfilePath = path.join(dir, 'lab.icc');
   try {
-    writeFileSync(sourceProfilePath, iccProfileBytes);
-    writeFileSync(labProfilePath, LAB_IDENTITY_ICC_PROFILE);
-    const useGray = isGrayProfile || (grayValue !== undefined && !isRgbProfile);
+    try {
+      writeFileSync(sourceProfilePath, iccProfileBytes);
+      writeFileSync(labProfilePath, LAB_IDENTITY_ICC_PROFILE);
+    } catch (error) {
+      throw new IccTransformError(
+        `Failed to write temporary ICC files: ${errorMessage(error)}`,
+        { code: 'TEMP_FILE_FAILED', profilePath: '<embedded>', cause: error },
+      );
+    }
+    const useGray = isGrayProfile;
     const input = useGray
       ? Buffer.from([Math.max(0, Math.min(255, Math.round(grayValue ?? rgb.r)))])
       : Buffer.from([
@@ -1487,14 +1607,16 @@ export const transformRgbToLabWithIccSync = (
           Math.max(0, Math.min(255, Math.round(rgb.b))),
         ]);
     const transportConfig = getLabTransportConfigSync('<embedded>');
+    const useBpc = resolveBpcFlag(options);
     const args = [
       '-size', '1x1',
       '-depth', '8',
       useGray ? 'gray:-' : 'rgb:-',
       '-intent', 'Relative',
+      formatMagickBpcArg(useBpc),
       '-define', ICC_HIGH_RES,
-      '-profile', normalizeMagickPath(sourceProfilePath),
-      '-profile', normalizeMagickPath(labProfilePath),
+      '-profile', safeNormalizeMagickPath(sourceProfilePath, '<embedded>'),
+      '-profile', safeNormalizeMagickPath(labProfilePath, '<embedded>'),
       ...(transportConfig.mode === 'hdri-float'
         ? LAB_FLOAT_RAW_OUTPUT_ARGS
         : LAB_Q16_RAW_OUTPUT_ARGS),
@@ -1507,6 +1629,14 @@ export const transformRgbToLabWithIccSync = (
         encoding: 'buffer',
       });
     } catch (error) {
+      const errorCode = (error as NodeJS.ErrnoException | null)?.code;
+      if (errorCode === 'ENOENT') {
+        throw new IccTransformError('ImageMagick "magick" executable was not found on PATH', {
+          code: 'MAGICK_NOT_FOUND',
+          profilePath: '<embedded>',
+          cause: error,
+        });
+      }
       const message = errorMessage(error);
       throw new IccTransformError(`Embedded ICC RGB/gray → Lab conversion failed: ${message}`, {
         code: 'MAGICK_FAILED',

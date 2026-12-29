@@ -2,8 +2,10 @@ import {
   TextFrameEngine,
   resolveLineStyle,
   type CMYKColor,
+  type CMYKColorSet,
   type TextStyle,
 } from 'layout-element/react';
+import { isLegacyCmykColor } from '@publix/core';
 import {
   extractFrameCharacterBoxes,
   formatPreflightTargetLabel,
@@ -22,15 +24,127 @@ const DIRECT_CSS_COLOR_REGEX = /^(#[0-9a-fA-F]{3,8}|rgba?\s*\(|hsla?\s*\()/i;
 export const isDirectCssColor = (colorName: string): boolean =>
   DIRECT_CSS_COLOR_REGEX.test(colorName.trim());
 
-export const computeCmykTacPct = (color: CMYKColor): number =>
-  ((color.c + color.m + color.y + color.k) / 255) * 100;
+const isFiniteCmykColor = (value: unknown): value is CMYKColor => {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Partial<CMYKColor>;
+  return (
+    typeof candidate.c === 'number' && Number.isFinite(candidate.c) &&
+    typeof candidate.m === 'number' && Number.isFinite(candidate.m) &&
+    typeof candidate.y === 'number' && Number.isFinite(candidate.y) &&
+    typeof candidate.k === 'number' && Number.isFinite(candidate.k)
+  );
+};
+
+export const computeCmykTacPct = (color: CMYKColor): number => {
+  if (!isFiniteCmykColor(color)) return 0;
+  return ((color.c + color.m + color.y + color.k) / 255) * 100;
+};
 
 export const isRichBlackCmyk = (color: CMYKColor): boolean => {
+  if (!isFiniteCmykColor(color)) return false;
   const cmySum = color.c + color.m + color.y;
   return (
     (color.k >= 178 && cmySum >= 26) ||
     (color.c >= 178 && color.m >= 178 && color.y >= 178)
   );
+};
+
+/**
+ * 레거시/Base(CMYK·Spot)/Tint/Mixed-Ink 스와치의 실효 총 잉크량(TAC%)을 계산한다.
+ */
+export const computeSwatchTacPct = (
+  name: string,
+  colors: CMYKColorSet,
+  visited: Set<string> = new Set(),
+): number | null => {
+  if (visited.has(name) || !Object.prototype.hasOwnProperty.call(colors, name)) {
+    return null;
+  }
+  const entry = colors[name];
+  if (!entry || typeof entry !== 'object') return null;
+  if (isLegacyCmykColor(entry)) {
+    return computeCmykTacPct(entry);
+  }
+  if (entry.kind === 'base') {
+    if (entry.colorType === 'spot') {
+      return 100;
+    }
+    if (isFiniteCmykColor(entry.cmyk)) {
+      return computeCmykTacPct(entry.cmyk);
+    }
+    return null;
+  }
+  if (entry.kind === 'tint') {
+    const nextVisited = new Set(visited);
+    nextVisited.add(name);
+    const parentTac = computeSwatchTacPct(entry.parentName, colors, nextVisited);
+    if (parentTac === null) return null;
+    const tintFactor = Number.isFinite(entry.tint)
+      ? Math.max(0, Math.min(100, entry.tint)) / 100
+      : 0;
+    return parentTac * tintFactor;
+  }
+  if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
+    let totalPct = 0;
+    for (const comp of entry.components) {
+      if (!comp || typeof comp !== 'object') continue;
+      if (Number.isFinite(comp.tint)) {
+        totalPct += Math.max(0, Math.min(100, comp.tint));
+      }
+    }
+    return totalPct;
+  }
+  return null;
+};
+
+/**
+ * 소형 텍스트 핀 어긋남(리치블랙/다중 잉크 겹침) 위험 여부를 스와치 종류별로 판정한다.
+ */
+export const isRichBlackSwatch = (
+  name: string,
+  colors: CMYKColorSet,
+  visited: Set<string> = new Set(),
+): boolean => {
+  if (visited.has(name) || !Object.prototype.hasOwnProperty.call(colors, name)) {
+    return false;
+  }
+  const entry = colors[name];
+  if (!entry || typeof entry !== 'object') return false;
+  if (isLegacyCmykColor(entry)) {
+    return isRichBlackCmyk(entry);
+  }
+  if (entry.kind === 'base') {
+    if (entry.colorType === 'spot') return false;
+    return isFiniteCmykColor(entry.cmyk) && isRichBlackCmyk(entry.cmyk);
+  }
+  if (entry.kind === 'tint') {
+    const nextVisited = new Set(visited);
+    nextVisited.add(name);
+    const parent = colors[entry.parentName];
+    if (!parent || typeof parent !== 'object') return false;
+    const tintFactor = Number.isFinite(entry.tint)
+      ? Math.max(0, Math.min(100, entry.tint)) / 100
+      : 0;
+    const parentCmyk = isLegacyCmykColor(parent)
+      ? parent
+      : parent.kind === 'base' && parent.colorType === 'process' && isFiniteCmykColor(parent.cmyk)
+        ? parent.cmyk
+        : null;
+    if (!parentCmyk) return isRichBlackSwatch(entry.parentName, colors, nextVisited);
+    return isRichBlackCmyk({
+      c: parentCmyk.c * tintFactor,
+      m: parentCmyk.m * tintFactor,
+      y: parentCmyk.y * tintFactor,
+      k: parentCmyk.k * tintFactor,
+    });
+  }
+  if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
+    const activePlates = entry.components.filter(
+      (comp) => comp && typeof comp === 'object' && Number.isFinite(comp.tint) && comp.tint >= 10,
+    );
+    return activePlates.length >= 2;
+  }
+  return false;
 };
 
 const collectTextStyleColors = (
@@ -227,9 +341,8 @@ export const colorHighTacRule: PreflightRuleDefinition = {
 
       const exceeded: Array<{ name: string; tacPct: number }> = [];
       for (const name of colorNames) {
-        const cmyk = ctx.registeredColors[name];
-        if (!cmyk) continue;
-        const tacPct = computeCmykTacPct(cmyk);
+        const tacPct = computeSwatchTacPct(name, ctx.registeredColors);
+        if (tacPct === null) continue;
         if (tacPct > maxTacPct + 1e-4) {
           exceeded.push({ name, tacPct: Math.round(tacPct) });
         }
@@ -295,9 +408,7 @@ export const colorRichBlackSmallTextRule: PreflightRuleDefinition = {
       for (const box of charBoxes) {
         if (box.fontSizeMm > maxFontSizeMm + 1e-4) continue;
         if (!box.colorName) continue;
-        const cmyk = ctx.registeredColors[box.colorName];
-        if (!cmyk) continue;
-        if (isRichBlackCmyk(cmyk)) {
+        if (isRichBlackSwatch(box.colorName, ctx.registeredColors)) {
           richBlackColors.add(box.colorName);
           if (box.fontSizeMm < minFontSizeFoundMm) {
             minFontSizeFoundMm = box.fontSizeMm;

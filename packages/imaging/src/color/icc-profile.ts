@@ -512,8 +512,12 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
  * @throws {Error} When the profile is too short to contain the header fields.
  */
 export const getIccProfileId = (bytes: Uint8Array): string => {
-  if (bytes.byteLength < ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH) {
-    throw new Error(`ICC profile is too short for a Profile ID (${bytes.byteLength} bytes)`);
+  if (bytes.byteLength < 128) {
+    throw new Error(`ICC profile is too short for a valid 128-byte header (${bytes.byteLength} bytes)`);
+  }
+  const signature = String.fromCharCode(bytes[36]!, bytes[37]!, bytes[38]!, bytes[39]!);
+  if (signature !== 'acsp') {
+    throw new Error(`Invalid ICC profile signature "${signature}" (expected "acsp")`);
   }
   const stored = bytes.subarray(ICC_PROFILE_ID_OFFSET, ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH);
   if (stored.some((byte) => byte !== 0)) {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { CMYKColorSet, DocumentData, FrameData } from 'layout-element/react';
 import { runPreflight } from '../preflight-runner';
+import { computeSwatchTacPct, isRichBlackSwatch } from './color-rules';
 
 const PT = 25.4 / 72;
 
@@ -496,5 +497,44 @@ describe('color-rgb-direct-value', () => {
       enabledRuleIds: ['color-rgb-direct-value'],
     });
     expect(report.issues.filter((i) => i.ruleId === 'color-rgb-direct-value').length).toBeGreaterThan(0);
+  });
+});
+
+describe('Patch 15 WU-P15-25: non-legacy swatch TAC and rich-black preflight checks (P1-H4)', () => {
+  it('computes accurate TAC% and rich-black flags for Process Base, Spot, Tint, and Mixed-Ink', () => {
+    const colors: CMYKColorSet = {
+      ProcessHigh: {
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+        cmyk: { c: 255, m: 255, y: 255, k: 128 },
+      },
+      ProcessTint50: { kind: 'tint', parentName: 'ProcessHigh', tint: 50 },
+      SpotBase: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+        spotName: 'PANTONE 185 C',
+      },
+      MixedHeavy: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 100 },
+          { name: 'Magenta', type: 'process', tint: 100 },
+          { name: 'Yellow', type: 'process', tint: 100 },
+          { name: 'SpotBase', type: 'spot', tint: 100 },
+        ],
+      },
+    };
+
+    expect(computeSwatchTacPct('ProcessHigh', colors)).toBeCloseTo(350.2, 1);
+    expect(computeSwatchTacPct('ProcessTint50', colors)).toBeCloseTo(175.1, 1);
+    expect(computeSwatchTacPct('SpotBase', colors)).toBe(100);
+    expect(computeSwatchTacPct('MixedHeavy', colors)).toBe(400);
+
+    expect(isRichBlackSwatch('ProcessHigh', colors)).toBe(true);
+    expect(isRichBlackSwatch('SpotBase', colors)).toBe(false);
+    expect(isRichBlackSwatch('MixedHeavy', colors)).toBe(true);
   });
 });

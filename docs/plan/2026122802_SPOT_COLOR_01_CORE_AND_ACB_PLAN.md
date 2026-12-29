@@ -770,3 +770,31 @@ pnpm --dir packages/pdf-renderer test
 | WU-14.1-03 (`combineSubtractiveTintPercent` ↔ `combineSubtractiveCoverage`) | ✅ | `packages/core/src/lib/layout-engine-parity.d.ts`에 `combineSubtractiveTintPercent` 선언을 추가하고, `packages/core/src/lib/cross-package-ssot-parity.test.ts`에 `(0,0)`, `(60,60)`, `(100,30)`, `(NaN,50)`, `(150,-10)` 동등성 검증 케이스를 추가. |
 | 검증 | ✅ | core `tsc --noEmit` exit 0; **14 files / 105 tests PASS**. |
 | Git | ℹ️ | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음(미커밋 작업 트리 유지). |
+
+---
+
+## Patch 15 검증/패치 로그 (2026-12-29)
+
+* **기준 커밋**: `publix` `80f3643f` / `packages/layout-element` `965655f` (미커밋 — 사용자 명시 지시 시 커밋)
+* **CTS 무변경**: `git diff --stat -- apps/cts packages/cts` 출력 0줄 확인
+* **오탐 보존**: `packages/imaging/src/color/icc-transform.ts:436-474, 574-586` Q16/HDRI 설계 미변경
+
+### 적용 내역 (`@publix/core`, `@publix/imaging`, `@publix/ui`, `@publix/layout-editor`, `apps/dtp/api`)
+* `WU-P15-06` (`P1-L1`, `P1-L2`): `packages/core/src/lib/color-swatch.ts` — `isLegacyCmykColor` `Number.isFinite` 검증, `sanitizeSwatchForSerialization` 전 분기 참조 분리(클론)·`cmyk: null` 방어·`ALLOWED_BASE_SWATCH_KEYS` 화이트리스트 정규화.
+* `WU-P15-07` (`P1-H2`, `P1-M2`): `packages/core/src/lib/color-swatch-graph.ts` — `validateBaseSwatch`/`isValidMixedInkSpotComponent` 빈 문자열·공백 전용·앞뒤 공백 `spotName` 거부(`invalid-spot-name`) 및 대소문자 무시 트림 예약어(`All`/`None`/프로세스 원판명) 거부.
+* `WU-P15-08` (`P1-M3`, `P1-M4`, `P1-L5`): `validateSwatchGraph` 금지 프로토타입 키(`__proto__`, `constructor`, `prototype`) 차단(`forbidden-swatch-key`), `validateMixedInkSwatch` 해석된 `spotName` 중복 검출(`duplicate-mixed-ink-spot-name`), `isValidMixedInkSpotComponent` 직접 `BaseColorSwatch(colorType === 'spot')` 전용 정책(P1-L5) 확정.
+* `WU-P15-09` (`P1-L3`, `P1-L4`): `collectSwatchDependents(targetName, set)` null 가드 및 사이클 안전 BFS 전이 의존성 탐색, `matchesSystemSwatch` `inkType: 'normal'` 정규화 및 extra 키 차단.
+* `WU-P15-10` (`P1-L6`): `validateMixedInkGroups` 신설 및 export.
+* `WU-P15-13`, `WU-P15-14` (`P1-M5`, `P1-M6`, `P1-L8`, `P1-L9`, `P1-L10`, `P1-L11`): `packages/imaging/src/color/icc-transform.ts` — `transformRgbToLabWithIccSync` BPC 플래그·`ENOENT → MAGICK_NOT_FOUND`·`mkdtempSync`/`writeFileSync` `TEMP_FILE_FAILED` 래핑·데드 브랜치 제거, `safeNormalizeMagickPath`(`INVALID_INPUT`), `q16ToByte` 헬퍼 추출, `buildLabCacheKey` 고정 소수점 정수화 및 `-0` 정규화.
+* `WU-P15-15` (`P1-M7`): `packages/imaging/src/color/lab-conversion.ts` — `labD50ToSrgb` 비유한 입력 `RangeError`.
+* `WU-P15-16` (`P1-L12`, `P1-L13`): `icc-temp-file.ts` `writeFile`을 `try/finally` 내부로 이동, `icc-profile.ts` `getIccProfileId` 128바이트 최소 길이 및 `acsp` 시그니처 검증.
+* `WU-P15-17`, `WU-P15-18`, `WU-P15-19` (`P1-M8`, `P1-M9`, `P1-L15`, `P1-L16`): `acb-parser.ts` 트레일러 잔여 바이트 거부·`pageSize`/`pageSelectorOffset` 경계·`readAcbCode` ASCII 공백/NUL 전용 트림; `acb-writer.ts` `encodeColorCode` 수정 반영 우선·`pageSize`/`pageSelectorOffset`·sparse 배열/비불리언 `isSpot`·`ACB_MAX_FILE_BYTES` 상한·`resolveLocalizedWriteText` 단순화; `acb-types.ts` `formatAcbBookId`/`parseAcbBookId` 헬퍼 추가.
+* `WU-P15-21` (`P1-L14`): `packages/ui/src/lib/cmyk-to-rgb.ts` `clampChannel` 비유한 입력 방어.
+* `WU-P15-22`, `WU-P15-23`, `WU-P15-24`, `WU-P15-25`, `WU-P15-26` (`P1-C1`, `P1-C2`, `P1-H1`, `P1-H4`, `P1-H5`, `P1-M1`): `@publix/core` 단일 소스 `cmykPercentToByte`/`cmykByteToPercent` 재사용, `resolveSwatchPreviewCmyk`/`mergeAdminColorOptionsIntoCmykColorSet`, `renameColorInDocumentData` 연쇄 갱신(`doc.colors`, `doc.mixedInkGroups`), `CmykSwatchDialog` `isPlainEqual`·보호 스와치·의존성 삭제 차단·어드민 병합·`validateSwatchGraph`, `color-rules.ts` `computeSwatchTacPct`/`isRichBlackSwatch`, `apps/dtp/api/src/modules/title/title.service.ts` `validateSwatchGraph` 연결(`HIDE` 제외).
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` PASS, `vitest` (`color-swatch`, `color-swatch-graph`, `cross-package-ssot-parity`) **65/65 PASS**
+* `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`spot-color-space`, `lab-conversion`, `icc-temp-file`, `icc-profile`, `acb-parser`, `acb-writer`) **178/178 PASS**
+* `@publix/ui`: `tsc --noEmit` PASS
+* `@publix/layout-editor`: `layout-editor-utils.test.ts` **54/54 PASS**, `color-rules.test.ts` **13/13 PASS** (참고: `style-and-color-editing.test.tsx` 1건 및 `tsc` 기존 6건 오류는 Patch 15 이전부터 존재)
+* `apps/dtp/api`: `tsc --noEmit` PASS

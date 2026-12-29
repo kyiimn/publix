@@ -895,3 +895,22 @@ it.each(['All', 'None'])('rejects the reserved DeviceN colourant %s', async (nam
     colorants: [{ name, type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 255 } } }],
   })).toThrow(/reserved/);
 });
+
+describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', () => {
+  it.each(['', '   ', ' PANTONE 185 C ', ' All '])('rejects invalid Separation spotName %j', async (spotName) => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    expect(() => factory.getSeparationRef({
+      spotName,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    })).toThrow();
+  });
+
+  it.each(['', '   ', ' PANTONE 185 C ', ' All ', ' None '])('rejects invalid DeviceN colorant name %j', async (name) => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    expect(() => factory.getDeviceNArray({
+      colorants: [{ name, type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } } }],
+    })).toThrow();
+  });
+});

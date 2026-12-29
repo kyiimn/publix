@@ -19,12 +19,20 @@ import {
   Label,
   cmykToHex,
 } from '@publix/ui';
-import type { CMYKColorSet } from 'layout-element/react';
-import { EditorResourceRegistry } from '../../lib/editor-resources';
+import type { CMYKColorSet, ColorSwatchEntry } from 'layout-element/react';
 import {
   cmykByteToPercent,
   cmykPercentToByte,
-  colorOptionsToCmykColorSet,
+  collectSwatchDependents,
+  isLegacyCmykColor,
+  isSystemSwatchName,
+  isPlainEqual,
+  validateSwatchGraph,
+} from '@publix/core';
+import { EditorResourceRegistry } from '../../lib/editor-resources';
+import {
+  mergeAdminColorOptionsIntoCmykColorSet,
+  resolveSwatchPreviewCmyk,
 } from '../util/layout-editor-utils';
 
 /** 스와치 이름 변경(참조 재기록) 기록. 문서 확정 시 누적 전달된다. */
@@ -68,18 +76,34 @@ const percentStateToBytes = (percent: CmykPercentState): { c: number; m: number;
 const formatCmykPercentBadge = (cmyk: { c: number; m: number; y: number; k: number }): string =>
   `C ${cmykByteToPercent(cmyk.c)}% · M ${cmykByteToPercent(cmyk.m)}% · Y ${cmykByteToPercent(cmyk.y)}% · K ${cmykByteToPercent(cmyk.k)}%`;
 
+const getSwatchBadgeLabel = (name: string, entry: ColorSwatchEntry | undefined): string | null => {
+  if (isSystemSwatchName(name)) return '시스템';
+  if (!entry || isLegacyCmykColor(entry)) return null;
+  if (entry.kind === 'tint') return '틴트';
+  if (entry.kind === 'mixed-ink') return '혼합잉크';
+  if (entry.colorModel === 'lab') return 'Lab';
+  if (entry.colorType === 'spot') return '별색';
+  return null;
+};
+
+const isProtectedSwatch = (name: string, entry: ColorSwatchEntry | undefined): boolean => {
+  if (isSystemSwatchName(name)) return true;
+  if (!entry || isLegacyCmykColor(entry)) return false;
+  if (entry.kind !== 'base') return true;
+  return entry.colorType !== 'process' || entry.colorModel !== 'cmyk';
+};
+
 /**
- * 색상셋의 키와 CMYK 바이트 값이 동일한지 비교한다.
- * 스테이징 상태와 문서 기준값(`colors`)의 차이(미저장 변경 여부)를 판별하는 데 쓴다.
+ * 색상셋의 모든 엔트리(레거시 CMYK, Base Spot/Lab, Tint, Mixed-Ink)가 동일한지
+ * 깊은 구조 동등성(`plainEqual`)으로 비교한다.
  */
 const cmykColorSetEquals = (a: CMYKColorSet, b: CMYKColorSet): boolean => {
   const keysA = Object.keys(a);
   const keysB = Object.keys(b);
   if (keysA.length !== keysB.length) return false;
   for (const key of keysA) {
-    const va = a[key];
-    const vb = b[key];
-    if (!va || !vb || va.c !== vb.c || va.m !== vb.m || va.y !== vb.y || va.k !== vb.k) return false;
+    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
+    if (!isPlainEqual(a[key], b[key])) return false;
   }
   return true;
 };
@@ -118,13 +142,14 @@ export const CmykSwatchDialog = ({
       setCmykPercent(DEFAULT_CMYK_PERCENT);
       return;
     }
-    const cmyk = set[name]!;
+    const entry = set[name]!;
+    const preview = resolveSwatchPreviewCmyk(entry, set);
     setDraftName(name);
     setCmykPercent({
-      c: cmykByteToPercent(cmyk.c),
-      m: cmykByteToPercent(cmyk.m),
-      y: cmykByteToPercent(cmyk.y),
-      k: cmykByteToPercent(cmyk.k),
+      c: cmykByteToPercent(preview.c),
+      m: cmykByteToPercent(preview.m),
+      y: cmykByteToPercent(preview.y),
+      k: cmykByteToPercent(preview.k),
     });
   }, []);
 
@@ -167,6 +192,11 @@ export const CmykSwatchDialog = ({
   };
 
   const handleApplyDraft = (): void => {
+    const editingKey = isCreating ? null : selectedName;
+    if (editingKey !== null && isProtectedSwatch(editingKey, stagedColors[editingKey])) {
+      setErrorMsg('시스템·별색·Lab·틴트·혼합잉크 스와치는 읽기 전용으로 보호됩니다.');
+      return;
+    }
     const trimmed = draftName.trim();
     if (!trimmed) {
       setErrorMsg('색상 이름을 입력하세요.');
@@ -176,7 +206,6 @@ export const CmykSwatchDialog = ({
       setErrorMsg("'default'는 예약된 이름이므로 사용할 수 없습니다.");
       return;
     }
-    const editingKey = isCreating ? null : selectedName;
     if (trimmed !== editingKey && Object.prototype.hasOwnProperty.call(stagedColors, trimmed)) {
       setErrorMsg(`이미 같은 이름의 색상('${trimmed}')이 존재합니다.`);
       return;
@@ -184,11 +213,22 @@ export const CmykSwatchDialog = ({
 
     const nextCmyk = percentStateToBytes(cmykPercent);
     const nextStaged: CMYKColorSet = { ...stagedColors };
+    const existingEntry = editingKey !== null ? stagedColors[editingKey] : undefined;
     if (editingKey && editingKey !== trimmed) {
       delete nextStaged[editingKey];
       setRenames((prev) => [...prev, { from: editingKey, to: trimmed }]);
     }
-    nextStaged[trimmed] = nextCmyk;
+    if (
+      existingEntry &&
+      !isLegacyCmykColor(existingEntry) &&
+      existingEntry.kind === 'base' &&
+      existingEntry.colorType === 'process' &&
+      existingEntry.colorModel === 'cmyk'
+    ) {
+      nextStaged[trimmed] = { ...existingEntry, cmyk: nextCmyk };
+    } else {
+      nextStaged[trimmed] = nextCmyk;
+    }
 
     setStagedColors(nextStaged);
     setSelectedName(trimmed);
@@ -197,10 +237,22 @@ export const CmykSwatchDialog = ({
   };
 
   const handleDeleteSwatch = (name: string): void => {
+    if (isSystemSwatchName(name) || name === 'default') {
+      setErrorMsg(`시스템 예약 색상('${name}')은 삭제할 수 없습니다.`);
+      return;
+    }
+    const dependents = collectSwatchDependents(name, stagedColors);
+    if (dependents.length > 0) {
+      setErrorMsg(
+        `'${name}'을(를) 참조하는 스와치(${dependents.join(', ')})가 있어 삭제할 수 없습니다.`,
+      );
+      return;
+    }
     const nextStaged: CMYKColorSet = { ...stagedColors };
     delete nextStaged[name];
     setStagedColors(nextStaged);
     setRenames((prev) => prev.filter((r) => r.from !== name && r.to !== name));
+    setErrorMsg(null);
     if (selectedName === name) {
       const nextFirst = Object.keys(nextStaged)[0] ?? null;
       setIsCreating(false);
@@ -213,14 +265,14 @@ export const CmykSwatchDialog = ({
     setLoadingAdmin(true);
     try {
       const items = await EditorResourceRegistry.loadColors();
-      const adminColors = colorOptionsToCmykColorSet(items);
-      setStagedColors(adminColors);
+      const mergedColors = mergeAdminColorOptionsIntoCmykColorSet(items, stagedColors);
+      setStagedColors(mergedColors);
       setRenames([]);
-      const first = Object.keys(adminColors)[0] ?? null;
+      const first = Object.keys(mergedColors)[0] ?? null;
       setIsCreating(first === null);
       setSelectedName(first);
       if (first) {
-        loadDraft(first, adminColors);
+        loadDraft(first, mergedColors);
       } else {
         setDraftName('');
         setCmykPercent(DEFAULT_CMYK_PERCENT);
@@ -231,6 +283,11 @@ export const CmykSwatchDialog = ({
   };
 
   const commit = (): void => {
+    const issues = validateSwatchGraph(stagedColors);
+    if (issues.length > 0) {
+      setErrorMsg(issues[0]?.message ?? '스와치 그래프 검증에 실패했습니다.');
+      return;
+    }
     onColorsChange(stagedColors, renames.length > 0 ? renames : undefined);
     setConfirmCloseOpen(false);
     onOpenChange(false);
@@ -285,9 +342,12 @@ export const CmykSwatchDialog = ({
                     문서에 등록된 색상이 없습니다.
                   </div>
                 ) : (
-                  colorEntries.map(([name, cmyk]) => {
+                  colorEntries.map(([name, entry]) => {
                     const isSelected = !isCreating && selectedName === name;
-                    const hex = cmykToHex(cmyk.c, cmyk.m, cmyk.y, cmyk.k);
+                    const preview = resolveSwatchPreviewCmyk(entry, stagedColors);
+                    const hex = cmykToHex(preview.c, preview.m, preview.y, preview.k);
+                    const badge = getSwatchBadgeLabel(name, entry);
+                    const protectedEntry = isSystemSwatchName(name);
                     return (
                       <div
                         key={name}
@@ -305,9 +365,16 @@ export const CmykSwatchDialog = ({
                             style={{ backgroundColor: hex }}
                           />
                           <span className="flex flex-col min-w-0">
-                            <span className="truncate">{name}</span>
+                            <span className="flex items-center gap-1 min-w-0">
+                              <span className="truncate">{name}</span>
+                              {badge && (
+                                <span className="shrink-0 rounded-xs border border-border bg-muted px-1 text-[9px] text-muted-foreground">
+                                  {badge}
+                                </span>
+                              )}
+                            </span>
                             <span className="text-[10px] tabular-nums text-muted-foreground truncate">
-                              {formatCmykPercentBadge(cmyk)}
+                              {formatCmykPercentBadge(preview)}
                             </span>
                           </span>
                         </button>
@@ -315,6 +382,7 @@ export const CmykSwatchDialog = ({
                           type="button"
                           variant="ghost"
                           size="sm"
+                          disabled={protectedEntry}
                           className="h-6 px-1.5 text-[11px] text-destructive"
                           data-testid={`cmyk-swatch-delete-${name}`}
                           onClick={() => handleDeleteSwatch(name)}

@@ -31,16 +31,19 @@
  * const [r, g, b] = cmykToRgb(255, 0, 0, 0)   // → [0, 255, 255]   (cyan)
  * ```
  */
+const clampChannel = (value: number): number =>
+  Number.isFinite(value) ? Math.min(255, Math.max(0, value)) : 0;
+
 export function cmykToRgb(
   c: number,
   m: number,
   y: number,
   k: number,
 ): [number, number, number] {
-  const cn = Math.min(255, Math.max(0, c)) / 255;
-  const mn = Math.min(255, Math.max(0, m)) / 255;
-  const yn = Math.min(255, Math.max(0, y)) / 255;
-  const kn = Math.min(255, Math.max(0, k)) / 255;
+  const cn = clampChannel(c) / 255;
+  const mn = clampChannel(m) / 255;
+  const yn = clampChannel(y) / 255;
+  const kn = clampChannel(k) / 255;
 
   const r = Math.round(255 * (1 - cn) * (1 - kn));
   const g = Math.round(255 * (1 - mn) * (1 - kn));
@@ -72,10 +75,9 @@ export function rgbToCmyk(
   g: number,
   b: number,
 ): { c: number; m: number; y: number; k: number } {
-  const clamp = (value: number): number => Math.min(255, Math.max(0, value));
-  const rn = clamp(r) / 255;
-  const gn = clamp(g) / 255;
-  const bn = clamp(b) / 255;
+  const rn = clampChannel(r) / 255;
+  const gn = clampChannel(g) / 255;
+  const bn = clampChannel(b) / 255;
 
   const kn = 1 - Math.max(rn, gn, bn);
 

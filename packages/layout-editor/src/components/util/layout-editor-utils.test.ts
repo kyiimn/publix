@@ -10,14 +10,14 @@ import {
   seedStyleResourcesIfMissing,
   cmykColorSetToOptions,
   colorOptionsToCmykColorSet,
-  cmykPercentToByte,
-  cmykByteToPercent,
+  mergeAdminColorOptionsIntoCmykColorSet,
   renameColorInDocumentData,
   normalizeStyleNameForMatch,
   styleNamesEqual,
   computeSelectionFrameStyle,
   applyPopoverFrameStyle,
 } from '../util/layout-editor-utils';
+import { cmykPercentToByte, cmykByteToPercent } from '@publix/core';
 import type { DocumentData, FrameData, PageData, FrameRole } from 'layout-element/react';
 import { LayoutFrameElement, type LayoutTextFrameElement } from 'layout-element';
 
@@ -663,5 +663,111 @@ describe('resolveEditState — draw-table 행 기본 높이 모드', () => {
     expect(frame.insertMode).toEqual({ type: 'frame', position: 'static' });
     const selected = resolveEditState('select', false, false, 3, 3, true, 'at-least');
     expect(selected.insertMode).toBeNull();
+  });
+});
+
+describe('Patch 15 WU-P15-22 & WU-P15-23: non-legacy swatches & cascading rename', () => {
+  it('converts Spot(CMYK/Lab), Tint, and Mixed-Ink swatches to finite CMYK options (P1-C2)', () => {
+    const options = cmykColorSetToOptions({
+      LegacyRed: { c: 0, m: 255, y: 255, k: 0 },
+      SpotCmyk: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 10, m: 200, y: 150, k: 0 },
+        spotName: 'PANTONE 185 C',
+      },
+      SpotLab: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        cmyk: { c: 0, m: 0, y: 0, k: 0 },
+        lab: { l: 50, a: 60, b: 30 },
+        spotName: 'PANTONE Lab',
+      },
+      SpotTint: { kind: 'tint', parentName: 'SpotCmyk', tint: 50 },
+      Mixed: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 50 },
+          { name: 'SpotCmyk', type: 'spot', tint: 50 },
+        ],
+      },
+    });
+
+    for (const opt of options) {
+      expect(Number.isFinite(opt.cyan)).toBe(true);
+      expect(Number.isFinite(opt.magenta)).toBe(true);
+      expect(Number.isFinite(opt.yellow)).toBe(true);
+      expect(Number.isFinite(opt.black)).toBe(true);
+      expect(opt.cyan).toBeGreaterThanOrEqual(0);
+      expect(opt.cyan).toBeLessThanOrEqual(255);
+    }
+    expect(options.find((o) => o.name === 'SpotCmyk')?.isSpot).toBe(true);
+    expect(options.find((o) => o.name === 'SpotLab')?.swatchKind).toBe('lab');
+    expect(options.find((o) => o.name === 'SpotTint')?.swatchKind).toBe('tint');
+    expect(options.find((o) => o.name === 'Mixed')?.swatchKind).toBe('mixed-ink');
+  });
+
+  it('preserves non-legacy swatches when merging admin defaults (P1-C1)', () => {
+    const merged = mergeAdminColorOptionsIntoCmykColorSet(
+      [
+        { name: 'AdminBlue', cyan: 255, magenta: 100, yellow: 0, black: 0 },
+        { name: 'SpotA', cyan: 0, magenta: 0, yellow: 0, black: 255 },
+      ],
+      {
+        SpotA: {
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 255, k: 0 },
+          spotName: 'PANTONE 185 C',
+        },
+        OldLegacy: { c: 0, m: 0, y: 255, k: 0 },
+      },
+    );
+    expect(merged.SpotA).toMatchObject({ kind: 'base', spotName: 'PANTONE 185 C' });
+    expect(merged.AdminBlue).toEqual({ c: 255, m: 100, y: 0, k: 0 });
+    expect(merged.OldLegacy).toBeUndefined();
+  });
+
+  it('cascades renameColorInDocumentData into doc.colors and doc.mixedInkGroups (P1-H5)', () => {
+    const doc = {
+      colors: {
+        SpotA: {
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 255, k: 0 },
+          spotName: 'PANTONE 185 C',
+        },
+        TintOfSpotA: { kind: 'tint', parentName: 'SpotA', tint: 50 },
+        MixOfSpotA: {
+          kind: 'mixed-ink',
+          components: [
+            { name: 'SpotA', type: 'spot', tint: 50 },
+            { name: 'Cyan', type: 'process', tint: 20 },
+          ],
+        },
+      },
+      mixedInkGroups: [
+        {
+          id: 'g1',
+          name: 'Group1',
+          inks: [
+            { name: 'SpotA', type: 'spot', initialPct: 10, repeat: 2, incrementPct: 10 },
+            { name: 'Cyan', type: 'process', initialPct: 10, repeat: 2, incrementPct: 10 },
+          ],
+        },
+      ],
+    } as unknown as DocumentData;
+
+    const renamed = renameColorInDocumentData(doc, 'SpotA', 'SpotB');
+    expect((renamed.colors?.TintOfSpotA as { parentName?: string })?.parentName).toBe('SpotB');
+    expect(
+      (renamed.colors?.MixOfSpotA as { components?: Array<{ name: string }> })?.components?.[0]?.name,
+    ).toBe('SpotB');
+    expect(renamed.mixedInkGroups?.[0]?.inks[0]?.name).toBe('SpotB');
+    expect(renamed.mixedInkGroups?.[0]?.inks[1]?.name).toBe('Cyan');
   });
 });

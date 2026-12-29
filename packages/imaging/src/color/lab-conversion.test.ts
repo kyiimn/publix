@@ -202,3 +202,11 @@ describe('blendSubtractiveInksToRgb', () => {
     });
   });
 });
+
+describe('Patch 15 WU-P15-15: labD50ToSrgb non-finite input guard', () => {
+  it('throws RangeError for NaN and Infinity Lab inputs', () => {
+    expect(() => labD50ToSrgb({ l: Number.NaN, a: 0, b: 0 })).toThrow(RangeError);
+    expect(() => labD50ToSrgb({ l: 50, a: Number.POSITIVE_INFINITY, b: 0 })).toThrow(RangeError);
+    expect(() => labD50ToSrgb({ l: 50, a: 0, b: Number.NEGATIVE_INFINITY })).toThrow(RangeError);
+  });
+});

@@ -16,6 +16,8 @@ import {
   type BaseColorSwatch,
   type CMYKColor,
   type ColorSwatchEntry,
+  type MixedInkColorSwatch,
+  type TintColorSwatch,
 } from './color-swatch.js';
 
 const baseProcess: BaseColorSwatch = {
@@ -226,5 +228,52 @@ describe('createDefaultSystemSwatches', () => {
     expect(first).not.toBe(second);
     expect(first[SYSTEM_SWATCH_BLACK]).not.toBe(second[SYSTEM_SWATCH_BLACK]);
     expect(first[SYSTEM_SWATCH_BLACK]?.cmyk).not.toBe(second[SYSTEM_SWATCH_BLACK]?.cmyk);
+  });
+});
+
+describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor hardening', () => {
+  it('rejects non-finite legacy CMYK channels (P1-L2)', () => {
+    expect(isLegacyCmykColor({ c: Number.NaN, m: 0, y: 0, k: 0 })).toBe(false);
+    expect(isLegacyCmykColor({ c: Number.POSITIVE_INFINITY, m: 0, y: 0, k: 0 })).toBe(false);
+    expect(isLegacyCmykColor({ c: 0, m: Number.NEGATIVE_INFINITY, y: 0, k: 0 })).toBe(false);
+  });
+
+  it('clones tint and mixed-ink swatches and handles cmyk: null without throwing (P1-L1, P1-L2)', () => {
+    const tint: TintColorSwatch = { kind: 'tint', parentName: 'SpotA', tint: 40 };
+    const sanitizedTint = sanitizeSwatchForSerialization(tint);
+    expect(sanitizedTint).toEqual(tint);
+    expect(sanitizedTint).not.toBe(tint);
+
+    const mix: MixedInkColorSwatch = {
+      kind: 'mixed-ink',
+      components: [{ name: 'SpotA', type: 'spot', tint: 50 }],
+    };
+    const sanitizedMix = sanitizeSwatchForSerialization(mix);
+    expect(sanitizedMix).toEqual(mix);
+    expect(sanitizedMix).not.toBe(mix);
+    if ('kind' in sanitizedMix && sanitizedMix.kind === 'mixed-ink') {
+      expect(sanitizedMix.components[0]).not.toBe(mix.components[0]);
+    }
+
+    const nullCmyk = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'lab',
+      cmyk: null,
+      lab: { l: 50, a: 10, b: 20 },
+      spotName: 'PANTONE 185 C',
+    } as unknown as BaseColorSwatch;
+    expect(() => sanitizeSwatchForSerialization(nullCmyk)).not.toThrow();
+    expect('cmyk' in (sanitizeSwatchForSerialization(nullCmyk) as Record<string, unknown>)).toBe(false);
+
+    const withExtra = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'PANTONE 185 C',
+      unexpectedExtra: true,
+    } as unknown as BaseColorSwatch;
+    expect('unexpectedExtra' in (sanitizeSwatchForSerialization(withExtra) as Record<string, unknown>)).toBe(false);
   });
 });

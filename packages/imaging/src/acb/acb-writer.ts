@@ -11,6 +11,7 @@
 import {
   ACB_CODE_BYTES,
   ACB_COLOR_SPACE_CODES,
+  ACB_MAX_FILE_BYTES,
   ACB_SIGNATURE,
   ACB_VERSION,
   AcbError,
@@ -151,6 +152,14 @@ const unicodeStringByteLength = (text: string): number => 4 + text.length * 2;
  * encodeColorCode({ name: 'Spot', code: 'AB', rawCode: new Uint8Array(6), channels: { r: 0, g: 0, b: 0 } });
  * ```
  */
+const normalizeAsciiCodeBytes = (rawCode: Uint8Array): string => {
+  let text = '';
+  for (let i = 0; i < rawCode.length; i++) {
+    text += String.fromCharCode(rawCode[i] as number);
+  }
+  return text.replace(/^[\x00 ]+|[\x00 ]+$/g, '');
+};
+
 const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
   if (entry.rawCode !== undefined) {
     if (!(entry.rawCode instanceof Uint8Array) || entry.rawCode.length !== ACB_CODE_BYTES) {
@@ -159,7 +168,9 @@ const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
         `Raw color code must be a Uint8Array of ${ACB_CODE_BYTES} bytes`,
       );
     }
-    return new Uint8Array(entry.rawCode);
+    if (typeof entry.code === 'string' && normalizeAsciiCodeBytes(entry.rawCode) === entry.code) {
+      return new Uint8Array(entry.rawCode);
+    }
   }
   const code: unknown = entry.code;
   if (typeof code !== 'string') {
@@ -230,18 +241,22 @@ const assertStringField = (value: unknown, fieldName: string): string => {
  * edited the display field, the updated display string is emitted instead of
  * writing a stale raw localization key.
  *
+ * Note: `.acb` v1 does not support escaping literal `$$$/...=` strings when
+ * `raw` is absent — callers should be aware that Adobe apps interpret such
+ * literals as localization keys.
+ *
  * @param display - Current display value from the book.
  * @param raw - Optional original raw string from parsing.
  * @returns Raw localization key for unchanged values, otherwise the current display value.
  * @throws This function does not throw.
  */
 const resolveLocalizedWriteText = (display: string, raw: string | undefined): string => {
-  if (raw === undefined || raw.length === 0) return display;
-  if (!raw.startsWith(LOCALIZATION_PREFIX)) {
-    return raw === display ? raw : display;
+  if (raw === undefined || raw.length === 0 || !raw.startsWith(LOCALIZATION_PREFIX)) {
+    return display;
   }
   const separatorIndex = raw.indexOf('=');
-  const extracted = separatorIndex === -1 ? raw : raw.slice(separatorIndex + 1);
+  if (separatorIndex === -1) return display;
+  const extracted = raw.slice(separatorIndex + 1);
   return extracted === display ? raw : display;
 };
 
@@ -493,6 +508,18 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
     throw new AcbError('INVALID_BOOK_FIELD', 'entries must be an array');
   }
   const colorCount = assertUint16Field(book.entries.length, 'colorCount');
+  if (pageSize === 0 && colorCount > 0) {
+    throw new AcbError('INVALID_BOOK_FIELD', 'pageSize must be > 0 when entries is non-empty');
+  }
+  if (pageSize > 0 && pageSelectorOffset >= pageSize) {
+    throw new AcbError(
+      'INVALID_BOOK_FIELD',
+      `pageSelectorOffset (${pageSelectorOffset}) must be < pageSize (${pageSize})`,
+    );
+  }
+  if (book.isSpot !== undefined && typeof book.isSpot !== 'boolean') {
+    throw new AcbError('INVALID_BOOK_FIELD', 'isSpot must be a boolean when specified');
+  }
 
   const title = assertStringField(book.title, 'title');
   const rawTitle =
@@ -526,12 +553,22 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   totalBytes += unicodeStringByteLength(suffixText);
   totalBytes += unicodeStringByteLength(descriptionText);
   totalBytes += 8; // colorCount + pageSize + pageSelectorOffset + colorSpace
-  for (const entry of book.entries) {
+  for (let i = 0; i < book.entries.length; i++) {
+    if (!(i in book.entries) || book.entries[i] == null) {
+      throw new AcbError('INVALID_BOOK_FIELD', `entries[${i}] must be a defined color entry object`);
+    }
+    const entry = book.entries[i] as AcbColorEntry;
     const name = resolveEntryName(entry);
     encodeColorCode(entry);
     totalBytes += unicodeStringByteLength(name) + ACB_CODE_BYTES + channelByteCount;
   }
   totalBytes += 8; // spfl + spot/proc
+  if (totalBytes > ACB_MAX_FILE_BYTES) {
+    throw new AcbError(
+      'FILE_TOO_LARGE',
+      `Serialized ACB file is ${totalBytes} bytes, maximum is ${ACB_MAX_FILE_BYTES}`,
+    );
+  }
 
   const state: AcbWriteState = { buffer: new Uint8Array(totalBytes), offset: 0 };
   writeAscii(state, ACB_SIGNATURE);

@@ -346,4 +346,34 @@ describe('parseAcb — error codes', () => {
     // Cut inside the record's channel bytes (no trailer present).
     expectErrorCode(() => parseAcb(valid.slice(0, valid.length - 1)), 'TRUNCATED_FILE');
   });
+
+  it('rejects trailing bytes after spfl trailer (P1-M8)', () => {
+    const valid = buildAcbBytes({
+      colorSpaceCode: 2,
+      records: [{ name: 'Color', codeBytes: codeBytes('C1'), channels: [1, 2, 3, 4] }],
+      trailer: 'spflspot',
+    });
+    const withGarbage = new Uint8Array(valid.length + 1);
+    withGarbage.set(valid, 0);
+    withGarbage[valid.length] = 0x58;
+    expectErrorCode(() => parseAcb(withGarbage), 'INVALID_TRAILER');
+  });
+
+  it('rejects pageSize=0 with colorCount>0 and pageSelectorOffset>=pageSize (P1-L15)', () => {
+    const zeroPage = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 0,
+      pageSelectorOffset: 0,
+      records: [{ name: 'Color', codeBytes: codeBytes('C1'), channels: [1, 2, 3, 4] }],
+    });
+    expectErrorCode(() => parseAcb(zeroPage), 'INVALID_BOOK_FIELD');
+
+    const badOffset = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 5,
+      pageSelectorOffset: 5,
+      records: [{ name: 'Color', codeBytes: codeBytes('C1'), channels: [1, 2, 3, 4] }],
+    });
+    expectErrorCode(() => parseAcb(badOffset), 'INVALID_BOOK_FIELD');
+  });
 });

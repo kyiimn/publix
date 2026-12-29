@@ -136,7 +136,7 @@ export type AcbColorEntry = AcbRgbColorEntry | AcbCmykColorEntry | AcbLabColorEn
 export type AcbColorBookBase = {
   /** Format version (must be `1`). */
   version: number;
-  /** Adobe color book ID (uint16). */
+  /** Adobe color book ID (uint16). Use {@link formatAcbBookId} / {@link parseAcbBookId} when converting to/from `ColorBookRef.bookId: string`. */
   bookId: number;
   /** Display title with `$$$/...=` localization key stripped. */
   title: string;
@@ -182,3 +182,36 @@ export type AcbLabColorBook = AcbColorBookBase & {
 
 /** Parsed or serializable Adobe Color Book v1. */
 export type AcbColorBook = AcbRgbColorBook | AcbCmykColorBook | AcbLabColorBook;
+
+/**
+ * Converts a numeric `.acb` uint16 `bookId` to the string representation used
+ * by `ColorBookRef.bookId`.
+ *
+ * @param bookId - Numeric `.acb` book ID (uint16 integer 0–65535).
+ * @returns Decimal string form of `bookId`.
+ * @throws {AcbError} When `bookId` is not an integer in 0–65535.
+ */
+export const formatAcbBookId = (bookId: number): string => {
+  if (!Number.isInteger(bookId) || bookId < 0 || bookId > 0xffff) {
+    throw new AcbError('INVALID_BOOK_FIELD', `Invalid ACB bookId: ${String(bookId)}`);
+  }
+  return String(bookId);
+};
+
+/**
+ * Parses a string `ColorBookRef.bookId` into a numeric `.acb` uint16 `bookId`.
+ *
+ * @param bookId - Decimal string representing an integer in 0–65535.
+ * @returns Numeric uint16 `bookId`.
+ * @throws {AcbError} When `bookId` is not a valid uint16 decimal string.
+ */
+export const parseAcbBookId = (bookId: string): number => {
+  if (typeof bookId !== 'string' || !/^\d+$/.test(bookId)) {
+    throw new AcbError('INVALID_BOOK_FIELD', `Invalid ACB bookId string: "${String(bookId)}"`);
+  }
+  const value = Number.parseInt(bookId, 10);
+  if (!Number.isInteger(value) || value < 0 || value > 0xffff) {
+    throw new AcbError('INVALID_BOOK_FIELD', `ACB bookId out of uint16 range: "${bookId}"`);
+  }
+  return value;
+};

@@ -709,3 +709,27 @@ describe('resolveInkPlan — prototype-key safety (WU-13-13)', () => {
     expect(PROCESS_COLORANT_CHANNELS.Black).toBe(3);
   });
 });
+
+describe('Patch 15 WU-P15-20 & WU-P15-26: spotName & validateSwatchGraph fail-closed', () => {
+  it.each(['', '   ', ' PANTONE 185 C ', 'All', 'None'])('rejects invalid spotName %j', async (spotName) => {
+    const pageSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName,
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    };
+    await expect(resolveInkPlan(baseInput([makePage({ colorSpec: pageSpec })]))).rejects.toThrow();
+  });
+
+  it('rejects invalid swatch graphs when colors are supplied (P1-H1)', async () => {
+    await expect(
+      resolveInkPlan({
+        ...baseInput([makePage({})]),
+        colors: {
+          TintA: { kind: 'tint', parentName: 'TintB', tint: 50 },
+          TintB: { kind: 'tint', parentName: 'TintA', tint: 50 },
+        },
+      }),
+    ).rejects.toThrow(/Invalid document swatch graph/);
+  });
+});

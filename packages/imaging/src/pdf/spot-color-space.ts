@@ -344,7 +344,20 @@ const separationSignature = (
  * @returns `[/Separation /<name> <alternate> <tintTransform>]` array.
  * @throws This function does not throw.
  */
+const validateSpotColorantName = (rawName: string, context: 'Separation' | 'DeviceN'): void => {
+  if (typeof rawName !== 'string' || rawName.trim().length === 0) {
+    throw new Error(`${context} colorant name must not be empty or whitespace-only`);
+  }
+  if (rawName !== rawName.trim()) {
+    throw new Error(`${context} colorant name "${rawName}" must not have leading or trailing whitespace`);
+  }
+  if (context === 'DeviceN' && (rawName === 'All' || rawName === 'None')) {
+    throw new Error(`DeviceN colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
+  }
+};
+
 const buildSeparationArray = (doc: PDFDocument, def: PdfSeparationDefinition): PDFArray => {
+  validateSpotColorantName(def.spotName, 'Separation');
   const name = PDFName.of(encodePdfSpotName(def.spotName));
   if (def.alternate.model === 'cmyk') {
     const { c, m, y, k } = def.alternate.cmyk;
@@ -520,6 +533,7 @@ export const createPdfColorSpaceFactory = (
   const separations = new Map<string, { ref: PDFRef; signature: string }>();
 
   const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
+    validateSpotColorantName(def.spotName, 'Separation');
     if (profile === 'pdfx1a' && def.alternate.model === 'lab') {
       throw new Error(
         'PDF/X-1a Separation alternate space cannot be Lab; convert via ICC to DeviceCMYK first',
@@ -552,12 +566,7 @@ export const createPdfColorSpaceFactory = (
     const spotColorantDefs: PdfSeparationDefinition[] = [];
     const processColorants: string[] = [];
     for (const colorant of def.colorants) {
-      if (colorant.name.length === 0) {
-        throw new Error('DeviceN colorant name must not be empty');
-      }
-      if (colorant.name === 'All' || colorant.name === 'None') {
-        throw new Error(`DeviceN colorant name "${colorant.name}" is reserved (ISO 32000-1 §8.6.6.5)`);
-      }
+      validateSpotColorantName(colorant.name, 'DeviceN');
       if (seen.has(colorant.name)) {
         throw new Error(`DeviceN colorant name "${colorant.name}" must not be duplicated`);
       }

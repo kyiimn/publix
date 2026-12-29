@@ -200,7 +200,8 @@ const readUnicodeString = (state: AcbReadState): string => {
  */
 const readAcbCode = (state: AcbReadState): { code: string; rawCode: Uint8Array } => {
   const rawCode = readBytes(state, ACB_CODE_BYTES);
-  return { code: decodeLatin1(rawCode).trim(), rawCode };
+  const code = decodeLatin1(rawCode).replace(/^[\x00 ]+|[\x00 ]+$/g, '');
+  return { code, rawCode };
 };
 
 /**
@@ -305,6 +306,12 @@ const readAcbTrailer = (state: AcbReadState): boolean => {
     throw new AcbError('INVALID_TRAILER', `Expected trailer signature "${SPFL_SIGNATURE}", got "${signature}"`);
   }
   const kind = decodeLatin1(readBytes(state, 4));
+  if (state.offset !== state.bytes.byteLength) {
+    throw new AcbError(
+      'INVALID_TRAILER',
+      `Unexpected ${state.bytes.byteLength - state.offset} trailing byte(s) after ACB trailer`,
+    );
+  }
   if (kind === SPOT_TRAILER) return true;
   if (kind === PROC_TRAILER) return false;
   throw new AcbError('INVALID_TRAILER', `Unknown ACB trailer kind "${kind}"`);
@@ -368,6 +375,15 @@ export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
   const colorCount = readUint16(state);
   const pageSize = readUint16(state);
   const pageSelectorOffset = readUint16(state);
+  if (pageSize === 0 && colorCount > 0) {
+    throw new AcbError('INVALID_BOOK_FIELD', 'ACB pageSize must be > 0 when colorCount > 0');
+  }
+  if (pageSize > 0 && pageSelectorOffset >= pageSize) {
+    throw new AcbError(
+      'INVALID_BOOK_FIELD',
+      `ACB pageSelectorOffset (${pageSelectorOffset}) must be < pageSize (${pageSize})`,
+    );
+  }
   const colorSpaceCode = readUint16(state);
   const colorSpace = COLOR_SPACE_BY_CODE.get(colorSpaceCode);
   if (colorSpace === undefined) {

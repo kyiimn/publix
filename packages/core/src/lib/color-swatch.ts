@@ -257,16 +257,34 @@ export const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
  * isLegacyCmykColor({ kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 } }); // false
  * ```
  */
+const ALLOWED_BASE_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  'kind',
+  'colorType',
+  'colorModel',
+  'cmyk',
+  'lab',
+  'spotName',
+  'systemRole',
+  'inkType',
+  'solidity',
+  'bookRef',
+  'description',
+  'linkedExternal',
+]);
+
 export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor => {
-  if (typeof entry !== 'object' || entry === null || 'kind' in entry) {
+  if (typeof entry !== 'object' || entry === null) {
+    return false;
+  }
+  if ('kind' in entry && entry.kind !== undefined) {
     return false;
   }
   const candidate = entry as Partial<CMYKColor>;
   return (
-    typeof candidate.c === 'number' &&
-    typeof candidate.m === 'number' &&
-    typeof candidate.y === 'number' &&
-    typeof candidate.k === 'number'
+    typeof candidate.c === 'number' && Number.isFinite(candidate.c) &&
+    typeof candidate.m === 'number' && Number.isFinite(candidate.m) &&
+    typeof candidate.y === 'number' && Number.isFinite(candidate.y) &&
+    typeof candidate.k === 'number' && Number.isFinite(candidate.k)
   );
 };
 
@@ -323,37 +341,97 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   if (isLegacyCmykColor(entry)) {
     return { c: entry.c, m: entry.m, y: entry.y, k: entry.k };
   }
-  if (entry.kind !== 'base') {
+  if (typeof entry !== 'object' || entry === null) {
     return entry;
   }
+  if (!('kind' in entry) || entry.kind === undefined) {
+    const candidate = entry as Partial<CMYKColor>;
+    return {
+      c: typeof candidate.c === 'number' && Number.isFinite(candidate.c) ? candidate.c : 0,
+      m: typeof candidate.m === 'number' && Number.isFinite(candidate.m) ? candidate.m : 0,
+      y: typeof candidate.y === 'number' && Number.isFinite(candidate.y) ? candidate.y : 0,
+      k: typeof candidate.k === 'number' && Number.isFinite(candidate.k) ? candidate.k : 0,
+    };
+  }
+  if (entry.kind === 'tint') {
+    return { ...entry };
+  }
+  if (entry.kind === 'mixed-ink') {
+    return {
+      ...entry,
+      components: Array.isArray(entry.components)
+        ? entry.components.map((comp) =>
+            typeof comp === 'object' && comp !== null ? { ...comp } : comp,
+          )
+        : [],
+    };
+  }
+  if (entry.kind !== 'base') {
+    return { ...(entry as Record<string, unknown>) } as ColorSwatchEntry;
+  }
 
-  const { inkType, ...rest } = entry;
-  const normalizedBase: BaseColorSwatch = {
-    ...rest,
-    ...(inkType !== undefined && inkType !== 'normal' ? { inkType } : {}),
-  };
+  const rawRecord = entry as unknown as Record<string, unknown>;
+  const hasValidCmyk =
+    entry.cmyk !== null &&
+    typeof entry.cmyk === 'object' &&
+    typeof entry.cmyk.c === 'number' && Number.isFinite(entry.cmyk.c) &&
+    typeof entry.cmyk.m === 'number' && Number.isFinite(entry.cmyk.m) &&
+    typeof entry.cmyk.y === 'number' && Number.isFinite(entry.cmyk.y) &&
+    typeof entry.cmyk.k === 'number' && Number.isFinite(entry.cmyk.k);
 
+  const normalizedBase: Record<string, unknown> = {};
+  for (const key of Object.keys(rawRecord)) {
+    if (!ALLOWED_BASE_SWATCH_KEYS.has(key)) continue;
+    if (key === 'inkType') {
+      const inkType = rawRecord.inkType;
+      if (inkType !== undefined && inkType !== 'normal') {
+        normalizedBase.inkType = inkType;
+      }
+      continue;
+    }
+    if (key === 'cmyk') {
+      if (entry.cmyk !== null && typeof entry.cmyk === 'object') {
+        normalizedBase.cmyk = {
+          c: typeof entry.cmyk.c === 'number' && Number.isFinite(entry.cmyk.c) ? entry.cmyk.c : 0,
+          m: typeof entry.cmyk.m === 'number' && Number.isFinite(entry.cmyk.m) ? entry.cmyk.m : 0,
+          y: typeof entry.cmyk.y === 'number' && Number.isFinite(entry.cmyk.y) ? entry.cmyk.y : 0,
+          k: typeof entry.cmyk.k === 'number' && Number.isFinite(entry.cmyk.k) ? entry.cmyk.k : 0,
+        };
+      }
+      continue;
+    }
+    const value = rawRecord[key];
+    if (value !== undefined) {
+      normalizedBase[key] =
+        typeof value === 'object' && value !== null
+          ? { ...(value as Record<string, unknown>) }
+          : value;
+    }
+  }
+
+  const base = normalizedBase as unknown as BaseColorSwatch;
   if (
-    normalizedBase.colorType === 'process' &&
-    normalizedBase.colorModel === 'cmyk' &&
-    normalizedBase.lab === undefined &&
-    normalizedBase.spotName === undefined &&
-    normalizedBase.systemRole === undefined &&
-    normalizedBase.inkType === undefined &&
-    normalizedBase.solidity === undefined &&
-    normalizedBase.bookRef === undefined &&
-    normalizedBase.description === undefined &&
-    normalizedBase.linkedExternal === undefined
+    hasValidCmyk &&
+    base.colorType === 'process' &&
+    base.colorModel === 'cmyk' &&
+    base.lab === undefined &&
+    base.spotName === undefined &&
+    base.systemRole === undefined &&
+    base.inkType === undefined &&
+    base.solidity === undefined &&
+    base.bookRef === undefined &&
+    base.description === undefined &&
+    base.linkedExternal === undefined
   ) {
     return {
-      c: normalizedBase.cmyk.c,
-      m: normalizedBase.cmyk.m,
-      y: normalizedBase.cmyk.y,
-      k: normalizedBase.cmyk.k,
+      c: base.cmyk.c,
+      m: base.cmyk.m,
+      y: base.cmyk.y,
+      k: base.cmyk.k,
     };
   }
 
-  return normalizedBase;
+  return base;
 };
 
 /**

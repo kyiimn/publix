@@ -33,8 +33,8 @@ export const runWithTempIccFile = async <T>(
 ): Promise<T> => {
   const dir = await getTempDir();
   const filePath = path.join(dir, `publix-icc-${randomUUID()}.icc`);
-  await fs.writeFile(filePath, iccProfile);
   try {
+    await fs.writeFile(filePath, iccProfile);
     return await run(filePath);
   } finally {
     await quietUnlinkAsync(filePath);

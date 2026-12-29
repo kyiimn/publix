@@ -1,5 +1,11 @@
 import { Prisma, prisma, type Title } from "@publix/dtp-db";
-import { createLogger, ErrorCode, HttpError } from "@publix/core";
+import {
+  createLogger,
+  ErrorCode,
+  HttpError,
+  validateSwatchGraph,
+  type CMYKColorSet,
+} from "@publix/core";
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertCompanyPlanner,
@@ -367,6 +373,31 @@ export class TitleService {
     const swatchKeySet = new Set(dto.items.map((item) => item.swatchKey));
     if (swatchKeySet.size !== dto.items.length) {
       throw new HttpError(422, "색상 오버라이드 항목에 중복된 swatchKey가 있습니다.", ErrorCode.VALIDATION_ERROR);
+    }
+    const candidateSwatches: CMYKColorSet = {};
+    for (const item of dto.items) {
+      if (item.operation === "HIDE") continue;
+      if (
+        typeof item.c === "number" &&
+        typeof item.m === "number" &&
+        typeof item.y === "number" &&
+        typeof item.k === "number"
+      ) {
+        candidateSwatches[item.swatchKey] = {
+          c: item.c,
+          m: item.m,
+          y: item.y,
+          k: item.k,
+        };
+      }
+    }
+    const graphIssues = validateSwatchGraph(candidateSwatches);
+    if (graphIssues.length > 0) {
+      throw new HttpError(
+        422,
+        `유효하지 않은 색상 스와치 그래프: ${graphIssues[0]!.message}`,
+        ErrorCode.VALIDATION_ERROR,
+      );
     }
     try {
       const override = await prisma.$transaction(async (tx) => {

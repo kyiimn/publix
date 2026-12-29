@@ -720,3 +720,19 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | WU-14.1-04 (LOW, `resolvePaint` 중복 제거) | ✅   | `canvas.element.ts` 모듈 상단에 `resolveCanvasRunPaint` 순수 헬퍼를 추출하고 두 페인트 경로(`_paintChar`/`_paintCharGlyph`)의 중복 클로저를 교체.                                                                                                                                                                                                                                                                |
 | 검증                                       | ✅   | `verify-engine-dom-free.mjs` exit 0; `tsc --noEmit` exit 0; `color-resolver.test.ts`·`color-references.test.ts` **2 files / 72 tests PASS**.                                                                                                                                                                                                                                                                     |
 | Git                                        | ℹ️   | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음(미커밋 작업 트리 유지).                                                                                                                                                                                                                                                                                                                                   |
+
+---
+
+## Patch 15 검증/패치 로그 (2026-12-29)
+
+* **대상**: `packages/layout-element` 서브모듈 (`HEAD: 965655f`, 미커밋 — 사용자 명시 지시 시 커밋)
+* `WU-P15-01` (`P1-L1`, `P1-L2`): `src/engine/color-resolver.ts` — `isLegacyCmykColor` `Number.isFinite` 검증, `sanitizeSwatchForSerialization` 전 분기 참조 분리(클론)·`cmyk: null` 방어·`ALLOWED_BASE_SWATCH_KEYS` 화이트리스트 정규화.
+* `WU-P15-02` (`P1-H1`, `P1-L6`): `src/engine/document-normalize.ts` — `normalizeMixedInkGroups` `id`/`name` 공백·`initialPct`/`incrementPct` 0..100 유한성·`repeat` 0..100 정수·`FORBIDDEN_INK_KEYS`·프로세스 잉크명 검증 강화.
+* `WU-P15-03` (`P1-H2`, `P1-M2`, `P1-L5`): `src/engine/color-resolver.ts` — `normalizeSpotColorantName` 공통 헬퍼 도입으로 단일 별색/혼합잉크 공백 트림·예약어 판정 통일, `isValidMixedInkSpotComponent` 직접 `BaseColorSwatch(colorType === 'spot')` 전용 정책(P1-L5) 확정.
+* `WU-P15-04` (`P1-M7`): `src/engine/color-conversion.ts` — `labD50ToSrgb` 비유한 입력 `RangeError`.
+* `WU-P15-05` (`P1-L7`): `src/engine/__tests__/swatch-core-parity.test.ts` 신설 및 `src/engine/color-resolver.test.ts` P1-L5 확정 정책 갱신.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS
+* `vitest` (`swatch-core-parity`, `spot-color-engine`, `color-resolver`): **55/55 PASS**
+* `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS

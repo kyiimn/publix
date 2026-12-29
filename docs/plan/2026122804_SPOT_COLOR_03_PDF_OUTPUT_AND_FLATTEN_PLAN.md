@@ -1000,3 +1000,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | WU-14.1-12 (LOW)                   | ✅   | `packages/imaging/src/image/spot-raster-to-pdf.ts` `planeToSampleBytes` JSDoc을 실제 1-bit MSB-first row-packing 구현 및 `@throws` 계약에 맞게 갱신.                                                                                                                                                                                                                             |
 | 검증                               | ✅   | CTS 무변경(`git diff bb57b99..HEAD -- apps/cts packages/cts` 0줄); DOM-free exit 0; imaging `spot-raster-to-pdf`/`psd-tiff-spot-parser`/`spot-color-space` **3 files / 113 tests PASS**; renderer `collect-placed-artworks.test.ts` **7/7 PASS**; C++ Release 빌드 성공 + `ctest` **13/13 PASS**; `audit_fixes_regression.py` 전체(60 + Patch 12/12.1/13/13.1/14/14.1) **PASS**. |
 | Git                                | ℹ️   | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음(미커밋 작업 트리 유지).                                                                                                                                                                                                                                                                                                   |
+
+---
+
+## Patch 15 검증/패치 로그 (2026-12-29)
+
+* **대상**: `packages/imaging` (`spot-color-space.ts`, `icc-transform.ts`), `packages/pdf-renderer` (`resolve-ink-plan.ts`)
+* `WU-P15-11` (`P1-H2`, `P1-M2`): `packages/imaging/src/pdf/spot-color-space.ts` — `validateSpotColorantName` 공통 헬퍼로 `/Separation`·`/DeviceN` 빈 문자열·공백 전용·앞뒤 공백 즉시 차단(`/DeviceN`은 `All`/`None` 예약어 포함 차단).
+* `WU-P15-12` (`P1-H3`): `packages/imaging/src/color/icc-transform.ts` — `MAX_PIXELS_PER_MAGICK_CHUNK = 1_048_576` 도입으로 `transformRgbPlanesToCmykWithIcc`, `transformLabPlanesToCmykWithIcc` 행 스트립/1D 청킹 및 `transformLabToCmykWithIcc`, `transformCmykToLabWithIcc` 배치 청킹 적용, `execMagick` `maxBuffer exceeded` 메시지 보존.
+* `WU-P15-20`, `WU-P15-26` (`P1-H1`, `P1-H2`): `packages/pdf-renderer/src/document-pdf/ink-plan/resolve-ink-plan.ts` — `validateSpotPlateName` Fail-Closed 차단(빈/공백/앞뒤 공백/`All`/`None`), 선택적 `colors` 입력에 `validateSwatchGraph` Fail-Closed 게이트 연결.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **51/51 PASS**
+* `@publix/pdf-renderer`: `tsc --noEmit` PASS, `resolve-ink-plan.test.ts` **45/45 PASS**
