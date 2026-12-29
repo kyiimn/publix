@@ -746,3 +746,28 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 972 passed · 1 skipped** (`artwork-spot-rewriter.test.ts` 28 tests PASS) |
 | 정적 불변식 | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` / `test ! -d packages/layout-element/dist` / CTS diff | ✅ DOM-free 통과, `dist` 부재, CTS 변경 0줄 |
 | 루트 `pnpm -r typecheck` | `pnpm -r typecheck` | ⚠️ 실패(기존 환경 차단): `layout-element/dist` 부재로 `pdf-renderer`(77 errors)·`layout-editor` 등이 `layout-element` 배포 선언을 찾지 못함(총 866 `error TS`). `layout-element`·`core`·`imaging` 패키지 단위 typecheck는 모두 exit 0; 계획상 `dist` 생성 금지로 우회하지 않음 |
+
+### 6.18 별색 교차 검증 Patch 9.2 로그 — 2026-12-29 (WU-P9.2-01~03, 06~07)
+
+> **기준 커밋:** 메인 `e3e3506c` / 서브모듈 `1fb9183` → 서브모듈 `b71eb4f`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P9.2-01 (HIGH, DEF-9.2-01 Part 1) | ✅ 완료 | `pdf_dom.hpp`·`pdf_dom.cpp`에 `PdfDom::ExtractSinglePage` 추가. `QPDFPageDocumentHelper::pushInheritedAttributesToPage()` 후 대상 페이지를 제외한 나머지 페이지를 역순 `removePage()`로 제거하고, 선택적 `bbox`를 `/CropBox`로 설정한 뒤 `WriteToMemory`로 직렬화한다. Catalog `/OutputIntents`와 상위 `/Pages` 상속 속성이 보존된다. `pdf_dom_test.cpp`에 2페이지 PDF 추출, 페이지 내용·CropBox·OutputIntents·상속 MediaBox 검증 및 잘못된 인덱스 오류 검증 추가. Release 빌드에서 `assert`가 비활성화되는 점을 피하기 위해 신규 테스트는 명시적 `Check()`로 실행된다. |
+| WU-P9.2-02 (HIGH, DEF-9.2-01 Part 2) | ✅ 완료 | `native_cmyk_raster.cpp`의 `PrepareInputPdf`가 1페이지·`bbox==nullptr`이면 원본을 그대로 쓰고, 그 외에는 `ExtractSinglePage`로 항상 1페이지 PDF를 생성하도록 변경. `page_index` 범위 오류를 명시적으로 반환. `RenderNativeCmykPam`·`RenderNativeSpotTiffSep`에서 `-dFirstPage`/`-dLastPage` 인자 완전 제거 및 GS 10.00.0 `tiffsep` 버그 회피 사유 주석 추가. |
+| WU-P9.2-03 (HIGH, DEF-9.2-01 Part 3) | ✅ 완료 | `audit_fixes_regression.py`에 `[42/42]` 2페이지 시나리오 추가: Page 1 불투명 CMYK, Page 2 전면 100% 솔리드 별색 + SMask RGB 이미지. `flatten-pdf --spot-policy preserve` 후 QDF `/DeviceN`·`/PANTONE#20185#20C`, 전체 페이지 `tiff32nc` Page 2 코너 픽셀 `[0, 255, 204, 0]`, 전체 페이지 `tiffsep` `out-2(PANTONE 185 C).tif` 판 생성 및 비백지(extrema `(0, 128)`) 확인. 기존 `/41]` 라벨을 `/42]`로 정리. |
+| WU-P9.2-06 (LOW, DEF-9.2-03) | ✅ 완료 | `render-pdf-spot-separation.integration.test.ts`·`render-pdf-colorize.integration.test.ts`의 고정 경로 `existsSync` 검사를 `child_process.spawnSync` 기반 `hasExecutable(bin,args)`로 교체(`GS_BIN` env 반영, `magick -version` 검사). `PDF_FLATTEN_BIN=/tmp/pdf-flatten-p92-asan/flatten-pdf`로 두 파일 실행 시 **2 files / 16 tests PASS, skip 0**. |
+| WU-P9.2-07 (게이트) | ✅ 완료 | 아래 통합 검증 참조. |
+
+#### 6.18.1 검증 결과 (PDF Renderer / Flatten)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ ASan/UBSan 빌드·ctest | `cmake -S packages/pdf-flatten -B /tmp/pdf-flatten-p92-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"` / `cmake --build ... -j 1` / `ctest --test-dir /tmp/pdf-flatten-p92-asan --output-on-failure` | ✅ 전체 빌드, **13/13 tests PASS** |
+| C++ 일반 ctest | `cmake --build packages/pdf-flatten/build` / `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **13/13 passed** |
+| `pdf-flatten` 전체 회귀 | `CMAKE_BUILD_PARALLEL_LEVEL=1 bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` (`pdfx1a_regression.py` 20-scenario ALL PASSED, `audit_fixes_regression.py` **42/42 PASS**) |
+| PDF Renderer 통합 테스트 | `PDF_FLATTEN_BIN=/tmp/pdf-flatten-p92-asan/flatten-pdf pnpm --filter @publix/pdf-renderer exec vitest run render-pdf-colorize.integration.test.ts render-pdf-spot-separation.integration.test.ts` | ✅ **2 files / 16 tests PASS, skip 0** |
+| PDF Renderer 전체 | `PDF_FLATTEN_BIN=/tmp/pdf-flatten-p92-asan/flatten-pdf pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 972 passed · 1 pre-existing skipped** |
+| Local tool versions | `gs --version` / `verapdf --version` / `magick -version` | `Ghostscript 10.08.1`, `veraPDF 1.30.3`, `ImageMagick 7.1.2-38 Q16-HDRI` — 계획서의 GS 10.00.0·veraPDF 1.30.4와 환경 버전이 다르므로 GS 10.00.0 특정 실패의 로컬 재현은 미수행. 다페이지 Page 2 솔리드 별색 회귀는 로컬 GS 10.08.1에서 통과 |
+| 정적 불변식/청결 | `verify-engine-dom-free.mjs` / `test ! -d packages/layout-element/dist` / CTS diff / `git status` | ✅ DOM-free PASS, `dist` 부재, CTS 0줄, `packages/pdf-flatten/build` 및 `/tmp/pdf-flatten-p92-asan` 제거 완료 |
+| main 커밋 | `fix(spot-color): extract single page before tiffsep to avoid GS 10 spot drop and use PATH probe in integration tests` | ✅ 서브모듈 `b71eb4f` 포인터와 함께 메인 커밋 |

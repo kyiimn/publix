@@ -526,3 +526,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | 서브모듈 커밋/푸시 | `1fb9183` (`fix(spot-color): block reserved spot names and tidy engine imports`) | ✅ 커밋·push 완료 |
 | `dist/` 상태 | `test ! -d packages/layout-element/dist` | ✅ 부재 확인 (본 패치에서 생성·커밋하지 않음) |
 | CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` (커밋 후) | ✅ 0줄 |
+
+### 6.11.8 별색 교차 검증 Patch 9.2 로그 — 2026-12-29 (WU-P9.2-04~05)
+
+> **기준 커밋:** 메인 `e3e3506c` / 서브모듈 `1fb9183` → 서브모듈 `b71eb4f` (`fix(spot-color): block PDF-reserved swatch keys in direct and mixed-ink specs`).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P9.2-04 (LOW, L9-8 완결) | ✅ 완료 | `color-resolver.ts`의 `_resolveSpotBaseAndTint`·`_resolveBasePrintSpec` 모두 유효 별색명 `const effectiveSpotName = swatch.spotName ?? name`(또는 `entry.spotName ?? name`) 기준으로 예약/프로세스 이름을 차단. `PDF_RESERVED_SPOT_NAMES`(`All`/`None`) 뿐 아니라 `PDF_PROCESS_COLORANT_NAMES`(`Cyan`/`Magenta`/`Yellow`/`Black`)도 `isReservedSpotColorantName` 단일 헬퍼로 검사해 계획의 결함 요약(“All, None, Cyan, Magenta, Yellow, Black”)을 빠짐없이 반영. `_resolveSpotBaseAndTint`는 `undefined` 반환, `_resolveBasePrintSpec`는 `_resolveProcessSpec(swatch.cmyk, effectiveTint, options)` 폴백; `[Registration]` 시스템 스와치는 상위 registration 분기에서 계속 정상 처리. |
+| WU-P9.2-05 (LOW, L9-9 완결) | ✅ 완료 | `color-resolver.test.ts`에 `spotName` 생략 스와치 키 `All`/`None`/`Cyan`/`Magenta`/`Yellow`/`Black` 및 `TintOfAll`·mixed-ink 참조 회귀 테스트 추가. 직접 참조는 process 폴백, mixed-ink 참조는 `{ kind: "none" }` 반환 확인. |
+
+#### 6.11.8.1 설계 메모
+- 계획서 테스트의 `TintOfAll` 기대값은 `{ m: 128, y: 128 }`으로 기재되어 있으나, 현행 `_resolveProcessSpec`의 `scaleCmyk` 계약은 0.5바이트 정밀도를 유지하며 기존 `legacyRed` 50% 테스트도 `{ m: 127.5, y: 127.5 }`를 기대한다. 근본 일관성을 위해 특례 반올림을 넣지 않고 실제 계약값 `{ c: 0, m: 127.5, y: 127.5, k: 0 }`을 회귀 테스트로 고정했다.
+
+#### 6.11.8.2 검증 결과 (Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 대상 Vitest | `vitest run color-resolver.test.ts color-references.test.ts text-color-inheritance.test.ts ink-alias.test.ts` | ✅ **4 files / 59 tests PASS** (`color-resolver.test.ts` 27 tests) |
+| 전체 Vitest | `pnpm --filter layout-element test` | ✅ **125 files / 1,393 tests PASS** |
+| 타입체크 | `pnpm --filter layout-element typecheck` | ✅ exit 0 |
+| 엔진 DOM-free | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 서브모듈 커밋 | `b71eb4f` — `fix(spot-color): block PDF-reserved swatch keys in direct and mixed-ink specs` | ✅ 커밋 완료 |
+| `dist/` 상태 | `test ! -d packages/layout-element/dist` | ✅ 부재 확인 |
+| CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` (커밋 후) | ✅ 0줄 |

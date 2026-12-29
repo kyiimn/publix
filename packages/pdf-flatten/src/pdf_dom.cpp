@@ -355,6 +355,48 @@ bool PdfDom::NeedsDomNormalization(const std::vector<uint8_t>& bytes) {
          HasTypeXRefToken(sv);
 }
 
+bool PdfDom::ExtractSinglePage(int page_index, const double* bbox,
+                               std::vector<uint8_t>* out,
+                               const std::string& pdf_version,
+                               std::string* err) {
+  if (!qpdf_ || out == nullptr) {
+    if (err != nullptr) *err = "PdfDom not loaded";
+    return false;
+  }
+  if (page_index < 0 || static_cast<size_t>(page_index) >= pages_.size()) {
+    if (err != nullptr) *err = "invalid page index for ExtractSinglePage";
+    return false;
+  }
+  try {
+    QPDFPageDocumentHelper dh(*qpdf_);
+    dh.pushInheritedAttributesToPage();
+    std::vector<QPDFPageObjectHelper> all_pages = dh.getAllPages();
+    if (static_cast<size_t>(page_index) >= all_pages.size()) {
+      if (err != nullptr) *err = "invalid page index for ExtractSinglePage";
+      return false;
+    }
+    QPDFPageObjectHelper target = all_pages[static_cast<size_t>(page_index)];
+    for (size_t i = all_pages.size(); i-- > 0;) {
+      if (static_cast<int>(i) == page_index) continue;
+      dh.removePage(all_pages[i]);
+    }
+    if (bbox != nullptr) {
+      QPDFObjectHandle cb = QPDFObjectHandle::newArray();
+      cb.appendItem(QPDFObjectHandle::newReal(bbox[0], 4));
+      cb.appendItem(QPDFObjectHandle::newReal(bbox[1], 4));
+      cb.appendItem(QPDFObjectHandle::newReal(bbox[2], 4));
+      cb.appendItem(QPDFObjectHandle::newReal(bbox[3], 4));
+      target.getObjectHandle().replaceKey("/CropBox", cb);
+    }
+    pages_.clear();
+    pages_.push_back(target.getObjectHandle());
+    return WriteToMemory(out, pdf_version, err);
+  } catch (const std::exception& e) {
+    if (err != nullptr) *err = e.what();
+    return false;
+  }
+}
+
 bool PdfDom::WriteToMemory(std::vector<uint8_t>* out,
                            const std::string& pdf_version,
                            std::string* err) {

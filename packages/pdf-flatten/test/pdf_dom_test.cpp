@@ -4,6 +4,7 @@
 #include "pdf_dom.hpp"
 
 #include <cassert>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -40,6 +41,112 @@ std::vector<uint8_t> BuildSimplePdfWithOrphanSMask() {
   out += "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n" +
          std::to_string(xref) + "\n%%EOF\n";
   return std::vector<uint8_t>(out.begin(), out.end());
+}
+
+std::vector<uint8_t> BuildTwoPagePdf() {
+  std::string out = "%PDF-1.4\n";
+  auto add = [&](int oid, const std::string& body) {
+    out += std::to_string(oid) + " 0 obj\n" + body + "\nendobj\n";
+  };
+  std::vector<size_t> offs(7, 0);
+  offs[1] = out.size();
+  add(1, "<< /Type /Catalog /Pages 2 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX >>] >>");
+  offs[2] = out.size();
+  add(2, "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 200 200] /Resources << >> >>");
+  offs[3] = out.size();
+  add(3, "<< /Type /Page /Parent 2 0 R /Contents 5 0 R >>");
+  offs[4] = out.size();
+  add(4, "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>");
+  const std::string page1 = "BT (PAGE1) Tj ET\n";
+  const std::string page2 = "BT (PAGE2) Tj ET\n";
+  offs[5] = out.size();
+  add(5, "<< /Length " + std::to_string(page1.size()) + " >>\nstream\n" + page1 + "\nendstream");
+  offs[6] = out.size();
+  add(6, "<< /Length " + std::to_string(page2.size()) + " >>\nstream\n" + page2 + "\nendstream");
+  const size_t xref = out.size();
+  out += "xref\n0 7\n0000000000 65535 f \n";
+  for (int i = 1; i <= 6; ++i) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%010zu 00000 n \n", offs[i]);
+    out += buf;
+  }
+  out += "trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n" +
+         std::to_string(xref) + "\n%%EOF\n";
+  return std::vector<uint8_t>(out.begin(), out.end());
+}
+
+bool Check(bool condition, const char* message) {
+  if (!condition) {
+    std::fprintf(stderr, "pdf_dom_test: %s\n", message);
+  }
+  return condition;
+}
+
+bool TestExtractSinglePage() {
+  const auto bytes = BuildTwoPagePdf();
+  pdf_flatten::PdfDom dom;
+  std::string err;
+  if (!Check(dom.LoadFromMemory(bytes, &err), "load two-page PDF") ||
+      !Check(dom.PageCount() == 2, "two-page count")) {
+    return false;
+  }
+  const double bbox[4] = {10.0, 20.0, 190.0, 180.0};
+  std::vector<uint8_t> out;
+  err.clear();
+  if (!Check(!dom.ExtractSinglePage(-1, bbox, &out, "1.4", &err),
+             "negative page index accepted") ||
+      !Check(!err.empty(), "negative page error empty")) {
+    return false;
+  }
+  err.clear();
+  if (!Check(!dom.ExtractSinglePage(2, bbox, &out, "1.4", &err),
+             "out-of-range page index accepted") ||
+      !Check(!err.empty(), "out-of-range page error empty")) {
+    return false;
+  }
+  err.clear();
+  if (!Check(dom.ExtractSinglePage(1, bbox, &out, "1.4", &err),
+             "extract page 2 failed")) {
+    return false;
+  }
+
+  pdf_flatten::PdfDom extracted;
+  if (!Check(extracted.LoadFromMemory(out, &err), "reload extracted PDF") ||
+      !Check(extracted.PageCount() == 1, "extracted page count")) {
+    return false;
+  }
+  const std::string content = extracted.ReadPageContent(0);
+  if (!Check(content.find("PAGE2") != std::string::npos, "PAGE2 missing") ||
+      !Check(content.find("PAGE1") == std::string::npos, "PAGE1 leaked")) {
+    return false;
+  }
+  QPDFObjectHandle page = extracted.PageAt(0);
+  if (!Check(page.isDictionary(), "extracted page not a dictionary") ||
+      !Check(page.hasKey("/CropBox"), "/CropBox missing")) {
+    return false;
+  }
+  QPDFObjectHandle crop = page.getKey("/CropBox");
+  if (!Check(crop.isArray() && crop.getArrayNItems() == 4, "invalid /CropBox") ||
+      !Check(std::fabs(crop.getArrayItem(0).getNumericValue() - bbox[0]) < 1e-6,
+             "/CropBox llx") ||
+      !Check(std::fabs(crop.getArrayItem(1).getNumericValue() - bbox[1]) < 1e-6,
+             "/CropBox lly") ||
+      !Check(std::fabs(crop.getArrayItem(2).getNumericValue() - bbox[2]) < 1e-6,
+             "/CropBox urx") ||
+      !Check(std::fabs(crop.getArrayItem(3).getNumericValue() - bbox[3]) < 1e-6,
+             "/CropBox ury")) {
+    return false;
+  }
+  if (!Check(extracted.GetRoot().hasKey("/OutputIntents"),
+             "/OutputIntents missing")) {
+    return false;
+  }
+  pdf_flatten::Rect mb{};
+  if (!Check(extracted.ResolvePageMediaBox(0, &mb), "inherited MediaBox lost") ||
+      !Check(mb.left == 0.0f && mb.right == 200.0f, "MediaBox mismatch")) {
+    return false;
+  }
+  return true;
 }
 
 }  // namespace
@@ -113,6 +220,8 @@ int main() {
     assert(text.find(new_content) != std::string::npos);
     assert(text.find("/FlateDecode") == std::string::npos);
   }
+
+  if (!TestExtractSinglePage()) return 1;
 
   std::printf("pdf_dom_test: PASS\n");
   return 0;

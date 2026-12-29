@@ -75,6 +75,24 @@ class PdfDom {
   /// True when the raw bytes contain `/ObjStm` or `/XRef` (PDF 1.5+ xref).
   static bool NeedsDomNormalization(const std::vector<uint8_t>& bytes);
 
+  /// Extracts a single page (`page_index`, 0-based) into a standalone 1-page
+  /// PDF while preserving document-level Catalog entries such as
+  /// `/OutputIntents`. When `bbox` (`{llx, lly, urx, ury}`) is non-null,
+  /// replaces the target page's `/CropBox` with `bbox`.
+  ///
+  /// Note: Mutates the loaded `PdfDom` in place by removing all other pages.
+  ///
+  /// @param page_index  0-based page index to retain.
+  /// @param bbox        Optional 4-double CropBox rectangle, or nullptr.
+  /// @param out         Destination byte vector.
+  /// @param pdf_version Target PDF version header (default "1.4").
+  /// @param err         Optional error message receiver.
+  /// @returns true on success.
+  bool ExtractSinglePage(int page_index, const double* bbox,
+                         std::vector<uint8_t>* out,
+                         const std::string& pdf_version = "1.4",
+                         std::string* err = nullptr);
+
   /// Serializes to a classic xref PDF with unreferenced objects pruned.
   ///
   /// @param out         Destination byte vector.

@@ -136,29 +136,29 @@ bool RunProcessNoShell(const std::vector<std::string>& args,
   return true;
 }
 
-/// Writes `pdf_bytes` (with `/CropBox` set to `bbox` when non-null) to `path`.
+/// Writes a standalone 1-page PDF for `page_index` (with `/CropBox` set to
+/// `bbox` when non-null) to `out_path`. Always emitting a 1-page PDF allows
+/// Ghostscript to run without `-dFirstPage`/`-dLastPage`/`-sPageList`,
+/// avoiding a Ghostscript 10.00.0 `tiffsep` bug that blanks solid spot plates
+/// when page-range filters are active.
 bool PrepareInputPdf(const std::vector<uint8_t>& pdf_bytes, int page_index,
                      const double* bbox, const std::string& out_path,
                      std::string* err) {
-  if (bbox == nullptr) {
-    return WriteBinaryFile(out_path, pdf_bytes);
-  }
   PdfDom dom;
   if (!dom.LoadFromMemory(pdf_bytes, err)) return false;
-  QPDFObjectHandle page = dom.PageAt(page_index);
-  if (!page.isDictionary()) {
-    if (err != nullptr) *err = "invalid page index for CropBox";
+  const int page_count = dom.PageCount();
+  if (page_index < 0 || page_index >= page_count) {
+    if (err != nullptr) *err = "invalid page index for rasterization";
     return false;
   }
-  QPDFObjectHandle cb = QPDFObjectHandle::newArray();
-  cb.appendItem(QPDFObjectHandle::newReal(bbox[0], 4));
-  cb.appendItem(QPDFObjectHandle::newReal(bbox[1], 4));
-  cb.appendItem(QPDFObjectHandle::newReal(bbox[2], 4));
-  cb.appendItem(QPDFObjectHandle::newReal(bbox[3], 4));
-  page.replaceKey("/CropBox", cb);
-  std::vector<uint8_t> cropped;
-  if (!dom.WriteToMemory(&cropped, "1.4", err)) return false;
-  return WriteBinaryFile(out_path, cropped);
+  if (page_count == 1 && bbox == nullptr) {
+    return WriteBinaryFile(out_path, pdf_bytes);
+  }
+  std::vector<uint8_t> single_page;
+  if (!dom.ExtractSinglePage(page_index, bbox, &single_page, "1.4", err)) {
+    return false;
+  }
+  return WriteBinaryFile(out_path, single_page);
 }
 
 bool ParsePamCmyk(const std::string& pam_path, int* w, int* h,
@@ -322,6 +322,8 @@ NativeRasterResult RenderNativeCmykPam(const std::vector<uint8_t>& pdf_bytes,
     return res;
   }
   const std::string eff_icc = EffectiveIccPath(icc_path);
+  // PrepareInputPdf guarantees a 1-page PDF; omit -dFirstPage/-dLastPage
+  // (GS 10.00.0 tiffsep blanks solid spot plates when page filters are set).
   std::vector<std::string> args = {
       ResolveGsBin(),
       "-dSAFER",
@@ -331,8 +333,6 @@ NativeRasterResult RenderNativeCmykPam(const std::vector<uint8_t>& pdf_bytes,
       "-sDEVICE=pamcmyk32",
       "-r" + FmtDpi(dpi),
       "-dUseCropBox",
-      "-dFirstPage=" + std::to_string(page_index + 1),
-      "-dLastPage=" + std::to_string(page_index + 1),
       "-sOverprint=simulate",
       "-dOverrideICC=false",
       "-dRenderIntent=1",
@@ -370,6 +370,8 @@ NativeRasterResult RenderNativeSpotTiffSep(
     return res;
   }
   const std::string eff_icc = EffectiveIccPath(icc_path);
+  // PrepareInputPdf guarantees a 1-page PDF; omit -dFirstPage/-dLastPage
+  // (GS 10.00.0 tiffsep blanks solid spot plates when page filters are set).
   std::vector<std::string> args = {
       ResolveGsBin(),
       "-dSAFER",
@@ -379,8 +381,6 @@ NativeRasterResult RenderNativeSpotTiffSep(
       "-sDEVICE=tiffsep",
       "-r" + FmtDpi(dpi),
       "-dUseCropBox",
-      "-dFirstPage=" + std::to_string(page_index + 1),
-      "-dLastPage=" + std::to_string(page_index + 1),
       "-sOverprint=simulate",
       "-dOverrideICC=false",
       "-dRenderIntent=1",

@@ -559,3 +559,16 @@ pnpm --dir packages/pdf-renderer test
 | `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 972 passed · 1 skipped** |
 | 루트 타입체크 | `pnpm -r typecheck` | ⚠️ **실패(기존 환경 차단)** — `packages/layout-element/dist` 부재로 `pdf-renderer`/`layout-editor`가 `layout-element`·`layout-element/engine`·`layout-element/react` 배포 선언을 찾지 못해 866개 `error TS` 발생. `layout-element`/`core`/`imaging` 패키지 단위 typecheck는 모두 exit 0이며 `dist/`는 계획 불변식에 따라 생성하지 않음 |
 | CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` (커밋 후) | ✅ 0줄 |
+
+### 7.19 별색 교차 검증 Patch 9.2 로그 — 2026-12-29 (Core/ACB/Imaging 변경 없음)
+
+> **기준 커밋:** 메인 `e3e3506c` / 서브모듈 `1fb9183` → 서브모듈 `b71eb4f`. Patch 9.2는 `pdf-flatten`(DEF-9.2-01), Layout(DEF-9.2-02), PDF Renderer 통합 테스트(DEF-9.2-03)만 변경했고 Core/ACB/Imaging 코드는 변경하지 않았다.
+
+| 항목 | 상태 | 검증 결과 |
+| --- | --- | --- |
+| Core/ACB/Imaging 코드 | 변경 없음 | Core·Imaging 회귀를 전체 재실행해 통과 확인 |
+| `@publix/core` | ✅ | `vitest` **13 files / 96 tests PASS**, `tsc --noEmit` PASS |
+| `@publix/imaging` | ✅ | `vitest` **34 files / 527 tests PASS** (대상 `icc-transform.test.ts` + `spot-raster-to-pdf.test.ts` **56/56 PASS**), `tsc --noEmit` PASS |
+| ImageMagick | ⚠️ 환경 한계 | 로컬 `magick -version`: `ImageMagick 7.1.2-38 Q16-HDRI`; non-HDRI Q16 바이너리는 설치되어 있지 않아 non-HDRI 실기 56건 교차 실행은 재수행하지 못함(HDRI 56/56 및 Q16 pure parser/encode/decode 테스트는 통과) |
+| CTS 무변경 | ✅ | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` 0줄 |
+| 전체 게이트 | 상세 | [PDF 출력·평탄화 설계](./2026122804_SPOT_COLOR_03_PDF_OUTPUT_AND_FLATTEN_PLAN.md) §6.18 및 [Layout 설계](./2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md) §6.11.8 참조 |

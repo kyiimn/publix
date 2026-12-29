@@ -21,7 +21,7 @@
  * @module document-pdf/render-pdf-spot-separation.integration.test
  */
 
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -64,8 +64,13 @@ const makeOutputDir = async (prefix: string): Promise<string> => {
   return dir;
 };
 
-const hasGs = existsSync('/usr/bin/gs') || existsSync('/usr/local/bin/gs');
-const hasMagick = existsSync('/usr/bin/magick') || existsSync('/usr/local/bin/magick');
+const hasExecutable = (bin: string, args: string[]): boolean => {
+  const res = spawnSync(bin, args, { stdio: 'ignore', timeout: 5_000 });
+  return res.error === undefined && res.status === 0;
+};
+
+const hasGs = hasExecutable(process.env.GS_BIN || 'gs', ['--version']);
+const hasMagick = hasExecutable('magick', ['-version']);
 const hasFlatten = existsSync(resolveFlattenPdfBin());
 
 /* ------------------------------------------------------------------ */
