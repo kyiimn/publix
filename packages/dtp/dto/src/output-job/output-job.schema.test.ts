@@ -22,4 +22,34 @@ describe("inkOverrideSchema aliasTo validation", () => {
       expect(result.success).toBe(false);
     }
   });
+
+  it("enforces printingOrder >= 1 and isValidSpotPlateName on inks/aliasTo with self-alias rejection (WU-P18-05)", () => {
+    expect(inkOverrideSchema.safeParse({ printingOrder: 0 }).success).toBe(false);
+    expect(inkOverrideSchema.safeParse({ printingOrder: 1 }).success).toBe(true);
+
+    for (const bad of ["cyan", "all", " SpotB ", "Spot/1", "constructor", "default", "Spot\0X"]) {
+      expect(inkOverrideSchema.safeParse({ aliasTo: bad }).success).toBe(false);
+    }
+
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: { inks: { " SpotA ": {} } },
+      }).success,
+    ).toBe(false);
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: { inks: { constructor: {} } },
+      }).success,
+    ).toBe(false);
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: { inks: { SpotA: { aliasTo: "SpotA" } } },
+      }).success,
+    ).toBe(false);
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: { inks: { SpotA: { aliasTo: "SpotB", printingOrder: 1 } } },
+      }).success,
+    ).toBe(true);
+  });
 });

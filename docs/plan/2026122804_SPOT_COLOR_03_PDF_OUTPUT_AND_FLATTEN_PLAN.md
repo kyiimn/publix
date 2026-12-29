@@ -1054,3 +1054,19 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **59/59 PASS**
 
+---
+
+## Patch 18 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/color/icc-transform.ts`, `packages/pdf-renderer/src/document-pdf/ink-plan/resolve-ink-plan.ts`, `packages/pdf-renderer/src/document-pdf/overlay-image.ts`
+* `WU-P18-06` (`W3-M4`): `getDeviceNArray`에서 `tintStream`·앞선 `/Separation` 등록 이전에 `assertSeparationCompatible`로 모든 `spotColorantDefs` 충돌 사전 검증(공유 헬퍼로 중복 제거).
+* `WU-P18-07` (`W3-M5`, `W3-L4`): `encodePdfSpotName`에서 null 바이트(`\0`) 직접 거부(ISO 32000-1 §7.3.5), `getDeviceNArray` `spot` 분기에서 `isProcessColorantName` 차단(ISO 32000-1 §8.6.6.5).
+* `WU-P18-08` (`W3-L5`): `icc-transform.ts` `assertFiniteLab`/`assertFiniteCmyk`/RGB/GRAY 입력에서 유한 범위 초과 시 `IccTransformError('INVALID_INPUT')` 명시적 거부.
+* `WU-P18-09` (`W3-H2`): `resolveInkPlan.resolveName`에서 `aliasTo` 타깃에 `validateSpotPlateName(target)` 호출.
+* `WU-P18-10` (`W3-M6`): `overlayImage` colorize explicit knockout 분기에 `overprintMode`(`/OPM 0`) 전달.
+* `WU-P18-11` (`W3-L6`, `W3-L7`): `resolveChainMetaOverride`로 별칭 체인 `solidity`/`inkType` 오버라이드 상속(정규 우선) 및 ISO 32000-1 §7.3.5 대소문자 경계·`inkType` 부재 주석 명시.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`spot-color-space`, `icc-transform`, `lab-conversion`, `icc-profile`, `acb-parser`, `acb-writer`) **226/226 PASS**
+* `@publix/pdf-renderer`: `tsc --noEmit` PASS, `vitest` (`resolve-ink-plan`, `overlay-image`) **66/66 PASS**
+

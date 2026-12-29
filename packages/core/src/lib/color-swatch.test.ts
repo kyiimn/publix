@@ -263,8 +263,15 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       lab: { l: 50, a: 10, b: 20 },
       spotName: 'PANTONE 185 C',
     } as unknown as BaseColorSwatch;
-    expect(() => sanitizeSwatchForSerialization(nullCmyk)).not.toThrow();
-    expect('cmyk' in (sanitizeSwatchForSerialization(nullCmyk) as Record<string, unknown>)).toBe(false);
+    expect(() => sanitizeSwatchForSerialization(nullCmyk)).toThrow(RangeError);
+    const omittedCmykLab = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'lab',
+      lab: { l: 50, a: 20, b: 30 },
+      spotName: 'PANTONE 185 C',
+    } as unknown as BaseColorSwatch;
+    expect('cmyk' in (sanitizeSwatchForSerialization(omittedCmykLab) as Record<string, unknown>)).toBe(false);
 
     const withExtra = {
       kind: 'base',
@@ -296,5 +303,31 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       spotName: 'LabArr',
     } as unknown as BaseColorSwatch) as Record<string, unknown>;
     expect('lab' in labArr).toBe(false);
+  });
+
+  it('throws RangeError on missing/invalid base cmyk while allowing omitted cmyk for Lab (WU-P18-04 / W3-L3)', () => {
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+        cmyk: null as unknown as CMYKColor,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+      } as unknown as BaseColorSwatch),
+    ).toThrow(RangeError);
+    const labOnly = sanitizeSwatchForSerialization({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'lab',
+      lab: { l: 50, a: 20, b: -10 },
+      spotName: 'LabOnly',
+    } as unknown as BaseColorSwatch) as Record<string, unknown>;
+    expect('cmyk' in labOnly).toBe(false);
   });
 });

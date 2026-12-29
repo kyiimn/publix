@@ -21,7 +21,7 @@ import {
   type SpotAlternateSpec,
 } from '@publix/core';
 import { D50_WHITE_POINT } from '../color/lab-conversion.js';
-import { PROCESS_COLORANT_VECTORS } from './process-colorants.js';
+import { PROCESS_COLORANT_VECTORS, isProcessColorantName } from './process-colorants.js';
 
 /**
  * Fully-resolved colour emitted to the PDF renderer (mirrors `PrintColorSpec`
@@ -240,6 +240,9 @@ export const encodePdfSpotName = (name: string | Uint8Array): string => {
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) {
     const byte = bytes[i] ?? 0;
+    if (byte === 0) {
+      throw new Error('PDF Name must not contain null byte (ISO 32000-1 §7.3.5)');
+    }
     if (
       byte >= MIN_PRINTABLE_NAME_BYTE
       && byte <= MAX_PRINTABLE_NAME_BYTE
@@ -631,7 +634,7 @@ export const createPdfColorSpaceFactory = (
   const recordedSolidities = new Map<string, number>();
   const printingOrderAdj = new Map<string, Set<string>>();
 
-  const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
+  const assertSeparationCompatible = (def: PdfSeparationDefinition): string => {
     validateSpotColorantName(def.spotName, 'Separation');
     validateSpotMetadata(def.solidity, def.inkType, `Separation "${def.spotName}"`);
     if (profile === 'pdfx1a' && def.alternate.model === 'lab') {
@@ -639,17 +642,23 @@ export const createPdfColorSpaceFactory = (
         'PDF/X-1a Separation alternate space cannot be Lab; convert via ICC to DeviceCMYK first',
       );
     }
+    const signature = separationSignature(def, profile);
+    const existing = separations.get(def.spotName);
+    if (existing !== undefined && existing.signature !== signature) {
+      throw new Error(`Conflicting /Separation definition for spot colour "${def.spotName}"`);
+    }
+    return signature;
+  };
+
+  const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
+    const signature = assertSeparationCompatible(def);
     const existing = separations.get(def.spotName);
     if (existing !== undefined) {
-      const signature = separationSignature(def, profile);
-      if (existing.signature !== signature) {
-        throw new Error(`Conflicting /Separation definition for spot colour "${def.spotName}"`);
-      }
       return existing.ref;
     }
     const array = buildSeparationArray(doc, def);
     const ref = doc.context.register(array);
-    separations.set(def.spotName, { ref, signature: separationSignature(def, profile) });
+    separations.set(def.spotName, { ref, signature });
     return ref;
   };
 
@@ -683,6 +692,11 @@ export const createPdfColorSpaceFactory = (
         processColorants.push(colorant.name);
         weights.push(vector);
         continue;
+      }
+      if (isProcessColorantName(colorant.name)) {
+        throw new Error(
+          `DeviceN spot colorant name "${colorant.name}" is a reserved process colorant (ISO 32000-1 §8.6.6.5)`,
+        );
       }
       const resolved = resolveSpotColorant(colorant);
       validateSpotMetadata(colorant.solidity, colorant.inkType, `DeviceN colorant "${colorant.name}"`);
@@ -782,6 +796,12 @@ export const createPdfColorSpaceFactory = (
         }
       }
       resolvedMixingHints = { hasOrder, hasSolidities, printingOrder, solidities };
+    }
+
+    // Pre-validate every spot /Separation compatibility BEFORE registering tintStream or
+    // earlier /Separation refs so conflicts never leave orphan objects (WU-P18-06 / W3-M4).
+    for (const spotDef of spotColorantDefs) {
+      assertSeparationCompatible(spotDef);
     }
 
     const domain: number[] = [];

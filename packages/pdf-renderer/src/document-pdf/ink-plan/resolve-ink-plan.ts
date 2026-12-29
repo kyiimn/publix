@@ -309,6 +309,8 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     }
   };
 
+  // ISO 32000-1 §7.3.5: PDF Name objects are case-sensitive. Documents produced
+  // by ColorResolver already normalize spot names before reaching resolveInkPlan.
   const registerRaw = (
     rawName: string,
     alternate: SpotAlternateSpec,
@@ -339,6 +341,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
             `DeviceN spot colourant "${colorant.name}" is missing its alternate definition`,
           );
         }
+        // DeviceN spot colorant entries do not carry `inkType` on PrintColorSpec.
         registerRaw(colorant.name, colorant.alternate, colorant.solidity, undefined);
       }
     }
@@ -348,6 +351,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     registerRaw(artwork.spotName, artwork.alternate, artwork.solidity, artwork.inkType);
   }
   for (const ink of pagePlacedInks) {
+    // PlacedSpotInkInfo carries spotName/alternate/solidity only (no `inkType`).
     registerRaw(ink.spotName, ink.alternate, ink.solidity, undefined);
   }
 
@@ -377,6 +381,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
           `Invalid ink alias target "${target}" for ink "${current}": system swatches and PDF reserved colorant names (All/None) cannot be alias targets`,
         );
       }
+      validateSpotPlateName(target);
       visiting.add(current);
       path.push(current);
       current = target;
@@ -397,6 +402,32 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   }
 
   // ── 4. Canonical separation definitions (metadata override). ──────────────
+  const resolveChainMetaOverride = (
+    rawName: string,
+    canonical: string,
+  ): { solidity: number | undefined; inkType: InkType | undefined } => {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let current = rawName;
+    for (;;) {
+      if (seen.has(current)) break;
+      seen.add(current);
+      chain.push(current);
+      if (current === canonical) break;
+      const next = getOwnInkOverride(inks, current)?.aliasTo;
+      if (next === undefined || next === '') break;
+      current = next;
+    }
+    let solidity: number | undefined;
+    let inkType: InkType | undefined;
+    for (let i = chain.length - 1; i >= 0; i -= 1) {
+      const ov = getOwnInkOverride(inks, chain[i]!);
+      if (solidity === undefined && ov?.solidity !== undefined) solidity = ov.solidity;
+      if (inkType === undefined && ov?.inkType !== undefined) inkType = ov.inkType;
+    }
+    return { solidity, inkType };
+  };
+
   const canonicalSeparations = new Map<string, CanonicalSeparationDef>();
   for (const raw of orderedRawDefs) {
     const canonical = resolveName(raw.rawName);
@@ -404,9 +435,9 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
 
     const own = rawDefs.get(canonical);
     const source = own ?? raw;
-    const override = getOwnInkOverride(inks, canonical);
-    const solidity = override?.solidity ?? source.solidity;
-    const inkType = override?.inkType ?? source.inkType;
+    const chainMeta = resolveChainMetaOverride(raw.rawName, canonical);
+    const solidity = chainMeta.solidity ?? source.solidity;
+    const inkType = chainMeta.inkType ?? source.inkType;
 
     canonicalSeparations.set(canonical, {
       spotName: canonical,

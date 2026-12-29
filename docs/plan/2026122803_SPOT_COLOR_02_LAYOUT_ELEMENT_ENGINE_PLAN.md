@@ -767,3 +767,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * `packages/layout-element`: `tsc --noEmit` PASS
 * `vitest` (`swatch-core-parity`, `color-resolver`, `spot-color-engine`): **62/62 PASS**
 * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS
+
+---
+
+## Patch 18 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/layout-element` 서브모듈 (`3586502..b8ec283`, `origin/main` 커밋·푸시 완료)
+* `WU-P18-01` (`W3-H1`): `src/engine/color-resolver.ts` — `_collectMergedMixedInkComponents`, `_resolveMixedInkPrintSpec`, `_isSpotInternal` 3곳에 `Array.isArray(entry.components)` 및 원소 `object && !== null` 방어 가드 추가.
+* `WU-P18-02` (`W3-L1`, `W3-L2`, `W3-L3`): `_resolveBasePrintSpec`에 `safeCmyk = hasValidCmyk(swatch.cmyk) ? swatch.cmyk : this._defaultColor` 적용, `isValidMixedInkSpotComponent`에 `'default'` 차단, `sanitizeSwatchForSerialization` `kind: 'base'`의 유효하지 않거나(Lab 제외) 누락된 `cmyk`에 `RangeError` 적용.
+* `WU-P18-03` (`W3-M3`): `src/engine/document-normalize.ts` — `normalizeMixedInkGroups(raw, colors = {})` 기본값 고정 및 `colors !== undefined` 가드 제거로 빈/미제공 `colors`에서도 `isValidMixedInkSpotComponent` 항상 실행.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS
+* `vitest` (`color-resolver`, `swatch-core-parity`, `spot-color-engine`): **65/65 PASS**
+* `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS

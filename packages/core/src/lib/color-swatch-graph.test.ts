@@ -16,6 +16,7 @@ import {
   collectSwatchDependents,
   isSpotSwatch,
   isValidMixedInkSpotComponent,
+  isValidSpotPlateName,
   validateMixedInkGroups,
   validateSwatchGraph,
   type SwatchGraphIssueCode,
@@ -814,5 +815,24 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     const set: CMYKColorSet = { SpotA: makeSpotBase('PANTONE 185 C') };
     expect(isValidMixedInkSpotComponent(set, 'constructor')).toBe(false);
     expect(isValidMixedInkSpotComponent(set, ' SpotA ')).toBe(false);
+  });
+
+  it('blocks default in isValidMixedInkSpotComponent and validates isValidSpotPlateName (WU-P18-04)', () => {
+    const set: CMYKColorSet = { default: makeSpotBase('DefaultSpot') };
+    expect(isValidMixedInkSpotComponent(set, 'default')).toBe(false);
+
+    expect(isValidSpotPlateName('PANTONE 185 C')).toBe(true);
+    expect(isValidSpotPlateName('')).toBe(false);
+    expect(isValidSpotPlateName('  SpotA  ')).toBe(false);
+    expect(isValidSpotPlateName('default')).toBe(false);
+    expect(isValidSpotPlateName('constructor')).toBe(false);
+    expect(isValidSpotPlateName('__proto__')).toBe(false);
+    expect(isValidSpotPlateName('cyan')).toBe(false);
+    expect(isValidSpotPlateName('All')).toBe(false);
+    expect(isValidSpotPlateName('none')).toBe(false);
+    expect(isValidSpotPlateName('[Registration]')).toBe(false);
+    expect(isValidSpotPlateName('Spot/1')).toBe(false);
+    expect(isValidSpotPlateName('Spot#1')).toBe(false);
+    expect(isValidSpotPlateName('Spot\0Null')).toBe(false);
   });
 });

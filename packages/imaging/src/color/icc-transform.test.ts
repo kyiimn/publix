@@ -653,4 +653,13 @@ describe('blackPointCompensation propagation and cache keys', () => {
     expect(planeDefault).toEqual(planeTrue);
     expect(planeFalse).not.toEqual(planeTrue);
   });
+
+  it('rejects finite out-of-range Lab and CMYK inputs with INVALID_INPUT (WU-P18-08 / W3-L5)', async () => {
+    await expect(
+      transformLabToCmykWithIcc([{ l: 150, a: 300, b: 0 }], ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      transformCmykToLabWithIcc([{ c: 300, m: -10, y: 0, k: 0 }], ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
 });

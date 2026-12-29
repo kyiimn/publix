@@ -1183,4 +1183,34 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/Conflicting \/PrintingOrder/);
   });
+
+  it('pre-validates spot /Separation conflicts, blocks process names in spot branch, and rejects null byte in encodePdfSpotName (WU-P18-06, WU-P18-07)', async () => {
+    // WU-P18-07: encodePdfSpotName rejects null byte directly
+    expect(() => encodePdfSpotName('foo\0bar')).toThrow(/null byte/);
+
+    // WU-P18-07: DeviceN spot colorant cannot use reserved process colorant name
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alt1 = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const alt2 = { model: 'cmyk' as const, cmyk: { c: 50, m: 100, y: 0, k: 0 } };
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [{ name: 'Cyan', type: 'spot', alternate: alt1 }],
+      }),
+    ).toThrow(/reserved process colorant/);
+
+    // WU-P18-06: SpotB conflict in [SpotA, SpotB] must not leave SpotA registered
+    factory.getSeparationRef({ spotName: 'SpotB', alternate: alt1 });
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [
+          { name: 'SpotA', type: 'spot', alternate: alt1 },
+          { name: 'SpotB', type: 'spot', alternate: alt2 },
+        ],
+      }),
+    ).toThrow(/Conflicting \/Separation/);
+    expect(() =>
+      factory.getSeparationRef({ spotName: 'SpotA', alternate: alt2 }),
+    ).not.toThrow();
+  });
 });

@@ -6,6 +6,7 @@ import {
   PDFDict,
   PDFDocument,
   PDFName,
+  PDFNumber,
   type PDFPage,
 } from 'pdf-lib';
 import { overlayImageOnPdf } from './overlay-image.js';
@@ -321,5 +322,34 @@ describe('overlay-image — overlayImageOnPdf', () => {
     expect(countOps(text, 'q')).toBeGreaterThan(0);
     expect(countOps(text, 'q')).toBe(countOps(text, 'Q'));
     expect(existsSync(snippetPdfPath)).toBe(false);
+  });
+
+  it('emits /OPM 0 for colorize explicit knockout with overprintMode 0 (WU-P18-10 / W3-M6)', async () => {
+    const snippetPdfPath = await buildSnippet();
+    mockImageToPdfSnippet.mockResolvedValue(snippetPdfPath);
+    const { doc, page } = await buildMain();
+    const inkPlanStub = {
+      resolveSpec: () => ({
+        kind: 'cmyk' as const,
+        cmyk: { c: 0, m: 0, y: 0, k: 255 },
+        overprint: false,
+        overprintMode: 0 as const,
+      }),
+    };
+    await overlayImageOnPdf({
+      mainPdfDoc: doc,
+      targetPage: page,
+      imagePath: FAKE_IMAGE_PATH,
+      rect,
+      image,
+      colorizeColorSpec: { kind: 'process', cmyk: { c: 0, m: 0, y: 0, k: 255 }, overprint: false, overprintMode: 0 },
+      inkPlan: inkPlanStub as unknown as NonNullable<Parameters<typeof overlayImageOnPdf>[0]['inkPlan']>,
+    });
+    const extGState = page.node.Resources()?.lookupMaybe(PDFName.of('ExtGState'), PDFDict);
+    expect(extGState).toBeDefined();
+    const keys = extGState?.keys() ?? [];
+    expect(keys.length).toBeGreaterThan(0);
+    const gs = extGState?.lookup(keys[0]!, PDFDict);
+    expect(gs?.lookupMaybe(PDFName.of('OPM'), PDFNumber)?.asNumber()).toBe(0);
   });
 });

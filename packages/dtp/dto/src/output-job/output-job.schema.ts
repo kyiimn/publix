@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { FORBIDDEN_ALIAS_TARGETS, isValidHttpUrl } from "@publix/core";
+import { isValidHttpUrl, isValidSpotPlateName } from "@publix/core";
 import {
   PDFX1A_FLATTEN_DPI_RANGE_MESSAGE,
   PDFX1A_FLATTEN_QUALITY_RANGE_MESSAGE,
@@ -31,12 +31,11 @@ export const inkOverrideSchema = z
     aliasTo: z
       .string()
       .min(1)
-      .refine((value) => !FORBIDDEN_ALIAS_TARGETS.has(value), {
-        message:
-          "System swatches and PDF reserved names (All/None) cannot be used as aliasTo targets",
+      .refine(isValidSpotPlateName, {
+        message: "aliasTo target must be a valid, non-reserved spot plate name",
       })
       .exactOptional(),
-    printingOrder: z.number().int().min(0).exactOptional(),
+    printingOrder: z.number().int().min(1).exactOptional(),
     inkType: z.enum(["normal", "opaque", "opaque-ignore", "transparent"]).exactOptional(),
     solidity: z.number().min(0).max(1).exactOptional(),
   })
@@ -47,11 +46,30 @@ export const inkManagerConfigSchema = z
   .object({
     allSpotsToProcess: z.boolean().exactOptional(),
     useStandardLabValues: z.boolean().exactOptional(),
-    inks: z.record(z.string().min(1), inkOverrideSchema).exactOptional(),
+    inks: z
+      .record(
+        z.string().refine(isValidSpotPlateName, {
+          message: "Invalid ink name in inkManager.inks",
+        }),
+        inkOverrideSchema,
+      )
+      .exactOptional(),
     overprintBlack100: z.boolean().exactOptional(),
     defaultOverprintMode: z.union([z.literal(0), z.literal(1)]).exactOptional(),
   })
-  .strict();
+  .strict()
+  .superRefine((cfg, ctx) => {
+    if (!cfg.inks) return;
+    for (const [inkName, override] of Object.entries(cfg.inks)) {
+      if (override.aliasTo === inkName) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["inks", inkName, "aliasTo"],
+          message: `Ink "${inkName}" cannot alias to itself`,
+        });
+      }
+    }
+  });
 
 /** Shared book document UID subset schema (non-empty, unique UUIDs). */
 export const BookDocumentUidsSchema = z

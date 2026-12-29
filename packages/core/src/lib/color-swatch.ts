@@ -427,6 +427,12 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   }
 
   const rawRecord = entry as unknown as Record<string, unknown>;
+  if (entry.cmyk !== undefined && !hasValidCmyk(entry.cmyk)) {
+    throw new RangeError('Base swatch cmyk must contain finite c, m, y, k values');
+  }
+  if (entry.colorModel !== 'lab' && entry.cmyk === undefined) {
+    throw new RangeError('Base swatch cmyk must contain finite c, m, y, k values');
+  }
   const validCmyk = hasValidCmyk(entry.cmyk);
 
   const normalizedBase: Record<string, unknown> = {};
@@ -440,13 +446,7 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
       continue;
     }
     if (key === 'cmyk') {
-      if (entry.cmyk !== null && typeof entry.cmyk === 'object') {
-        if (!hasValidCmyk(entry.cmyk)) {
-          const rawCmyk = entry.cmyk as Partial<CMYKColor>;
-          throw new RangeError(
-            `sanitizeSwatchForSerialization requires finite Base CMYK channels, got (${String(rawCmyk.c)}, ${String(rawCmyk.m)}, ${String(rawCmyk.y)}, ${String(rawCmyk.k)})`,
-          );
-        }
+      if (validCmyk) {
         normalizedBase.cmyk = {
           c: entry.cmyk.c,
           m: entry.cmyk.m,

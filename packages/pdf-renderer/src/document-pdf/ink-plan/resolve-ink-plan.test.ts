@@ -758,4 +758,50 @@ describe('Patch 15 WU-P15-20 & WU-P15-26: spotName & validateSwatchGraph fail-cl
     expect(plan.solidities.SpotConv).toBeUndefined();
     expect(plan.printingOrder).toEqual(['Cyan', 'Magenta', 'Yellow', 'Black', 'SpotA']);
   });
+
+  it('validates aliasTo targets with validateSpotPlateName (WU-P18-09 / W3-H2)', async () => {
+    const pageSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotA',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    };
+    for (const badTarget of ['Cyan', 'Black', 'all', 'none', '  SpotB  ']) {
+      await expect(
+        resolveInkPlan({
+          ...baseInput([makePage({ colorSpec: pageSpec })]),
+          inkManager: { inks: { SpotA: { aliasTo: badTarget } } },
+        }),
+      ).rejects.toThrow();
+    }
+  });
+
+  it('resolves solidity and inkType overrides along alias chains with canonical precedence (WU-P18-11 / W3-L6)', async () => {
+    const pageSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotA',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    };
+    const inherited = await resolveInkPlan({
+      ...baseInput([makePage({ colorSpec: pageSpec })]),
+      inkManager: {
+        inks: {
+          SpotA: { aliasTo: 'SpotB', solidity: 0.8 },
+        },
+      },
+    });
+    expect(inherited.solidities.SpotB).toBe(0.8);
+
+    const canonicalWins = await resolveInkPlan({
+      ...baseInput([makePage({ colorSpec: pageSpec })]),
+      inkManager: {
+        inks: {
+          SpotA: { aliasTo: 'SpotB', solidity: 0.8 },
+          SpotB: { solidity: 0.3 },
+        },
+      },
+    });
+    expect(canonicalWins.solidities.SpotB).toBe(0.3);
+  });
 });

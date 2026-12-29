@@ -150,9 +150,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       ? config.inkPlan.resolveSpec(config.colorizeColorSpec)
       : undefined;
     const colorizeOverprint = isResolvedOverprint(resolvedColorize);
-    const colorizeOverprintMode = colorizeOverprint
-      ? getResolvedOverprintMode(resolvedColorize)
-      : undefined;
+    const colorizeOverprintMode = getResolvedOverprintMode(resolvedColorize);
 
     const colorizeKnockout = isResolvedExplicitKnockout(resolvedColorize);
     const gsOp = colorizeOverprint
@@ -167,6 +165,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
             fillOverprint: false,
             strokeOverprint: false,
             explicitKnockout: true,
+            ...(colorizeOverprintMode !== undefined && { overprintMode: colorizeOverprintMode }),
           })
         : buildOpacityGraphicsStateOperator(page, config.opacity);
     const rotationDeg = config.rotation;

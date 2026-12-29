@@ -839,3 +839,21 @@ pnpm --dir packages/pdf-renderer test
 
 ### 검증 결과
 * `@publix/core`: `tsc --noEmit` PASS, `vitest` (`color-swatch`, `color-swatch-graph`, `cross-package-ssot-parity`) **77/77 PASS**
+
+---
+
+## Patch 18 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `55b8bd0d` / `packages/layout-element` `b8ec283` (서브모듈 커밋·푸시 완료)
+* **제외 구간 무변경**: `git diff --stat -- apps/cts packages/cts packages/layout-editor` 출력 0줄 확인
+
+### 적용 내역 (`@publix/core`, `@publix/dtp-dto`)
+* `WU-P18-04` (`W3-M2`, `W3-L2`, `W3-L3`):
+  * `packages/core/src/lib/color-swatch-graph.ts`: `INVALID_SPOT_NAME_CHAR_RE` 및 `isValidSpotPlateName` 공용 export 추가, `isValidMixedInkSpotComponent`에 `'default'` 차단 추가.
+  * `packages/core/src/lib/color-swatch.ts`: `sanitizeSwatchForSerialization`에서 `kind: 'base'`의 `cmyk !== undefined && !hasValidCmyk(entry.cmyk)` 또는 `colorModel !== 'lab' && cmyk === undefined` 시 `RangeError` throw.
+* `WU-P18-05` (`W3-M1`, `W3-M2`):
+  * `packages/dtp/dto/src/output-job/output-job.schema.ts`: `printingOrder` `.min(1)` 통일, `aliasTo` 및 `inkManager.inks` 키에 `isValidSpotPlateName` 적용, `aliasTo === inkName` 자기참조 차단.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` PASS, `vitest` **127/127 PASS**
+* `@publix/dtp-dto`: `tsc --noEmit` PASS, `output-job.schema.test.ts` **9/9 PASS**

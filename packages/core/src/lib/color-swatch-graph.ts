@@ -9,6 +9,7 @@
  */
 
 import {
+  FORBIDDEN_ALIAS_TARGETS,
   MAX_DEVICEN_CHANNELS,
   PDF_PROCESS_COLORANT_NAMES,
   PDF_RESERVED_SPOT_NAMES,
@@ -30,7 +31,24 @@ export const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
 // Note (W2-L2): Remaining ISO 32000-1 Table 2 delimiters `( ) < > [ ] { } %` and
 // internal spaces are intentionally allowed here and escaped as `#XX` by
 // `encodePdfSpotName` when serialized to a PDF Name token.
-const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
+export const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
+
+/**
+ * Validates whether a string is a legal, non-reserved PDF spot plate / ink name.
+ *
+ * Blocks empty/whitespace/padded strings, prototype-pollution keys, `'default'`,
+ * system swatches, PDF reserved/process colorant names (case-insensitive),
+ * control characters, and PDF Name delimiters (`/` and `#`).
+ */
+export const isValidSpotPlateName = (name: string): boolean => {
+  if (typeof name !== 'string') return false;
+  const trimmed = name.trim();
+  if (trimmed.length === 0 || name !== trimmed) return false;
+  if (FORBIDDEN_SWATCH_KEYS.has(name) || name === 'default') return false;
+  if (FORBIDDEN_ALIAS_TARGETS.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
+  if (INVALID_SPOT_NAME_CHAR_RE.test(name)) return false;
+  return !isReservedSpotNameInsensitive(trimmed);
+};
 
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'kind',
@@ -949,6 +967,7 @@ export const isValidMixedInkSpotComponent = (
     componentName.trim().length === 0 ||
     componentName !== componentName.trim() ||
     FORBIDDEN_SWATCH_KEYS.has(componentName) ||
+    componentName === 'default' ||
     SYSTEM_SWATCH_SPEC_BY_NAME.has(componentName)
   ) {
     return false;

@@ -409,16 +409,25 @@ const assertFiniteLab = (value: LabColor, index: number, profilePath: string): v
       profilePath,
     });
   }
+  if (value.l < 0 || value.l > 100 || value.a < -128 || value.a > 127 || value.b < -128 || value.b > 127) {
+    throw new IccTransformError(
+      `Lab input at index ${index} is out of range (L* 0–100, a*/b* -128–127)`,
+      {
+        code: 'INVALID_INPUT',
+        profilePath,
+      },
+    );
+  }
 };
 
 /**
- * Validates that every CMYK channel is finite.
+ * Validates that every CMYK channel is finite and within 0–255.
  *
  * @param value - CMYK color to validate.
  * @param index - Input array index for diagnostics.
  * @param profilePath - ICC profile path for diagnostics.
  * @returns This function does not return a value.
- * @throws {IccTransformError} When a channel is `NaN` or infinite.
+ * @throws {IccTransformError} When a channel is `NaN`, infinite, or outside 0–255.
  */
 const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string): void => {
   if (
@@ -428,6 +437,17 @@ const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string):
     !Number.isFinite(value.k)
   ) {
     throw new IccTransformError(`CMYK input at index ${index} contains a non-finite channel`, {
+      code: 'INVALID_INPUT',
+      profilePath,
+    });
+  }
+  if (
+    value.c < 0 || value.c > 255 ||
+    value.m < 0 || value.m > 255 ||
+    value.y < 0 || value.y > 255 ||
+    value.k < 0 || value.k > 255
+  ) {
+    throw new IccTransformError(`CMYK input at index ${index} is out of range (0–255)`, {
       code: 'INVALID_INPUT',
       profilePath,
     });
@@ -1576,7 +1596,13 @@ export const transformRgbToLabWithIccSync = (
           profilePath: '<embedded>',
         });
       }
-      input = Buffer.from([Math.max(0, Math.min(255, Math.round(grayValue)))]);
+      if (grayValue < 0 || grayValue > 255) {
+        throw new IccTransformError('GRAY ICC input grayValue must be in range 0–255', {
+          code: 'INVALID_INPUT',
+          profilePath: '<embedded>',
+        });
+      }
+      input = Buffer.from([Math.round(grayValue)]);
     } else {
       if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
         throw new IccTransformError('RGB input channels must be finite', {
@@ -1584,10 +1610,16 @@ export const transformRgbToLabWithIccSync = (
           profilePath: '<embedded>',
         });
       }
+      if (rgb.r < 0 || rgb.r > 255 || rgb.g < 0 || rgb.g > 255 || rgb.b < 0 || rgb.b > 255) {
+        throw new IccTransformError('RGB input channels must be in range 0–255', {
+          code: 'INVALID_INPUT',
+          profilePath: '<embedded>',
+        });
+      }
       input = Buffer.from([
-        Math.max(0, Math.min(255, Math.round(rgb.r))),
-        Math.max(0, Math.min(255, Math.round(rgb.g))),
-        Math.max(0, Math.min(255, Math.round(rgb.b))),
+        Math.round(rgb.r),
+        Math.round(rgb.g),
+        Math.round(rgb.b),
       ]);
     }
     const transportConfig = getLabTransportConfigSync('<embedded>');
