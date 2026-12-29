@@ -413,6 +413,7 @@ describe('createPdfColorSpaceFactory', () => {
         { name: 'SpotGold', type: 'spot', alternate },
         { name: 'SpotSilver', type: 'spot', alternate },
       ],
+      printingOrder: ['SpotGold', 'SpotSilver'],
       solidities: { SpotGold: 0.5, SpotSilver: 0.7 },
     });
     const attributes = array.lookup(4, PDFDict);
@@ -468,6 +469,16 @@ describe('createPdfColorSpaceFactory', () => {
         ],
       }),
     ).toThrow('resolved cmyk');
+  });
+
+  it('throws Table 73 error when Solidities lacks PrintingOrder (ISO 32000-1)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
+    expect(() => factory.getDeviceNArray({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+      solidities: { SpotA: 0.5 },
+    })).toThrow(/Solidities.*PrintingOrder/);
   });
 
   it('throws RangeError for out-of-range or non-finite solidities', async () => {
@@ -583,10 +594,12 @@ describe('createPdfColorSpaceRegistry', () => {
     const alternate = { model: 'cmyk', cmyk: { c: 0, m: 91, y: 76, k: 0 } } as const;
     const keyA = registry.registerDeviceN({
       colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+      printingOrder: ['SpotA'],
       solidities: { SpotA: 0.5, SpotB: 0.7 },
     });
     const keyB = registry.registerDeviceN({
       colorants: [{ name: 'SpotA', type: 'spot', alternate }],
+      printingOrder: ['SpotA'],
       solidities: { SpotB: 0.7, SpotA: 0.5 },
     });
     expect(keyA).toBe(keyB);
@@ -666,6 +679,16 @@ describe('createPdfColorSpaceFactory — PDF/X-1a profile', () => {
     expect(x4Attrs.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
     expect(x4Attrs.has(PDFName.of('Process'))).toBe(true);
     expect(x4Attrs.has(PDFName.of('MixingHints'))).toBe(true);
+  });
+
+  it('omits empty fifth Attributes element for PDF/X-1a process-only DeviceN', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx1a' });
+    const array = factory.getDeviceNArray({
+      colorants: [{ name: 'Cyan', type: 'process' }, { name: 'Black', type: 'process' }],
+    });
+    expect(array.size()).toBe(4);
+    expect(array.lookup(0, PDFName).decodeText()).toBe('DeviceN');
   });
 
   it('rejects a Lab Separation alternate in PDF/X-1a mode', async () => {

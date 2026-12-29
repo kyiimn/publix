@@ -9,6 +9,7 @@
  */
 import { cmyk, grayscale, rgb, type Color } from 'pdf-lib';
 import {
+  PDFDict,
   PDFName,
   PDFNumber,
   PDFOperator,
@@ -17,6 +18,7 @@ import {
   setStrokingColor,
 } from 'pdf-lib';
 import type { PDFPage } from 'pdf-lib';
+import { clampTintPercent } from '@publix/core';
 import type { CMYKColor } from './draw-border.js';
 import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
 
@@ -110,8 +112,22 @@ export const toPdfTargetColor = (
  * @returns Normalized PDF colour value in `[0, 1]`.
  * @throws This function does not throw.
  */
-const normalizeTint = (tint: number): number =>
-  Number.isFinite(tint) ? Math.max(0, Math.min(100, tint)) / 100 : 0;
+const normalizeTint = (tint: number): number => clampTintPercent(tint) / 100;
+
+/**
+ * Type guard checking whether a PDF value is a transparency `/Group` dictionary
+ * (`/S /Transparency`). Shared by image snippets and the document renderer so
+ * transparency-group detection cannot drift.
+ *
+ * @param value - Candidate PDF value.
+ * @returns True when `value` is a `PDFDict` whose `/S` is `/Transparency`.
+ * @throws This function does not throw.
+ */
+export const isTransparencyGroupDict = (value: unknown): value is PDFDict => {
+  if (!(value instanceof PDFDict)) return false;
+  const subtype = value.lookup(PDFName.of('S'));
+  return subtype instanceof PDFName && subtype.decodeText() === 'Transparency';
+};
 
 /**
  * Resolves a colour-space registry for spot-kind emission, throwing an explicit
@@ -284,12 +300,29 @@ export const emitStrokeColorOps = (
  * @returns `true` when overprint is requested.
  * @throws This function does not throw.
  */
-export const isResolvedOverprint = (color: ResolvedPdfColor): boolean =>
-  (color.kind === 'cmyk'
+export const isResolvedOverprint = (color: ResolvedPdfColor | undefined): boolean =>
+  color !== undefined
+  && (color.kind === 'cmyk'
     || color.kind === 'registration'
     || color.kind === 'separation'
     || color.kind === 'devicen')
   && color.overprint === true;
+
+/**
+ * Extracts the explicit knockout flag (`overprint: false`) from a resolved
+ * colour. `paper`/`none` are never knockout paint.
+ *
+ * @param color - Fully-resolved PDF colour or undefined.
+ * @returns `true` when the colour explicitly requests knockout.
+ * @throws This function does not throw.
+ */
+export const isResolvedExplicitKnockout = (color: ResolvedPdfColor | undefined): boolean =>
+  color !== undefined
+  && (color.kind === 'cmyk'
+    || color.kind === 'registration'
+    || color.kind === 'separation'
+    || color.kind === 'devicen')
+  && color.overprint === false;
 
 /**
  * Extracts the effective overprint mode (`/OPM`) from a resolved colour.
@@ -299,10 +332,11 @@ export const isResolvedOverprint = (color: ResolvedPdfColor): boolean =>
  * @returns Overprint mode (`0 | 1`) or `undefined`.
  * @throws This function does not throw.
  */
-export const getResolvedOverprintMode = (color: ResolvedPdfColor): 0 | 1 | undefined =>
-  color.kind === 'cmyk'
+export const getResolvedOverprintMode = (color: ResolvedPdfColor | undefined): 0 | 1 | undefined =>
+  color !== undefined
+  && (color.kind === 'cmyk'
     || color.kind === 'registration'
     || color.kind === 'separation'
-    || color.kind === 'devicen'
+    || color.kind === 'devicen')
     ? color.overprintMode
     : undefined;

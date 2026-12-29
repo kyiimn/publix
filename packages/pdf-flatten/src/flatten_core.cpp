@@ -747,6 +747,20 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   if (objects.empty()) {
     return {};
   }
+  // ISO 32000-1 §8.6.6.4: `/None` marks no plate at all. Treat a pure
+  // `/None` spot paint as a no-op rather than allowing it to allocate a
+  // `/None` separation or alter backdrop_alpha.
+  auto is_none_name = [](const std::string &name) {
+    return name == "None" || name == "N#6fne" || name == "N#6Fne";
+  };
+  auto is_pure_none_spot = [&](const PaintObj &o) {
+    if (o.space != Space::kDeviceN || o.has_process) return false;
+    if (o.spot_tints.empty()) return o.spot_name.empty() || is_none_name(o.spot_name);
+    for (const auto &[sn, _] : o.spot_tints) {
+      if (!sn.empty() && !is_none_name(sn)) return false;
+    }
+    return true;
+  };
   bool has_cmyk = false;
   bool has_gray = false;
   bool has_rgb = false;
@@ -771,11 +785,11 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       if (o.blend == Blend::kDifference || o.blend == Blend::kExclusion) {
         has_non_white_preserving_spot_blend = true;
       }
-      if (!o.spot_name.empty()) {
+      if (!o.spot_name.empty() && !is_none_name(o.spot_name)) {
         spot_names.insert(o.spot_name);
       }
       for (const auto &[sn, _] : o.spot_tints) {
-        if (!sn.empty()) spot_names.insert(sn);
+        if (!sn.empty() && !is_none_name(sn)) spot_names.insert(sn);
       }
       break;
     }
@@ -881,11 +895,18 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
     // Propagate overprint only from an opaque, non-composited topmost paint
     // object; alpha/blend composited regions are already baked and must not
     // leak overprint state into the output stream.
-    const PaintObj& top = stack.back();
+    const PaintObj* top = &stack.back();
+    for (auto rit = stack.rbegin(); rit != stack.rend(); ++rit) {
+      if (!is_pure_none_spot(*rit)) {
+        top = &*rit;
+        break;
+      }
+    }
     const bool overprint_region =
-        top.overprint && top.alpha >= 1.0 - 1e-9 && top.blend == Blend::kNormal;
+        top->overprint && top->alpha >= 1.0 - 1e-9 &&
+        top->blend == Blend::kNormal;
     face_overprint[fid] = overprint_region;
-    face_overprint_mode[fid] = overprint_region ? top.overprint_mode : 0;
+    face_overprint_mode[fid] = overprint_region ? top->overprint_mode : 0;
 
     if (nchannel_mode) {
       std::array<double, 4> cmyk = {0.0, 0.0, 0.0, 0.0};
@@ -895,6 +916,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
         spots[sn] = 0.0;
       }
       for (const PaintObj &o : stack) {
+        if (is_pure_none_spot(o)) continue;
         const bool has_backdrop = backdrop_alpha > 1e-9;
         const bool is_spot_obj = (o.space == Space::kDeviceN);
         const bool devicen_has_process = is_spot_obj && o.has_process;
@@ -961,6 +983,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
         bool visual_ok = true;
         for (size_t si = 0; si < stack.size(); ++si) {
           const PaintObj &o = stack[si];
+          if (is_pure_none_spot(o)) continue;
           std::array<double, 4> src = {0.0, 0.0, 0.0, 0.0};
           if (o.space == Space::kDeviceN) {
             if (o.has_process) src = o.cmyk;

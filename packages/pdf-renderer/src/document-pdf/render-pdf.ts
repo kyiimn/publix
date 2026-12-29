@@ -18,6 +18,10 @@ import {
   emitFillColorOps,
   emitStrokeColorOps,
   getIccProfileId,
+  isResolvedOverprint as resolvedOverprint,
+  getResolvedOverprintMode as resolvedOverprintMode,
+  isResolvedExplicitKnockout as resolvedExplicitKnockout,
+  isTransparencyGroupDict,
   toPdfTargetColor,
   type PdfColorSpaceRegistry,
   type PdfColorTargetSpace,
@@ -551,38 +555,6 @@ const drawSingleGlyph = (
 
 type SourceColor = { c: number; m: number; y: number; k: number };
 
-/**
- * Returns `true` when a resolved colour explicitly requests overprint.
- *
- * @param color - Fully-resolved PDF colour.
- * @returns `true` when `overprint === true` on an overprint-capable kind.
- * @throws This function does not throw.
- */
-const resolvedOverprint = (color: ResolvedPdfColor | undefined): boolean =>
-  color !== undefined
-  && (color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen')
-  && color.overprint === true;
-
-/** True when a resolved colour explicitly requests knockout (`overprint: false`). */
-const resolvedExplicitKnockout = (color: ResolvedPdfColor | undefined): boolean =>
-  color !== undefined
-  && (color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen')
-  && color.overprint === false;
-
-/**
- * Extracts the overprint mode (`0 | 1`) carried by a resolved colour.
- *
- * @param color - Fully-resolved PDF colour.
- * @returns Overprint mode, or `undefined` for non-overprint-capable kinds.
- * @throws This function does not throw.
- */
-const resolvedOverprintMode = (color: ResolvedPdfColor | undefined): 0 | 1 | undefined => {
-  if (color === undefined) return undefined;
-  return color.kind === 'cmyk' || color.kind === 'registration' || color.kind === 'separation' || color.kind === 'devicen'
-    ? color.overprintMode
-    : undefined;
-};
-
 /** 레거시 CMYK color가 생략된 별색 전용 선/테두리 그리기용 폴백 (resolvedColor가 우선한다). */
 const FALLBACK_BLACK_CMYK: { c: number; m: number; y: number; k: number } = { c: 0, m: 0, y: 0, k: 255 };
 
@@ -926,7 +898,6 @@ const drawTextFrameChars = (
   }
 };
 
-const PDF_NAME_S = PDFName.of('S');
 const PDF_NAME_GROUP = PDFName.of('Group');
 const PDF_NAME_TRANSPARENCY = PDFName.of('Transparency');
 const PDF_NAME_CA = PDFName.of('ca');
@@ -941,11 +912,6 @@ const PDF_NAME_PATTERN = PDFName.of('Pattern');
 const PDF_NAME_CONTENTS = PDFName.of('Contents');
 const PDF_NAME_PARENT = PDFName.of('Parent');
 const PDF_NAME_FILTER = PDFName.of('Filter');
-
-const isTransparencyGroupDict = (group: PDFDict): boolean => {
-  const subtype = group.lookup(PDF_NAME_S);
-  return subtype instanceof PDFName && subtype.decodeText() === 'Transparency';
-};
 
 const isNonOpaqueBlendMode = (value: unknown): boolean => {
   if (value instanceof PDFName) {
@@ -2146,6 +2112,8 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       // CMYK (with R-ARTWORK-UNTAGGED-RGB warning), unlike the low-level
       // image-to-pdf/psd-tiff parsers whose default is false (fail-closed).
       assumeSrgbForUntaggedRgb: (pdfx?.assumeSrgbForUntaggedRgb ?? pdfx1a?.assumeSrgbForUntaggedRgb) ?? true,
+      // Default false preserves legacy non-PDF .ai handling; imageToPdfSnippet
+      // still emits R-ARTWORK-LEGACY-AI documenting the AD-7 RGB-probe bypass.
       rejectLegacyAi: (pdfx?.rejectLegacyAi ?? pdfx1a?.rejectLegacyAi) ?? false,
       jpxPolicy: pdfx?.jpxPolicy ?? 'reencode',
       allowJpxDecode: pdfx?.allowJpxDecode === true,

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PDFDocument, PDFName } from 'pdf-lib';
-import { srgbToLabD50 } from '@publix/imaging';
+import { getStandardSrgbIccProfile, srgbToLabD50 } from '@publix/imaging';
 import type { PrintPostData } from 'layout-element/engine';
 import { collectPlacedArtworks } from './collect-placed-artworks.js';
 
@@ -50,6 +50,31 @@ describe('collectPlacedArtworks — PDF alternate color spaces', () => {
       alternate: { model: 'cmyk', cmyk: { c: 0, m: 204, y: 255, k: 0 } },
       sourceFormat: 'pdf',
     }]);
+  });
+
+  it('validates 3-channel ICCBased alternates: standard sRGB converts, invalid/non-sRGB is skipped (WU-14-14)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const srgbStreamRef = ctx.register(ctx.flateStream(new Uint8Array(getStandardSrgbIccProfile()), { N: 3 }));
+    const badStreamRef = ctx.register(ctx.flateStream(new Uint8Array(128), { N: 3 }));
+    const cmykRef = ctx.register(ctx.obj({ FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0], C1: [0, 0.5, 1] }));
+    const srgbRef = ctx.register(ctx.obj([
+      'Separation', 'IccRgbSpot', ['ICCBased', srgbStreamRef], cmykRef,
+    ]));
+    const badRef = ctx.register(ctx.obj([
+      'Separation', 'IccBadSpot', ['ICCBased', badStreamRef], cmykRef,
+    ]));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: srgbRef, CS2: badRef } }));
+    const file = join(tempDir, 'icc-rgb-validation.pdf');
+    await writeFile(file, await doc.save({ useObjectStreams: false }));
+
+    const summaries = await collectFile('icc-rgb-validation.pdf', file);
+    expect(summaries.map((s) => s.spotName)).toEqual(['IccRgbSpot']);
+    expect(summaries[0]?.alternate).toEqual({
+      model: 'lab',
+      lab: srgbToLabD50({ r: 0, g: 128, b: 255 }),
+    });
   });
 
   it('skips a CalRGB/Type4 Separation without throwing and keeps collecting other valid separations', async () => {

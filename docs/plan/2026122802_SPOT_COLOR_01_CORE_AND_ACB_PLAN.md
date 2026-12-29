@@ -749,3 +749,14 @@ pnpm --dir packages/pdf-renderer test
 | WU-12-16 (LOW) | ✅ | `cmykToRgb` finite guard 추가(NaN/Infinity→0). `color-references.ts` inkManager Pass 2를 source key 사전순 정렬해 다중 remap 충돌 시 알파벳 첫 항목이 결정론적으로 승리(생존 키 우선)하도록 JSDoc·테스트 추가. `MasterPageData.textStyle?: Partial<TextStyle>`정식 선언으로 양쪽의 `as unknown as` 캐스트 제거 및 정규화 보존. |
 | WU-12-17 (통합 게이트) | ✅ | CTS diff 0; DOM-free exit 0; layout tsc 0 / **130 files / 1,423 tests PASS**; core tsc 0 / **14 files / 104 tests PASS**; imaging tsc 0 / **38 files / 563 passed · 1 skipped**; renderer tsc 0 / **77 files / 993 passed · 1 skipped**; CMake Release configure/build 경고·에러 0 + **ctest 13/13 PASS**; 확장 회귀 **ALL 60 AUDIT-FIX + PATCH 12 CHECKS PASSED**; `/tmp` 외 임시 산출물·미추적 찌꺼기 없음(git status clean). |
 | 정직 비고 | ℹ️ | ① 계획서의 회귀 경로는 `tests/`·`--bin`으로 표기됐으나 실제 저장소는 `test/audit_fixes_regression.py` 위치 인자 방식이어서 실제 경로로 실행·검증함. ② WU-12-08로 기존 Gray/RGB OutputIntent E2E 테스트(EX-09/EX-11)는 무프로파일 벡터 근사를 제거하고 Fail-Closed 계약으로 갱신함(벡터 CMYK→Gray/RGB ICC 변환 미구현). ③ WU-12-09 pdfx4 알파 컬러라이즈 스니펫은 standalone PDF/X-4 `/Group /CS`가 없어 lint가 정직하게 거부하며, 불투명 착색 스니펫은 통과함. ④ WU-12-11은 계획서의 “JPX 박스 검증기 미구현” 전제와 달리 저장소에 §6.27 JPX 파서가 이미 존재하므로 명시적 `allowJpxDecode` opt-in 게이트를 추가하되 기존 JPX 파서 검증을 제거하지 않음. ⑤ WU-12-10 기존 HSB 테스트와 WU-12-13 기존 mixed-ink fallback 테스트는 새 Fail-Closed/SSOT 계약에 맞게 명시적 opt-in·기대값으로 갱신함. |
+
+### 7.27 별색 패치 14 로그 — 2026-12-29 (WU-14-15/17/23 core SSOT 연계)
+
+> **기준선:** 메인 `0d9409f9` / 서브모듈 `5529ba0`(layout-element Patch 14). Core/ACB 단독 기능 변경은 없으며 Patch 14의 SSOT 통합과 타입 계약 보강만 반영한다.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-14-15 (SSOT 혼색 헬퍼) | ✅ | `cmyk-percent.ts`에 `combineSubtractiveCoverage(coverages)`(`1 - Π(1 - c_i)`, 각 `c_i` finite clamp [0,1], 비유한 0)를 추가해 renderer `resolve-ink-plan.ts`의 DeviceN process 감산 환산과 중복 spotName 병합이 단일 수식 SSOT를 사용하도록 통합. |
+| WU-14-17 (등록색 explicitMode 타입) | ✅ | `color-swatch.ts` `PrintColorSpec`의 `registration` 변형에 선택적 `overprintMode?: 0 | 1`을 추가해 renderer `resolve-ink-plan.ts`가 `spec.overprintMode`를 보존할 수 있도록 계약 보강(layout `color.type.ts` 대칭). |
+| WU-14-23 (`A-07` 패리티) | ✅ | Core ↔ layout 예약어/시스템 스와치/tint 패리티 계약 유지; `cross-package-ssot-parity.test.ts` 3 tests PASS. |
+| 검증 | ✅ | core `tsc --noEmit` exit 0; **14 files / 104 tests PASS**; imaging `tsc --noEmit` exit 0; renderer `tsc --noEmit` exit 0. |

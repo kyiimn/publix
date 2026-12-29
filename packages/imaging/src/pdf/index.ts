@@ -12,9 +12,19 @@ export {
   toPdfTargetColor,
   emitFillColorOps,
   emitStrokeColorOps,
+  isResolvedOverprint,
+  getResolvedOverprintMode,
+  isResolvedExplicitKnockout,
+  isTransparencyGroupDict,
   type PdfColorTargetSpace,
   type PdfColorEmitOptions,
 } from './pdf-units.js';
+export {
+  PROCESS_COLORANT_ORDER,
+  PROCESS_COLORANT_CHANNELS,
+  PROCESS_COLORANT_VECTORS,
+  isProcessColorantName,
+} from './process-colorants.js';
 export {
   drawBorder,
   type DrawBorderConfig,
@@ -67,6 +77,7 @@ export {
   buildDeviceNTintTransformPs,
   createPdfColorSpaceFactory,
   createPdfColorSpaceRegistry,
+  REGISTRATION_CMYK,
   type ResolvedPdfColor,
   type PdfSeparationDefinition,
   type PdfDeviceNColorantDefinition,

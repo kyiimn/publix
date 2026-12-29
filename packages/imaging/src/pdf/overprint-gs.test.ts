@@ -82,6 +82,17 @@ describe('buildOverprintGraphicsStateOperator', () => {
     expect(values.some((state) => state.op === undefined && state.OPM !== undefined)).toBe(false);
   });
 
+  it('emits explicit /OPM 0 reset for explicitKnockout even when op/OP are false (WU-14-16)', async () => {
+    const page = await makePage();
+    expect(buildOverprintGraphicsStateOperator(page, {
+      fillOverprint: false,
+      strokeOverprint: false,
+      explicitKnockout: true,
+      overprintMode: 0,
+    })).not.toBeNull();
+    expect(readExtGStates(page)).toContainEqual({ op: false, OP: false, OPM: 0 });
+  });
+
   it('combines overprint with fill/stroke opacity in one dictionary', async () => {
     const page = await makePage();
     buildOverprintGraphicsStateOperator(page, {

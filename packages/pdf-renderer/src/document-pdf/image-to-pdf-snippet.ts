@@ -22,7 +22,7 @@ import {
   endPath,
   concatTransformationMatrix,
 } from 'pdf-lib';
-import { createLogger, getTempDir, type PrintColorSpec } from '@publix/core';
+import { clampTintPercent, createLogger, getTempDir, type PrintColorSpec } from '@publix/core';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -45,6 +45,8 @@ import {
   type ParsedSpotRaster,
   type ParsedAlphaChannel,
   type ResolvedPdfColor,
+  REGISTRATION_CMYK,
+  isTransparencyGroupDict,
 } from '@publix/imaging';
 import { ROTATION_EPSILON_DEG, quietUnlinkAsync } from './utils.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -117,16 +119,6 @@ type OriginalGroupInfo = {
   doc: PDFDocument;
   dict: PDFDict;
 };
-
-/**
- * Type guard checking whether a looked-up PDF object is a transparency `/Group` dict.
- *
- * @param value - Looked-up PDF object.
- * @returns True when `value` is a `PDFDict` with `/S /Transparency`.
- * @throws This function does not throw.
- */
-const isTransparencyGroupDict = (value: unknown): value is PDFDict =>
-  value instanceof PDFDict && value.lookup(PDFName.of('S')) === PDFName.of('Transparency');
 
 /**
  * Resolves the first page's transparency `/Group` dictionary when present.
@@ -1035,10 +1027,6 @@ const SPOT_RASTER_EXTENSIONS: ReadonlySet<string> = new Set(['.psd', '.psb', '.t
 const COLORIZE_MAX_SAMPLE = (bitsPerComponent: 1 | 8): number =>
   bitsPerComponent === 8 ? 0xff : 1;
 
-/** Clamps a finite tint percentage into `[0, 100]`; non-finite values become `0`. */
-const clampColorizeTint = (tint: number): number =>
-  Number.isFinite(tint) ? Math.max(0, Math.min(100, tint)) : 0;
-
 /** Executes `magick` capturing binary stdout into a byte array. */
 const execMagickBinary = (args: readonly string[]): Promise<Uint8Array> =>
   new Promise<Uint8Array>((resolve, reject) => {
@@ -1229,9 +1217,6 @@ type ColorizedImage = {
   decode?: number[];
 };
 
-/** Standard `[Registration]` colour: all process channels at 100%. */
-const REGISTRATION_CMYK = { c: 255, m: 255, y: 255, k: 255 };
-
 /**
  * Builds the Image XObject colour space and sample stream for a resolved
  * colourisation colour, or returns `undefined` when the resolved tint is `0`
@@ -1251,6 +1236,9 @@ const buildColorizedImage = (
   inkPlan: ResolvedInkPlan,
   profile: 'pdfx4' | 'pdfx1a' = 'pdfx4',
 ): ColorizedImage | undefined => {
+  // Each snippet owns a fresh PDFDocument and resource context; a factory
+  // from the parent document cannot be injected because pdf-lib PDFRefs are
+  // document-context-bound. Create the factory once for this snippet doc.
   const factory = createPdfColorSpaceFactory(pdfDoc, {
     printingOrder: inkPlan.printingOrder,
     solidities: inkPlan.solidities,
@@ -1259,7 +1247,7 @@ const buildColorizedImage = (
 
   switch (resolved.kind) {
     case 'separation': {
-      const tint = clampColorizeTint(resolved.tint);
+      const tint = clampTintPercent(resolved.tint);
       if (tint <= 0) return undefined;
       return {
         sampleBytes: buildSingleChannelSamples(source),
@@ -1273,7 +1261,7 @@ const buildColorizedImage = (
       };
     }
     case 'registration': {
-      const tint = clampColorizeTint(resolved.tint);
+      const tint = clampTintPercent(resolved.tint);
       if (tint <= 0) return undefined;
       return {
         sampleBytes: buildSingleChannelSamples(source),
@@ -1286,7 +1274,7 @@ const buildColorizedImage = (
     }
     case 'devicen': {
       const colorants = resolved.colorants;
-      if (colorants.every((colorant) => clampColorizeTint(colorant.tint) <= 0)) {
+      if (colorants.every((colorant) => clampTintPercent(colorant.tint) <= 0)) {
         return undefined;
       }
       const array = factory.getDeviceNArray({
@@ -1304,7 +1292,7 @@ const buildColorizedImage = (
       return {
         sampleBytes: buildDeviceNSamples(source, colorants.length),
         colorSpace: pdfDoc.context.register(array),
-        decode: colorants.flatMap((colorant) => [clampColorizeTint(colorant.tint) / 100, 0]),
+        decode: colorants.flatMap((colorant) => [clampTintPercent(colorant.tint) / 100, 0]),
       };
     }
     case 'cmyk':

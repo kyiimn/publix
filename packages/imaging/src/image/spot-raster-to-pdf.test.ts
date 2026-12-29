@@ -448,10 +448,9 @@ describe('convertSpotRasterToPdfToFile — CMYK + N spot', () => {
       expect(sepArray.lookup(2, PDFName).decodeText()).toBe('DeviceCMYK');
 
       // Solidities are known (PSD display opacity), but no explicit printing
-      // order exists, so /MixingHints must omit /PrintingOrder (§6.4.3.4).
-      const mixingHints = attributes.lookup(PDFName.of('MixingHints'), PDFDict);
-      expect(mixingHints.has(PDFName.of('Solidities'))).toBe(true);
-      expect(mixingHints.has(PDFName.of('PrintingOrder'))).toBe(false);
+      // order exists. ISO 32000-1 Table 73 requires /PrintingOrder whenever
+      // /Solidities is present, so this emitter omits /MixingHints entirely.
+      expect(attributes.has(PDFName.of('MixingHints'))).toBe(false);
 
       // Interleaved samples: pixel0 = [C51 M102 Y153 K204 Spot255], pixel1 = [204 153 102 51 0].
       expect([...decodeImageSamples(image as PDFRawStream)]).toEqual([
@@ -1115,6 +1114,88 @@ describe('convertSpotRasterToPdfToFile — RGB/Lab base PSD with spots', () => {
     await expect(
       convertSpotRasterToPdfToFile(psd, join(testOutDir, 'rgb-spot-noicc.pdf'), { dpi: 72 }),
     ).rejects.toThrow(/OutputIntent ICC profile/);
+  });
+});
+
+describe('emitSpotRasterPdf — 1-bit MSB-first packing', () => {
+  it('packs a 1-bit two-ink duotone with padded row bytes', async () => {
+    const outputPath = join(testOutDir, 'duotone-1bit.pdf');
+    const tone = Uint8Array.from(new Array(10).fill(1));
+    const wrote = await emitSpotRasterPdf(
+      {
+        format: 'psd',
+        width: 10,
+        height: 1,
+        dpi: 72,
+        bitsPerComponent: 1,
+        mode: 'duotone',
+        planes: [tone],
+        spots: [],
+        duotone: {
+          inks: [
+            {
+              spotName: 'InkA',
+              alternate: { model: 'cmyk', cmyk: PANTONE_185_CMYK },
+              curve: { points: new Array(13).fill(0) },
+            },
+            {
+              spotName: 'InkB',
+              alternate: { model: 'cmyk', cmyk: PANTONE_300_CMYK },
+              curve: { points: new Array(13).fill(1) },
+            },
+          ],
+        },
+        alphaChannels: [],
+      },
+      'duotone-1bit.psd',
+      outputPath,
+      { dpi: 72, profile: 'pdfx4' },
+    );
+    expect(wrote).toBe(true);
+    const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+    const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+    expect((image.dict.lookup(PDFName.of('BitsPerComponent')) as PDFNumber).asNumber()).toBe(1);
+    // Per pixel bits are [InkA=0, InkB=1]; 10 pixels = 20 bits = 2 bytes 0x55 + padded 0x50.
+    expect([...decodeImageSamples(image)]).toEqual([0x55, 0x55, 0x50]);
+  });
+
+  it('packs a 1-bit SMask row MSB-first with zero padding', async () => {
+    const outputPath = join(testOutDir, 'cmyk-spot-1bit-smask.pdf');
+    const width = 10;
+    const zeros = new Uint8Array(width);
+    const wrote = await emitSpotRasterPdf(
+      {
+        format: 'psd',
+        width,
+        height: 1,
+        dpi: 72,
+        bitsPerComponent: 1,
+        mode: 'cmyk',
+        planes: [zeros, zeros, zeros, zeros, Uint8Array.from(new Array(width).fill(1))],
+        spots: [{
+          spotName: 'Spot1',
+          alternate: { model: 'cmyk', cmyk: PANTONE_185_CMYK },
+          planeIndex: 4,
+        }],
+        alphaChannels: [{
+          data: Uint8Array.from([1, 0, 1, 0, 1, 0, 1, 0, 1, 0]),
+          isTransparency: true,
+        }],
+      },
+      'cmyk-1bit.psd',
+      outputPath,
+      { dpi: 72, profile: 'pdfx4' },
+    );
+    expect(wrote).toBe(true);
+    const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+    const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+    expect((image.dict.lookup(PDFName.of('BitsPerComponent')) as PDFNumber).asNumber()).toBe(1);
+    const smaskRef = image.dict.get(PDFName.of('SMask')) as PDFRef;
+    const smask = doc.context.lookup(smaskRef) as PDFRawStream;
+    expect((smask.dict.lookup(PDFName.of('BitsPerComponent')) as PDFNumber).asNumber()).toBe(1);
+    expect([...decodeImageSamples(smask)]).toEqual([0xaa, 0x80]);
+    // Main image has 5 channels × 10 pixels = 50 bits -> 7 padded bytes.
+    expect(decodeImageSamples(image).length).toBe(7);
   });
 });
 

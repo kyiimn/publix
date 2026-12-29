@@ -138,7 +138,12 @@ const validateX1aViewerPreferences = async (
   let prefs: RuleNode;
   try {
     prefs = await resolveNodeRefChain(reader, rawPrefs, 'Catalog /ViewerPreferences');
-  } catch {
+  } catch (error) {
+    violations.push({
+      ruleId: 'R-X1A-CATALOG',
+      message: `Catalog /ViewerPreferences cannot be resolved: ${formatErrorMessage(error)}`,
+      objectRef: 'Catalog/ViewerPreferences',
+    });
     return;
   }
   if (prefs.kind !== 'dict') return;
@@ -146,7 +151,12 @@ const validateX1aViewerPreferences = async (
   let pages: Awaited<ReturnType<typeof collectPdfPages>>;
   try {
     pages = await collectPdfPages(reader, catalog);
-  } catch {
+  } catch (error) {
+    violations.push({
+      ruleId: 'R-X1A-CATALOG',
+      message: `Catalog /Pages cannot be resolved: ${formatErrorMessage(error)}`,
+      objectRef: 'Catalog/Pages',
+    });
     return;
   }
   let hasBleedBox = false;

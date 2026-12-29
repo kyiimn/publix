@@ -293,7 +293,7 @@ describe('resolveInkPlan — DeviceN', () => {
     expect(resolved).toEqual({ kind: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 127.5 } });
   });
 
-  it('merges aliased spot colourants and reduces to a single separation (tint min(100, sum))', async () => {
+  it('merges aliased spot colourants and reduces to a single separation (subtractive tint)', async () => {
     const plan = await resolveInkPlan({
       ...baseInput([makePage({ colorSpec: spotSpec('SpotB', 100, cmykAlt(CMYK_A)) })]),
       inkManager: { inks: { SpotA: { aliasTo: 'SpotB' } } },
@@ -309,7 +309,7 @@ describe('resolveInkPlan — DeviceN', () => {
     expect(resolved).toEqual({
       kind: 'separation',
       spotName: 'SpotB',
-      tint: 100,
+      tint: 84,
       alternate: cmykAlt(CMYK_A),
     });
   });

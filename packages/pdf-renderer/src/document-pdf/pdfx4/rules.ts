@@ -2382,6 +2382,10 @@ export const evaluateExtGState = (
         }
       }
     }
+    // PDF/X-1a:2001/2003 intentionally rejects every `/HT` value here (not
+    // routed through `checkHalftoneNode`): the PDF/X-4 HalftoneType 1/5
+    // allowance is a PDF/X-4 rule, while PDF/X-1a requires halftone state to
+    // be absent. Keep `/TR`, `/TR2`, `/HT`, `/RI` uniformly prohibited.
     for (const key of ['TR', 'TR2', 'HT', 'RI'] as const) {
       const val = entries.get(key);
       if (val !== undefined && !isExplicitNull(val)) {

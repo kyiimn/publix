@@ -78,6 +78,29 @@ bool KeyEqualsName(QPDFObjectHandle dict, const char* key, const char* name) {
   return v.isName() && v.getName() == name;
 }
 
+bool IsAllowedTransferValue(QPDFObjectHandle v) {
+  if (!v.isInitialized() || v.isNull()) return true;
+  if (!v.isName()) return false;
+  const std::string name = v.getName();
+  return name == "/Identity" || name == "/Default";
+}
+
+bool ValidateExtGStateTransfers(QPDFObjectHandle gs, std::string* err) {
+  if (!gs.isDictionary()) return true;
+  for (const char* key : {"/TR", "/TR2"}) {
+    if (!gs.hasKey(key)) continue;
+    QPDFObjectHandle v = gs.getKey(key);
+    if (!IsAllowedTransferValue(v)) {
+      if (err != nullptr) {
+        *err = "PDF/X-1a forbids non-identity ExtGState " + std::string(key) +
+               " transfer functions (ISO 15930-1:2001 §6.5)";
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
 void ScrubExtGStateHandle(QPDFObjectHandle gs) {
   if (!gs.isDictionary()) return;
   for (const char* key : kForbiddenExtGStateKeys) {
@@ -173,6 +196,50 @@ void ScrubInlineExtGStateValueImpl(QPDFObjectHandle val,
 void ScrubInlineExtGStateValue(QPDFObjectHandle val) {
   std::set<QPDFObjGen> visited_oids;
   ScrubInlineExtGStateValueImpl(val, &visited_oids, 0);
+}
+
+bool ValidateExtGStateTransfersRecursive(QPDFObjectHandle obj,
+                                          std::set<QPDFObjGen>* visited,
+                                          std::string* err) {
+  if (!obj.isInitialized()) return true;
+  if (obj.isIndirect()) {
+    const QPDFObjGen og = obj.getObjGen();
+    if (og.getObj() != 0 && !visited->insert(og).second) return true;
+  }
+  if (obj.isStream()) {
+    QPDFObjectHandle d = obj.getDict();
+    if (HasExtGStateKeys(d) || KeyEqualsName(d, "/Type", "/ExtGState")) {
+      if (!ValidateExtGStateTransfers(d, err)) return false;
+    }
+    for (const std::string& key : d.getKeys()) {
+      if (!ValidateExtGStateTransfersRecursive(d.getKey(key), visited, err)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (obj.isDictionary()) {
+    if ((KeyEqualsName(obj, "/Type", "/ExtGState") || HasExtGStateKeys(obj)) &&
+        !ValidateExtGStateTransfers(obj, err)) {
+      return false;
+    }
+    for (const std::string& key : obj.getKeys()) {
+      if (!ValidateExtGStateTransfersRecursive(obj.getKey(key), visited, err)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (obj.isArray()) {
+    const int n = obj.getArrayNItems();
+    for (int i = 0; i < n; ++i) {
+      if (!ValidateExtGStateTransfersRecursive(obj.getArrayItem(i), visited,
+                                               err)) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 void ScrubObjectRecursive(QPDFObjectHandle obj, std::set<QPDFObjGen>* visited) {
@@ -388,10 +455,18 @@ std::string PdfDom::AddImageXObject(int page_index,
   return name;
 }
 
-void PdfDom::ScrubTransparencyStructures() {
-  if (!qpdf_) return;
+bool PdfDom::ScrubTransparencyStructures(std::string* err) {
+  if (!qpdf_) {
+    if (err != nullptr) *err = "PdfDom not loaded";
+    return false;
+  }
   std::set<QPDFObjGen> visited;
+  if (!ValidateExtGStateTransfersRecursive(qpdf_->getRoot(), &visited, err)) {
+    return false;
+  }
+  visited.clear();
   ScrubObjectRecursive(qpdf_->getRoot(), &visited);
+  return true;
 }
 
 std::vector<uint8_t> ExtractOutputIntentIccProfile(

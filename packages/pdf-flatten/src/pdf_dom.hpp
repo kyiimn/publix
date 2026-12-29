@@ -70,7 +70,16 @@ class PdfDom {
   /// Strips PDF 1.4 transparency keys across all reachable objects via the DOM
   /// (`/ca`, `/CA`, `/BM`, `/SMask`, `/HTP`, `/AIS`, `/TK`, `/Group`, `/Matte`,
   /// `/SMaskInData`).
-  void ScrubTransparencyStructures();
+  ///
+  /// Before scrubbing, validates that every ExtGState `/TR`/`/TR2` transfer
+  /// function is absent, `/Identity`, or `/TR2 /Default`. Non-identity transfer
+  /// functions are rejected fail-closed (ISO 15930-1:2001 §6.5) instead of
+  /// being silently deleted.
+  ///
+  /// @param err Optional error message receiver.
+  /// @returns false when a non-identity transfer function is present; the DOM
+  ///          is left unmodified in that case.
+  bool ScrubTransparencyStructures(std::string* err = nullptr);
 
   /// True when the raw bytes contain `/ObjStm` or `/XRef` (PDF 1.5+ xref).
   static bool NeedsDomNormalization(const std::vector<uint8_t>& bytes);

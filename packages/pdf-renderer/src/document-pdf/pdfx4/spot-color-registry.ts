@@ -987,6 +987,13 @@ export const checkDeviceNColorSpace = (
       }
       const solidities = mixingHints.entries.get('Solidities');
       if (solidities !== undefined) {
+        if (mixingHints.entries.get('PrintingOrder') === undefined) {
+          violations.push({
+            ruleId: 'R-CS-DEVICEN',
+            message: 'DeviceN MixingHints /Solidities requires /PrintingOrder (ISO 32000-1 Table 73)',
+            objectRef: input.location,
+          });
+        }
         if (solidities.kind !== 'dict') {
           violations.push({
             ruleId: 'R-CS-DEVICEN',

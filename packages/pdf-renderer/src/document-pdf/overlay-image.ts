@@ -2,7 +2,19 @@ import { readFile } from 'node:fs/promises';
 import type { PrintPostDataRect } from 'layout-element/engine';
 import { PDFDocument, PDFPage, pushGraphicsState, popGraphicsState, translate, rotateDegrees, clip, endPath } from 'pdf-lib';
 import { createLogger, type PrintColorSpec } from '@publix/core';
-import { buildRoundedRectPdfPathOps, buildEllipsePdfPathOps, cornerRadiiMmToPt, buildOpacityGraphicsStateOperator, buildOverprintGraphicsStateOperator, type PdfCornerRadiiPt, type CornerRadiiMm, type Pdfx4ArtworkOptions } from '@publix/imaging';
+import {
+  buildRoundedRectPdfPathOps,
+  buildEllipsePdfPathOps,
+  cornerRadiiMmToPt,
+  buildOpacityGraphicsStateOperator,
+  buildOverprintGraphicsStateOperator,
+  getResolvedOverprintMode,
+  isResolvedExplicitKnockout,
+  isResolvedOverprint,
+  type PdfCornerRadiiPt,
+  type CornerRadiiMm,
+  type Pdfx4ArtworkOptions,
+} from '@publix/imaging';
 import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
 import type { ResolvedInkPlan } from './ink-plan/index.js';
 import { MM_TO_PT } from './print-marks.js';
@@ -137,16 +149,12 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
     const resolvedColorize = config.colorizeColorSpec !== undefined && config.inkPlan !== undefined
       ? config.inkPlan.resolveSpec(config.colorizeColorSpec)
       : undefined;
-    const colorizeOverprint = resolvedColorize !== undefined
-      && resolvedColorize.kind !== 'none'
-      && resolvedColorize.kind !== 'paper'
-      && resolvedColorize.overprint === true;
-    const colorizeOverprintMode = colorizeOverprint ? resolvedColorize.overprintMode : undefined;
+    const colorizeOverprint = isResolvedOverprint(resolvedColorize);
+    const colorizeOverprintMode = colorizeOverprint
+      ? getResolvedOverprintMode(resolvedColorize)
+      : undefined;
 
-    const colorizeKnockout = resolvedColorize !== undefined
-      && resolvedColorize.kind !== 'none'
-      && resolvedColorize.kind !== 'paper'
-      && resolvedColorize.overprint === false;
+    const colorizeKnockout = isResolvedExplicitKnockout(resolvedColorize);
     const gsOp = colorizeOverprint
       ? buildOverprintGraphicsStateOperator(page, {
           ...(config.opacity !== undefined && { fillOpacity: config.opacity, strokeOpacity: config.opacity }),

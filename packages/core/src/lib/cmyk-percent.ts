@@ -31,6 +31,35 @@ export const clampUnitTint = (tint: number | undefined | null): number => {
   return Math.max(0, Math.min(1, tint));
 };
 
+/**
+ * Combines independent subtractive ink coverages with the single shared
+ * formula `1 - Π(1 - c_i)` where every coverage `c_i` is clamped to `[0, 1]`.
+ *
+ * This is the SSOT for DeviceN process reduction and mixed-ink coverage
+ * multiplication; non-finite inputs contribute no ink (`0`).
+ *
+ * @param coverages - Individual ink coverages in `[0, 1]`.
+ * @returns Combined coverage in `[0, 1]`.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * combineSubtractiveCoverage([0.5, 0.5]); // 0.75
+ * ```
+ */
+export const combineSubtractiveCoverage = (
+  coverages: readonly number[],
+): number => {
+  let transmitted = 1;
+  for (const coverage of coverages) {
+    const clamped = Number.isFinite(coverage)
+      ? Math.max(0, Math.min(1, coverage))
+      : 0;
+    transmitted *= 1 - clamped;
+  }
+  return 1 - transmitted;
+};
+
 const clampPercent = (value: number): number => {
   if (!Number.isFinite(value)) return 0;
   return Math.max(0, Math.min(MAX_PERCENT, value));

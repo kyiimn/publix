@@ -2975,7 +2975,308 @@ def main() -> int:
         )
         print("PASS [P13.1-5] WU-13.1-04: trailer /JS and duplicate /Info rejected")
 
-    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 / 13.1 REGRESSION CHECKS PASSED")
+        # ============================================================
+        # Patch 14 regression checks (WU-14-01 ~ WU-14-09)
+        # ============================================================
+
+        # [P14-1] Indirect /Length 5 0 R content stream must resolve the length
+        # object rather than truncating the stream to the object number.
+        p14_content = b"q 0 1 1 0 k 10 10 80 80 re f Q\n"
+        pdf_p141 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            b"<< /Length 5 0 R >>\nstream\n" + p14_content + b"\nendstream",
+            str(len(p14_content)).encode(),
+        ])
+        r_p141, out_p141 = run_flatten(bin_path, tmp, "p14_indirect_length", pdf_p141)
+        assert r_p141.returncode == 0, f"P14-1 indirect /Length failed: {r_p141.stderr}"
+        in_p141 = os.path.join(tmp, "p14_indirect_length.in.pdf")
+        compare_gs_tiff32("p14_1", in_p141, out_p141)
+        print("PASS [P14-1] WU-14-01: indirect /Length content stream resolved")
+
+        # [P14-2] `re` must close the path for stroke operators; all six
+        # stroke/fill+stroke variants retain the left edge.
+        p142_ops = [b"S", b"s", b"B", b"b", b"B*", b"b*"]
+        p142_content = bytearray()
+        for idx, op in enumerate(p142_ops):
+            x = 10 + (idx % 3) * 60
+            y = 10 + (idx // 3) * 60
+            p142_content += (
+                b"q /GS1 gs 0 0 0 1 k 0 0 0 1 K 12 w "
+                + f"{x} {y} 40 30 re ".encode()
+                + op + b" Q\n"
+            )
+        pdf_p142 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 140] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(bytes(p142_content)),
+            b"<< /Type /ExtGState /ca 0.5 /CA 0.5 >>",
+        ])
+        r_p142, out_p142 = run_flatten(bin_path, tmp, "p14_re_close", pdf_p142)
+        assert r_p142.returncode == 0, f"P14-2 re stroke failed: {r_p142.stderr}"
+        assert_x1a_clean("P14-2", to_qdf(tmp, "p14_re_close", out_p142))
+        in_im142 = render_tiff32nc(tmp, "p14_2_in", os.path.join(tmp, "p14_re_close.in.pdf"))
+        out_im142 = render_tiff32nc(tmp, "p14_2_out", out_p142)
+        # Sample interior points of the left/top/bottom stroke bands and the
+        # unfilled hole; exact boundary pixels are rasterizer edge-rule
+        # dependent, but every closed edge and the hollow interior must match.
+        for idx, op in enumerate(p142_ops):
+            x = 10 + (idx % 3) * 60
+            y = 10 + (idx // 3) * 60
+            for px, py in ((x - 3, y + 15), (x + 20, y - 3), (x + 20, y + 33),
+                           (x + 20, y + 15)):
+                iy = out_im142.height - py
+                a = in_im142.getpixel((px, iy))
+                b = out_im142.getpixel((px, iy))
+                assert max(abs(u - v) for u, v in zip(a, b)) <= 1, (
+                    f"P14-2 {op.decode()} at {(px, py)}: input {a} != output {b}"
+                )
+            # The hollow interior (center) must not be filled.
+            hole = out_im142.getpixel((x + 20, out_im142.height - (y + 15)))
+            if op in (b"S", b"s"):
+                assert max(hole) <= 1, f"P14-2 {op.decode()}: stroke filled the hole"
+        print("PASS [P14-2] WU-14-02: re close path preserves all stroke edges")
+
+        # [P14-3] Escaped resource names /G#531, /GS#31, /CS#31 resolve in both
+        # the resource maps and content stream lookups. Both encodings of GS1
+        # are tested separately (they are the same decoded PDF name and cannot
+        # coexist as duplicate keys in one resource dictionary).
+        for gs_key in (b"G#531", b"GS#31"):
+            tag = f"p14_escaped_resource_{gs_key.decode().replace('#', '_')}"
+            pdf_p143 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ExtGState << /" + gs_key + b" 5 0 R >> "
+                b"/ColorSpace << /CS#31 6 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"q /" + gs_key + b" gs /CS#31 cs 0.5 scn 20 20 60 60 re f Q\n"),
+                b"<< /Type /ExtGState /ca 0.5 >>",
+                b"[/Separation /PANTONE#20485#20C /DeviceCMYK 7 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+            ])
+            r_p143, out_p143 = run_flatten(
+                bin_path, tmp, tag, pdf_p143,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r_p143.returncode == 0, f"P14-3 escaped resources failed: {r_p143.stderr}"
+            q_p143 = to_qdf(tmp, tag, out_p143)
+            assert_x1a_clean("P14-3", q_p143)
+            compare_gs_tiff32(f"p14_3_{tag}", os.path.join(tmp, f"{tag}.in.pdf"), out_p143)
+        print("PASS [P14-3] WU-14-03: escaped ExtGState/XObject/ColorSpace names resolved")
+
+        # [P14-4] 3 Tr (invisible) and 7 Tr (clip-only) must not produce
+        # phantom glyphs in the 7 Tr glyph-clip plane emitter.
+        for trm in (b"3", b"7"):
+            tag = f"p14_tr{trm.decode()}_no_phantom"
+            pdf_p144 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] "
+                b"/Resources << /Font << /F1 5 0 R >> /ColorSpace << /CS1 6 0 R >> >> "
+                b"/Contents 4 0 R >>",
+                stream_obj(
+                    b"q 0 0.5 0 0 k 0 0 200 100 re f Q\n"
+                    b"q /CS1 cs 1 scn BT /F1 36 Tf 1 0 0 1 20 30 Tm "
+                    + trm + b" Tr (PHANTOM) Tj ET Q\n"
+                ),
+                b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+                b"[/Separation /PANTONE#20485#20C /DeviceCMYK 7 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+            ])
+            r_p144, out_p144 = run_flatten(
+                bin_path, tmp, tag, pdf_p144,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r_p144.returncode == 0, f"P14-4 {trm.decode()} Tr failed: {r_p144.stderr}"
+            assert_x1a_clean(f"P14-4 {trm.decode()} Tr", to_qdf(tmp, tag, out_p144))
+            compare_gs_tiff32(f"p14_4_{trm.decode()}", os.path.join(tmp, f"{tag}.in.pdf"), out_p144)
+        print("PASS [P14-4] WU-14-04: 3 Tr and 7 Tr produce no phantom glyphs")
+
+        # [P14-5] /Separation /None + ca=0.5 over Magenta must not knock out
+        # the underlying Magenta plate or emit a /None colorant.
+        pdf_p145 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 6 0 R >> /ColorSpace << /CS1 5 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(
+                b"q 0 1 0 0 k 0 0 100 100 re f Q\n"
+                b"q /GS1 gs /CS1 cs 1 scn 20 20 60 60 re f Q\n"
+            ),
+            b"[/Separation /None /DeviceCMYK 7 0 R]",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+        ])
+        r_p145, out_p145 = run_flatten(
+            bin_path, tmp, "p14_none_separation", pdf_p145,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r_p145.returncode == 0, f"P14-5 /None separation failed: {r_p145.stderr}"
+        q_p145 = to_qdf(tmp, "p14_none_separation", out_p145)
+        assert not re.search(rb"/DeviceN(?:(?!\]\]).){0,300}/None", q_p145, re.S), (
+            "P14-5: /None leaked into an output /DeviceN colorant list"
+        )
+        content145 = re.search(rb"stream\n(.*?)\nendstream", q_p145, re.S)
+        assert content145 is not None and b"/None" not in content145.group(1), (
+            "P14-5: /None colorant emitted in content stream"
+        )
+        compare_gs_tiff32("p14_5", os.path.join(tmp, "p14_none_separation.in.pdf"), out_p145)
+        out_p145_im = render_tiff32nc(tmp, "p14_none_separation_out", out_p145)
+        magenta_px = list(out_p145_im.getpixel((50, 50)))
+        assert magenta_px[1] >= 250, f"P14-5: Magenta was knocked out by /None: {magenta_px}"
+        print("PASS [P14-5] WU-14-05: /Separation /None skipped and no /None output")
+
+        # [P14-6] Non-identity /TR and /TR2 transfer functions must fail closed.
+        for tr_key in (b"/TR", b"/TR2"):
+            tag = f"p14_nonidentity_{tr_key.decode()[1:].lower()}"
+            pdf_p146 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"q /GS1 gs 0 0 0 1 k 10 10 20 20 re f Q\n"),
+                b"<< /Type /ExtGState " + tr_key + b" 6 0 R >>",
+                stream_obj(b"{ 1 exch sub }",
+                           b"/Type /Function /FunctionType 4 /Domain [0 1] /Range [0 1]"),
+            ])
+            r_p146, _ = run_flatten(bin_path, tmp, tag, pdf_p146)
+            assert r_p146.returncode != 0, (
+                f"P14-6: non-identity {tr_key.decode()} was accepted"
+            )
+            assert "transfer" in r_p146.stderr and tr_key.decode() in r_p146.stderr, (
+                f"P14-6 {tr_key.decode()}: expected fail-closed transfer error, got: {r_p146.stderr!r}"
+            )
+        print("PASS [P14-6] WU-14-06: non-identity /TR and /TR2 rejected fail-closed")
+
+        # [P14-7] Semi-transparent spot text over 100% Cyan preserves the
+        # 50% composited Cyan process channel (no knockout).
+        pdf_p147 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] "
+            b"/Resources << /Font << /F1 5 0 R >> /ExtGState << /GS1 6 0 R >> "
+            b"/ColorSpace << /CS1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(
+                b"q 1 0 0 0 k 0 0 200 100 re f Q\n"
+                b"q /GS1 gs /CS1 cs 1 scn BT /F1 36 Tf 1 0 0 1 20 30 Tm (SPOT) Tj ET Q\n"
+            ),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"[/Separation /PANTONE#20485#20C /DeviceCMYK 8 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.95 1 0] /N 1 >>",
+        ])
+        r_p147, out_p147 = run_flatten(
+            bin_path, tmp, "p14_spot_text_over_cyan", pdf_p147,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r_p147.returncode == 0, f"P14-7 spot text over Cyan failed: {r_p147.stderr}"
+        q_p147 = to_qdf(tmp, "p14_spot_text_over_cyan", out_p147)
+        assert_x1a_clean("P14-7", q_p147)
+        assert b"/DeviceN" in q_p147, "P14-7: expected N-channel DeviceN output for spot text over Cyan"
+        in_plates147 = render_gs_plates(
+            "p14_7_in", os.path.join(tmp, "p14_spot_text_over_cyan.in.pdf")
+        )
+        out_plates147 = render_gs_plates("p14_7_out", out_p147)
+        assert sorted(in_plates147) == sorted(out_plates147), (
+            f"P14-7: plate set changed: {sorted(in_plates147)} != {sorted(out_plates147)}"
+        )
+        in_cyan = in_plates147["o(Cyan).tif"]
+        out_cyan = out_plates147["o(Cyan).tif"]
+        in_spot = in_plates147["o(PANTONE 485 C).tif"]
+        out_spot = out_plates147["o(PANTONE 485 C).tif"]
+        # tiffsep process/spot plates use 0=full ink, 255=no ink here. Find an
+        # interior glyph pixel with ~50% Cyan and verify the output preserves
+        # both the 50% process Cyan and the 50% spot plate there.
+        interior = None
+        for y in range(in_cyan.height):
+            for x in range(in_cyan.width):
+                if 118 <= in_cyan.getpixel((x, y)) <= 138 and 118 <= in_spot.getpixel((x, y)) <= 138:
+                    interior = (x, y)
+                    break
+            if interior is not None:
+                break
+        assert interior is not None, "P14-7: no semi-transparent glyph interior found in GS input"
+        ic = in_cyan.getpixel(interior)
+        oc = out_cyan.getpixel(interior)
+        isp = in_spot.getpixel(interior)
+        osp = out_spot.getpixel(interior)
+        assert abs(ic - oc) <= 1, (
+            f"P14-7: Cyan at glyph interior changed ({ic} -> {oc}) at {interior}"
+        )
+        assert abs(isp - osp) <= 1, (
+            f"P14-7: spot plate at glyph interior changed ({isp} -> {osp}) at {interior}"
+        )
+        assert 118 <= oc <= 138, f"P14-7: Cyan knockout not fixed, got {oc} at {interior}"
+        assert out_cyan.getpixel((10, 10)) == in_cyan.getpixel((10, 10)) == 0, (
+            "P14-7: 100% Cyan backdrop was altered"
+        )
+        print("PASS [P14-7] WU-14-07: semi-transparent spot text over Cyan preserves 50% process channel")
+
+        # [P14-8] The `"` operator sets Tw/Tc; fail closed to raster so the
+        # Ghostscript rendering (including line/word spacing) matches exactly.
+        pdf_p148 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] "
+            b"/Resources << /Font << /F1 5 0 R >> /ExtGState << /GS1 6 0 R >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(
+                b"q /GS1 gs BT /F1 24 Tf 1 0 0 1 20 30 Tm 1 2 (EF) \" ET Q\n"
+            ),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+        ])
+        r_p148, out_p148 = run_flatten(bin_path, tmp, "p14_quote_operator", pdf_p148)
+        assert r_p148.returncode == 0, f"P14-8 quote operator failed: {r_p148.stderr}"
+        # The fail-closed path rasterizes at the flatten DPI (150), so compare
+        # both input and output at that same DPI for exact glyph alignment.
+        ims148 = {}
+        for tag, path in (("in", os.path.join(tmp, "p14_quote_operator.in.pdf")),
+                          ("out", out_p148)):
+            tif = os.path.join(tmp, f"p14_8_{tag}_150.tif")
+            subprocess.run(
+                ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc",
+                 "-r150", f"-sOutputFile={tif}", path],
+                check=True,
+                capture_output=True,
+            )
+            ims148[tag] = Image.open(tif).convert("CMYK")
+        max_delta148 = max(
+            abs(a - b)
+            for pa, pb in zip(ims148["in"].getdata(), ims148["out"].getdata())
+            for a, b in zip(pa, pb)
+        )
+        assert max_delta148 <= 1, (
+            f"P14-8: quote operator flatten delta {max_delta148} > 1/255"
+        )
+        print("PASS [P14-8] WU-14-08: quote operator spacing preserved via raster path")
+
+        # [P14-9] Duplicate DeviceN colorant names must fail closed (rc=1).
+        pdf_p149 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ColorSpace << /CS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q /CS1 cs 0.5 scn 10 10 50 50 re f Q\n"),
+            b"[/DeviceN [/SpotA /SpotA] /DeviceCMYK 6 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+        ])
+        r_p149, _ = run_flatten(
+            bin_path, tmp, "p14_duplicate_devicen", pdf_p149,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r_p149.returncode != 0, "P14-9: duplicate DeviceN colorant names were accepted"
+        assert "DeviceN" in r_p149.stderr and "duplicate" in r_p149.stderr.lower(), (
+            f"P14-9: expected duplicate DeviceN error, got: {r_p149.stderr!r}"
+        )
+        print("PASS [P14-9] WU-14-09: duplicate DeviceN colorants rejected fail-closed")
+
+        print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 / 13.1 / 14 REGRESSION CHECKS PASSED")
     return 0
 
 

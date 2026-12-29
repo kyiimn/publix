@@ -14,6 +14,7 @@ import {
   toPdfTargetColor,
   emitFillColorOps,
   isResolvedOverprint,
+  isResolvedExplicitKnockout,
   getResolvedOverprintMode,
   type PdfColorTargetSpace,
 } from './pdf-units.js';
@@ -158,7 +159,7 @@ export const drawTextDecorations = (
       strokeOpacity: config.opacity,
       fillOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
-      explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
+      explicitKnockout: isResolvedExplicitKnockout(resolved),
     });
 
     page.pushOperators(

@@ -660,12 +660,18 @@ const decodePackBits = (src: Uint8Array, expectedLength: number): Uint8Array => 
     if (n >= 0 && n <= 127) {
       const count = n + 1;
       for (let i = 0; i < count && oi < expectedLength; i += 1) {
+        if (si >= src.length) {
+          throw new Error('PSD PackBits stream truncated');
+        }
         out[oi] = src[si] as number;
         oi += 1;
         si += 1;
       }
     } else if (n >= -127 && n <= -1) {
       const count = 1 - n;
+      if (si >= src.length) {
+        throw new Error('PSD PackBits stream truncated');
+      }
       const b = src[si] as number;
       si += 1;
       for (let i = 0; i < count && oi < expectedLength; i += 1) {
@@ -2070,13 +2076,23 @@ export const parseTiffSpotRaster = async (
  * TIFF 6.0 stores all ink names in channel order (process inks first when
  * InkSet=1); some nonstandard files store only extra names (InkSet=2 / partial).
  */
+const splitTiffInkNames = (ascii: string | undefined): string[] => {
+  if (ascii === undefined) return [];
+  const names = ascii.split('\0');
+  // TIFF Tag 333 is NUL-delimited. Strip only trailing empty terminators so
+  // interior empty placeholders keep later ink names at their channel index.
+  while (names.length > 0 && names[names.length - 1] === '') names.pop();
+  return names;
+};
+
 const resolveTiffExtraInkName = (
   inkNames: readonly string[],
   processChannels: number,
   extraIndex: number,
 ): string | undefined => {
   if (inkNames.length === 0) return undefined;
-  return inkNames[processChannels + extraIndex];
+  const name = inkNames[processChannels + extraIndex];
+  return name !== undefined && name.length > 0 ? name : undefined;
 };
 
 export const parseTiffSpotRasterBytes = async (
@@ -2185,7 +2201,7 @@ export const parseTiffSpotRasterBytes = async (
 
   // Build extra-channel names from IRB, fall back to InkNames.
   const irbNames = irb.unicodeAlphaNames.length > 0 ? irb.unicodeAlphaNames : irb.alphaNames;
-  const inkNames = (inkNamesValue?.ascii ?? '').split('\0').filter((s) => s.length > 0);
+  const inkNames = splitTiffInkNames(inkNamesValue?.ascii);
   const alignedIrbNames = alignToExtraChannels(irbNames, extraCount, false);
   const displayInfo = irb.displayInfoV2.length > 0 ? irb.displayInfoV2 : irb.displayInfoV1;
   const alignedDisplay = alignToExtraChannels(displayInfo, extraCount, false);
@@ -2201,7 +2217,10 @@ export const parseTiffSpotRasterBytes = async (
   for (let i = 0; i < extraCount; i += 1) {
     const display = alignedDisplay[i];
     const extraSample = extraSamples[i];
-    const isSpot = display?.kind === 2 || (display === undefined && extraSample === undefined);
+    // TIFF ExtraSamples=0 means "unspecified" (not alpha); with no DisplayInfo
+    // it is an extra ink channel, matching the absent-ExtraSamples policy.
+    const isSpot = display?.kind === 2
+      || (display === undefined && (extraSample === undefined || extraSample === 0));
     if (isSpot) {
       // Spot channel.
       const name =
@@ -2703,7 +2722,7 @@ const readTiffMetadata = (
       if (extraCount >= 0) {
         const displayInfo = irb.displayInfoV2.length > 0 ? irb.displayInfoV2 : irb.displayInfoV1;
         const irbNames = irb.unicodeAlphaNames.length > 0 ? irb.unicodeAlphaNames : irb.alphaNames;
-        const inkNames = (inkNamesValue?.ascii ?? '').split('\0').filter((s) => s.length > 0);
+        const inkNames = splitTiffInkNames(inkNamesValue?.ascii);
         const alignedDisplay = alignToExtraChannels(displayInfo, extraCount, false);
         const alignedNames = alignToExtraChannels(irbNames, extraCount, false);
         const alignedIds = alignToExtraChannels(irb.alphaIdentifiers, extraCount, false);
@@ -2716,7 +2735,9 @@ const readTiffMetadata = (
         for (let i = 0; i < extraCount; i += 1) {
           const display = alignedDisplay[i];
           const extraSample = extraSamples[i];
-          const isSpot = display?.kind === 2 || (display === undefined && extraSample === undefined);
+          // ExtraSamples=0 is unspecified, not alpha; classify as extra ink.
+          const isSpot = display?.kind === 2
+            || (display === undefined && (extraSample === undefined || extraSample === 0));
           if (isSpot) {
             const name =
               alignedNames[i] ??

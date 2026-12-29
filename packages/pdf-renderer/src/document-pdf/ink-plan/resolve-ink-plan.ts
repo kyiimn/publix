@@ -18,6 +18,7 @@
 import {
   FORBIDDEN_ALIAS_TARGETS,
   clampTintPercent,
+  combineSubtractiveCoverage,
   type CMYKColor,
   type InkManagerConfig,
   type InkType,
@@ -150,15 +151,6 @@ export class InkAliasCycleError extends Error {
     this.cycle = [...cycle];
   }
 }
-
-/**
- * Clamps a finite tint percentage to `[0, 100]`; non-finite values become `0`.
- *
- * @param tint - Tint percentage to clamp.
- * @returns Clamped tint in `[0, 100]`.
- * @throws This function does not throw.
- */
-const clampTint = (tint: number): number => clampTintPercent(tint);
 
 /**
  * Resolves the CMYK channel index (0..3) of a process colourant name.
@@ -448,11 +440,14 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
       }
       const existing = groupByName.get(canonical);
       if (existing !== undefined) {
-        existing.tint = Math.min(TINT_MAX, existing.tint + clampTint(colorant.tint));
+        existing.tint = TINT_MAX * combineSubtractiveCoverage([
+          clampTintPercent(existing.tint) / TINT_MAX,
+          clampTintPercent(colorant.tint) / TINT_MAX,
+        ]);
       } else {
         const group: ResolvedDeviceNSpotGroup = {
           name: canonical,
-          tint: clampTint(colorant.tint),
+          tint: clampTintPercent(colorant.tint),
           alternate: def.alternate,
           ...(def.cmyk !== undefined && { cmyk: def.cmyk }),
           ...(def.solidity !== undefined && { solidity: def.solidity }),
@@ -560,11 +555,11 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
 
   // ── 9. DeviceN subtractive factor (used by resolveSpec after cmyk is set). ──
   const computeDeviceNFactor = (spec: DeviceNSpec): [number, number, number, number] => {
-    const factor: [number, number, number, number] = [1, 1, 1, 1];
+    const coverages: [number[], number[], number[], number[]] = [[], [], [], []];
     for (const colorant of spec.colorants) {
       if (colorant.type === 'process') {
         const channel = processChannelIndex(colorant.name);
-        factor[channel] *= 1 - clampTint(colorant.tint) / TINT_MAX;
+        coverages[channel].push(clampTintPercent(colorant.tint) / TINT_MAX);
         continue;
       }
       const canonical = resolveName(colorant.name);
@@ -579,13 +574,18 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
           `Spot colour "${canonical}" converted to process requires resolved CMYK weights`,
         );
       }
-      const tintFactor = clampTint(colorant.tint) / TINT_MAX;
-      factor[0] *= 1 - tintFactor * (cmyk.c / CMYK_BYTE_MAX);
-      factor[1] *= 1 - tintFactor * (cmyk.m / CMYK_BYTE_MAX);
-      factor[2] *= 1 - tintFactor * (cmyk.y / CMYK_BYTE_MAX);
-      factor[3] *= 1 - tintFactor * (cmyk.k / CMYK_BYTE_MAX);
+      const tintFactor = clampTintPercent(colorant.tint) / TINT_MAX;
+      coverages[0].push(tintFactor * (cmyk.c / CMYK_BYTE_MAX));
+      coverages[1].push(tintFactor * (cmyk.m / CMYK_BYTE_MAX));
+      coverages[2].push(tintFactor * (cmyk.y / CMYK_BYTE_MAX));
+      coverages[3].push(tintFactor * (cmyk.k / CMYK_BYTE_MAX));
     }
-    return factor;
+    return [
+      combineSubtractiveCoverage(coverages[0]),
+      combineSubtractiveCoverage(coverages[1]),
+      combineSubtractiveCoverage(coverages[2]),
+      combineSubtractiveCoverage(coverages[3]),
+    ];
   };
 
   // ── 10. Mixing hints (solidities + printing order). ───────────────────────
@@ -657,8 +657,8 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
       case 'registration':
         return {
           kind: 'registration',
-          tint: clampTint(spec.tint),
-          ...buildOverprintFields(spec.overprint, undefined),
+          tint: clampTintPercent(spec.tint),
+          ...buildOverprintFields(spec.overprint, spec.overprintMode),
         };
       case 'spot': {
         const canonical = resolveName(spec.spotName);
@@ -671,7 +671,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
           if (def.cmyk === undefined) {
             throw new Error(`Spot colour "${canonical}" converted to process requires resolved CMYK weights`);
           }
-          const tintFactor = clampTint(spec.tint) / TINT_MAX;
+          const tintFactor = clampTintPercent(spec.tint) / TINT_MAX;
           return {
             kind: 'cmyk',
             cmyk: {
@@ -686,7 +686,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
         return {
           kind: 'separation',
           spotName: canonical,
-          tint: clampTint(spec.tint),
+          tint: clampTintPercent(spec.tint),
           alternate: def.alternate,
           ...(def.solidity !== undefined && { solidity: def.solidity }),
           ...(def.inkType !== undefined && { inkType: def.inkType }),
@@ -698,14 +698,14 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
         const overprintFields = buildOverprintFields(spec.overprint, spec.overprintMode);
 
         if (groups.length === 0) {
-          const factor = computeDeviceNFactor(spec);
+          const coverage = computeDeviceNFactor(spec);
           return {
             kind: 'cmyk',
             cmyk: {
-              c: CMYK_BYTE_MAX * (1 - factor[0]),
-              m: CMYK_BYTE_MAX * (1 - factor[1]),
-              y: CMYK_BYTE_MAX * (1 - factor[2]),
-              k: CMYK_BYTE_MAX * (1 - factor[3]),
+              c: CMYK_BYTE_MAX * coverage[0],
+              m: CMYK_BYTE_MAX * coverage[1],
+              y: CMYK_BYTE_MAX * coverage[2],
+              k: CMYK_BYTE_MAX * coverage[3],
             },
             ...overprintFields,
           };
@@ -727,13 +727,13 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
           };
         }
 
-        const factor = computeDeviceNFactor(spec);
+        const coverage = computeDeviceNFactor(spec);
         const colorants: NonNullable<Extract<ResolvedPdfColor, { kind: 'devicen' }>['colorants']> = [];
         const seenNames = new Set<string>();
         if (hasProcess) {
           for (const name of PROCESS_COLORANT_ORDER) {
             const channel = processChannelIndex(name);
-            colorants.push({ name, type: 'process', tint: TINT_MAX * (1 - factor[channel]) });
+            colorants.push({ name, type: 'process', tint: TINT_MAX * coverage[channel] });
             seenNames.add(name);
           }
         }

@@ -14,6 +14,7 @@ import { PDFArray, PDFDict, PDFName } from 'pdf-lib';
 import type { PDFDocument, PDFPage, PDFRef } from 'pdf-lib';
 import type { CMYKColor, InkType, SpotAlternateSpec } from '@publix/core';
 import { D50_WHITE_POINT } from '../color/lab-conversion.js';
+import { PROCESS_COLORANT_VECTORS } from './process-colorants.js';
 
 /**
  * Fully-resolved colour emitted to the PDF renderer (mirrors `PrintColorSpec`
@@ -143,9 +144,15 @@ const HEX_RADIX = 16;
 /** Channel count for CMYK. */
 const CMYK_CHANNELS = 4;
 /** Maximum colourant count supported by the Type 4 tint transform. */
-const PROCESS_CMYK_COMPONENTS = ['Cyan', 'Magenta', 'Yellow', 'Black'] as const;
-
 const MAX_DEVICE_N_COLORANTS = 16;
+
+/** Standard `[Registration]` alternate colour: all process channels at 100%. */
+export const REGISTRATION_CMYK: Readonly<CMYKColor> = Object.freeze({
+  c: 255,
+  m: 255,
+  y: 255,
+  k: 255,
+});
 
 /**
  * Maximum fractional decimal places emitted in Type 4 PostScript tint
@@ -156,14 +163,6 @@ const MAX_DEVICE_N_COLORANTS = 16;
  * 16-bit sample quantization).
  */
 const PS_DECIMAL_PLACES = 8;
-
-/** Unit CMYK weight vectors for process colourants. */
-const PROCESS_COLORANT_VECTORS: Readonly<Record<string, readonly [number, number, number, number]>> = {
-  Cyan: [1, 0, 0, 0],
-  Magenta: [0, 1, 0, 0],
-  Yellow: [0, 0, 1, 0],
-  Black: [0, 0, 0, 1],
-};
 
 /**
  * CIE Lab alternate-space `/WhitePoint` (D50, ASTM E308 / ICC.1).
@@ -564,7 +563,9 @@ export const createPdfColorSpaceFactory = (
       }
       seen.add(colorant.name);
       if (colorant.type === 'process') {
-        const vector = PROCESS_COLORANT_VECTORS[colorant.name];
+        const vector = Object.prototype.hasOwnProperty.call(PROCESS_COLORANT_VECTORS, colorant.name)
+          ? PROCESS_COLORANT_VECTORS[colorant.name]
+          : undefined;
         if (vector === undefined) {
           throw new Error(
             `DeviceN process colourant "${colorant.name}" must be one of Cyan|Magenta|Yellow|Black`,
@@ -647,15 +648,32 @@ export const createPdfColorSpaceFactory = (
             }
             soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
           }
+          if (!hasOrder) {
+            // ISO 32000-1 Table 73: `/Solidities` shall be accompanied by
+            // `/PrintingOrder`. Validate values above first so invalid
+            // solidities retain their RangeError contract.
+            throw new Error(
+              'DeviceN MixingHints /Solidities requires /PrintingOrder (ISO 32000-1 Table 73)',
+            );
+          }
           mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
         }
         attributesDict.set(PDFName.of('MixingHints'), mixingHints);
       }
     }
 
+    const colorantNames = doc.context.obj(
+      def.colorants.map((c) => PDFName.of(encodePdfSpotName(c.name))),
+    );
+    // ISO 32000-1 §8.6.6.5: the Attributes dictionary is optional. In
+    // PDF/X-1a mode a process-only (or otherwise attribute-free) DeviceN space
+    // must omit the empty fifth element instead of emitting `<< >>`.
+    if (profile === 'pdfx1a' && attributesDict.entries().length === 0) {
+      return doc.context.obj(['DeviceN', colorantNames, 'DeviceCMYK', tintRef]);
+    }
     return doc.context.obj([
       'DeviceN',
-      doc.context.obj(def.colorants.map((c) => PDFName.of(encodePdfSpotName(c.name)))),
+      colorantNames,
       'DeviceCMYK',
       tintRef,
       attributesDict,
@@ -775,7 +793,7 @@ export const createPdfColorSpaceRegistry = (
   const registerRegistration = (): PDFName =>
     registerSeparation({
       spotName: 'All',
-      alternate: { model: 'cmyk', cmyk: { c: 255, m: 255, y: 255, k: 255 } },
+      alternate: { model: 'cmyk', cmyk: REGISTRATION_CMYK },
     });
 
   return { page, registerSeparation, registerDeviceN, registerRegistration };

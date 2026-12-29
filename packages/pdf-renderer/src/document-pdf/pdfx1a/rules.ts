@@ -291,8 +291,18 @@ export const evaluateX1aCatalog = (
         const got = versionName ?? (getRuleNumber(versionNode) !== undefined ? String(getRuleNumber(versionNode)) : versionNode.kind);
         violations.push(violation('R-X1A-CATALOG', `Catalog /Version must be a name matching N.N not exceeding ${maxVersion} (got ${got})`, location));
       } else {
-        const parsed = Number.parseFloat(versionName);
-        if (parsed > maxVersion) {
+        // Compare integer (major, minor) tuples rather than parseFloat so
+        // 1.10 is correctly greater than 1.3 (ISO 32000-1 PDF version names).
+        const [majorPart, minorPart] = versionName.split('.');
+        const major = Number.parseInt(majorPart ?? '', 10);
+        const minor = Number.parseInt(minorPart ?? '', 10);
+        const [maxMajorPart, maxMinorPart] = String(maxVersion).split('.');
+        const maxMajor = Number.parseInt(maxMajorPart ?? '', 10);
+        const maxMinor = Number.parseInt(maxMinorPart ?? '', 10);
+        if (
+          !Number.isInteger(major) || !Number.isInteger(minor)
+          || major > maxMajor || (major === maxMajor && minor > maxMinor)
+        ) {
           violations.push(violation('R-X1A-CATALOG', `Catalog /Version must not exceed ${maxVersion} (got ${versionName})`, location));
         }
       }

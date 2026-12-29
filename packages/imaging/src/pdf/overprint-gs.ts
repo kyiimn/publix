@@ -20,6 +20,12 @@ const ALPHA_EPSILON = 1e-9;
  *
  * `fillOpacity`/`strokeOpacity` default to fully opaque (`1`); `overprintMode`
  * `0 | 1` maps to `/OPM`.
+ *
+ * **Stroke-only warning (ISO 32000-1 Table 58):** when `strokeOverprint` is set
+ * and `fillOverprint` is omitted, emitting only `/OP` also changes the default
+ * non-stroking `/op` (the PDF default for omitted `/op` is the value of `/OP`).
+ * Callers that need to preserve the current fill overprint must provide both
+ * `fillOverprint` and `strokeOverprint` explicitly.
  */
 export type OverprintGraphicsStateOptions = {
   fillOpacity?: number | undefined;
@@ -109,7 +115,11 @@ export const buildOverprintGraphicsStateOperator = (
   } else if (options.explicitKnockout === true && options.strokeOverprint === false) {
     state.OP = false;
   }
-  if ((state.op === true || state.OP === true)
+  // Explicit knockout with overprintMode 0 resets a previously inherited
+  // /OPM 1 state even though both /op and /OP are false. Otherwise `/OPM`
+  // remains unchanged in the PDF graphics state (ISO 32000-1 Table 58).
+  if ((state.op === true || state.OP === true
+      || (options.explicitKnockout === true && options.overprintMode === 0))
     && (options.overprintMode === 0 || options.overprintMode === 1)) {
     state.OPM = options.overprintMode;
   }

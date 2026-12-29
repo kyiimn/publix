@@ -147,6 +147,7 @@ export type PrintColorSpec =
       /** 0–100 */
       tint: number;
       overprint?: boolean;
+      overprintMode?: 0 | 1;
     }
   | {
       kind: 'spot';

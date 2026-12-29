@@ -501,7 +501,8 @@ describe('spot-color-registry — 특별색 일관성·DeviceN', () => {
       alternateSpace: name('DeviceCMYK'),
       location: 'dn-sol-range',
     });
-    expect(outOfRangeSolidity.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toHaveLength(3);
+    expect(outOfRangeSolidity.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toHaveLength(4);
+    expect(outOfRangeSolidity.some((v) => v.message.includes('Solidities requires /PrintingOrder'))).toBe(true);
   });
 
   it('isRgbRuleNode는 배열/스트림의 RGB 변형을 탐지한다 (M13)', () => {
@@ -660,7 +661,8 @@ describe('spot-color-registry — 특별색 일관성·DeviceN', () => {
       alternateSpace: name('DeviceCMYK'),
       location: 'sol-nonfinite',
     });
-    expect(nonFiniteSol.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toHaveLength(2);
+    expect(nonFiniteSol.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toHaveLength(3);
+    expect(nonFiniteSol.some((v) => v.message.includes('Solidities requires /PrintingOrder'))).toBe(true);
   });
 
   it('Track 1 회귀: Colorants 키 불일치는 state.separations를 오염시키지 않고, Process/ColorSpace CMYK ICCBased 및 Attributes/Subtype을 검증한다', () => {

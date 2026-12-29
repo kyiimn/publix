@@ -689,3 +689,20 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | WU-13.2-05 (`GATE`) | ✅ 완료 | DOM-free exit 0; layout tsc 0 / **130 files / 1,445 tests PASS**; core tsc 0 / **14 files / 104 tests PASS**; CTS 기준·작업 트리 diff 0줄; `effectiveTextStyle`/`eff` 색상·외곽선 평탄화 참조 grep 결과 boolean underline/breakline ON/OFF 판정만 잔존(색상·tint·overprint 참조 0건); `git diff --check` PASS. |
 | Git | ✅ | 서브모듈 선커밋·푸시 `ccb50f9`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 13.2 로그 반영. |
 | 정직 비고 | ℹ️ | ① 계획서의 `text-edit-controller.ts` `& > div[data-deco-key=...]` 셀렉터는 jsdom에서 SyntaxError를 발생시켜 `:scope > div[data-deco-key=...]`로 교정했다(동작 의도 동일, 실제 브라우저/테스트 모두 유효 selector). ② `layout-element/dist`는 기존 ignored 빌드 산출물이며 본 패치에서 생성·커밋하지 않았다. |
+
+### 6.11.20 별색 패치 14 로그 — 2026-12-29 (WU-14-18~23 / 통합 게이트, layout-element)
+
+> **기준선:** 서브모듈 `ccb50f9` → 최종 서브모듈 `5529ba0` (`Patch 14: fix table footnote print leak, canvas layer boundaries, and ink key hardening`). Core/ACB(`2026122802`)에는 공용 헬퍼·타입 변경을 별도 기록하고, PDF/flatten/imaging/renderer(`2026122804`) 변경은 해당 로그에 기록한다. 메인 후속 커밋에 서브모듈 포인터와 본 로그를 반영한다.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-14-18 (`W2A-03`, HIGH) | ✅ 완료 | `table-engine.ts` `printPostData`의 표 각주 스트림 `fallbackTextStyle`을 `metricsEngine.textStyle`(유효 병합) 대신 `metricsEngine.declaredTextStyle`으로 전달해 상위 `inheritStyle`의 `colorTint`/`colorOverprint` 누수를 차단. |
+| WU-14-19 (`W2A-01`, `W2A-02`, MEDIUM) | ✅ 완료 | `paragraph-canvas.ts` 본문·목록 마커 `textStyle`을 `engine.declaredTextStyle`로 전환하고, `DrawRunStyleRef.textFrame`에 선택적 `fallbackTextStyle`을 추가. 각주 `fnParagraphStyleRef`에 `fallbackTextStyle: engine.declaredTextStyle`을 보존하고 `canvas.element.ts`의 `_paintChar`/`_paintCharGlyph`가 inline→유효 각주 스타일→선언 스타일→frame inherit 4단 체인으로 색상·tint·overprint·폰트·외곽선을 해석하도록 통일. `_fontsReadyFor`도 fallback 폰트 패밀리를 수집. |
+| WU-14-20 (`A-02`, MEDIUM) | ✅ 완료 | `color-resolver.ts` `_resolveMixedInkPrintSpec`이 동일 최종 `(type, name)` 색판명 성분을 감산 공식 `100 * (1 - (1 - t1/100)(1 - t2/100))`으로 병합하고 순서를 보존. `color-resolver.test.ts` 중복 최종 `spotName` 50%+50%→75% 테스트 추가. |
+| WU-14-21 (`A-03`, MEDIUM) | ✅ 완료 | `color-references.ts` `mergeColorsInDocumentData`에서 금지 `targetName`을 거부하고 금지 source/key를 필터링, `normalizeColorSetEntries`에서 `FORBIDDEN_INK_KEYS` 키를 스킵. `color-references.test.ts`에 `__proto__`/`constructor`/`prototype` 무오염 및 누락 테스트 추가. |
+| WU-14-22 (`A-05`, MEDIUM) | ✅ 완료 | `note-text-controller.ts` IME 조합 `insertionColor`를 `resolveTextDecorationPaint(style, undefined, {}, "underline")` + `resolveCssColorName(paint.name, paint.tint)`로 교체해 공백 `underlineColor`와 고아 tint 처리 drift를 제거. `note-text-controller.test.ts`에 공백 underlineColor 회귀 테스트 추가(기존 helper 계약상 암묵 장식 tint 레이어는 유지). |
+| WU-14-23 (`A-06`, `A-01`, `A-07`, LOW) | ✅ 완료 | `document-normalize.ts` `normalizeColorSet`·`normalizeInkManager`, `book-sync.ts` `planInkManager`가 빈/공백 전용 ink 키를 스킵; `master-ops.ts` `mergeMasterCanvasData`가 레거시 master `textStyle`을 보존. `document-normalize-ink.test.ts`·`master-ops.test.ts` 회귀 테스트 추가. |
+| WU-14-24 (TEST) | ✅ 완료 | `spot-color-engine.test.ts`에 각주 canvas `fallbackTextStyle`/본문 declared `textStyle` 단언 추가; `color-resolver.test.ts`·`color-references.test.ts`·`document-normalize-ink.test.ts`·`master-ops.test.ts` 회귀 테스트 추가. |
+| DOM-Free / 타입체크 / 전체 테스트 | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0; `tsc --noEmit` exit 0; **130 files / 1,450 tests PASS**. |
+| Git | ✅ | 서브모듈 선커밋·푸시 `5529ba0`; 루트 `publix` 후속 커밋에 포인터와 본 로그 반영. |
+| 정직 비고 | ℹ️ | WU-14-22 테스트는 공백 `underlineColor` 폴백과 `resolveTextDecorationPaint` SSOT 위임을 검증하며, 기존 `resolveTextDecorationPaint` 공개 계약(암묵 장식 tint가 색상 결정 레이어 경계에 바인딩)은 변경하지 않았다. 표 각주 `fallbackTextStyle`은 `table-engine.ts`에서 `declaredTextStyle`로 전달되고 `paragraph-print` 공용 경로가 이를 소비한다. |

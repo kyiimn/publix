@@ -697,6 +697,26 @@ describe('parsePsdSpotRaster', () => {
     });
   });
 
+  it('throws when PackBits literal or repeat runs are truncated', async () => {
+    for (const [name, packed] of [
+      ['literal', [3, 0x41]],
+      ['repeat', [0xfe]],
+    ] as const) {
+      const psd = buildPsd({
+        width: 4,
+        height: 1,
+        channels: 1,
+        depth: 8,
+        colorMode: 1,
+        compression: 1,
+        imageData: [0, packed.length, ...packed],
+      });
+      await withFixture(`truncated-packbits-${name}`, 'psd', psd, async (p) => {
+        await expect(parsePsdSpotRaster(p)).rejects.toThrow('PSD PackBits stream truncated');
+      });
+    }
+  });
+
   it('decodes HSB colour records to D50 Lab', async () => {
     const irb = [
       ...irbBlock(0x0435, displayInfoV2([{
@@ -854,6 +874,62 @@ describe('parseTiffSpotRaster', () => {
       const meta = await readSpotRasterMetadata(tif, { strict: true });
       expect(meta?.spotChannels).toHaveLength(1);
       expect(meta?.spotChannels[0]?.spotName).toBe('PANTONE 185 C');
+    });
+  });
+
+  it('classifies TIFF ExtraSamples=0 as unspecified ink, not alpha', async () => {
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [1] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8, 8, 8, 8, 8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [5] },
+        { tag: 277, type: 3, values: [5] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 332, type: 3, values: [1] },
+        { tag: 338, type: 3, values: [0] },
+      ],
+      [0, 0, 0, 0, 0],
+    );
+    await withFixture('extra-samples-unspecified', 'tif', tif, async (p) => {
+      // Without DisplayInfo metadata, the extra channel is a spot (not alpha)
+      // and must fail closed on missing alternate colour metadata.
+      await expect(parseTiffSpotRaster(p)).rejects.toThrow(/alternate colour metadata/);
+      await expect(readSpotRasterMetadata(tif, { strict: true })).rejects.toThrow(/alternate colour metadata/);
+    });
+  });
+
+  it('preserves interior empty TIFF InkNames slots so later spot names keep their channel index', async () => {
+    const s1 = cmykToComponents(PANTONE_185_CMYK);
+    const s2 = cmykToComponents(PANTONE_300_CMYK);
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [1] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8, 8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [5] },
+        { tag: 277, type: 3, values: [2] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 332, type: 3, values: [2] },
+        { tag: 333, type: 2, ascii: '\0Second\0' },
+        { tag: 34377, type: 7, bytes: irbBlock(0x0435, displayInfoV2([
+          { colorSpace: 2, c: s1, opacity: 100, kind: 2 },
+          { colorSpace: 2, c: s2, opacity: 100, kind: 2 },
+        ])) },
+      ],
+      [0, 0],
+    );
+    await withFixture('inknames-interior-empty', 'tif', tif, async (p) => {
+      const raster = await parseTiffSpotRaster(p);
+      expect(raster.spots.map((spot) => spot.spotName)).toEqual(['Spot 1', 'Second']);
+      const meta = await readSpotRasterMetadata(tif, { strict: true });
+      expect(meta?.spotChannels.map((spot) => spot.spotName)).toEqual(['Spot 1', 'Second']);
     });
   });
 

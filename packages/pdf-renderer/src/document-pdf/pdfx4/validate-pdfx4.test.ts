@@ -185,6 +185,39 @@ describe('validatePdfx4 — 최종 PDF/X-4 검증기', () => {
     expect(report.passed).toBe(true);
   });
 
+  it('DeviceN MixingHints /Solidities without /PrintingOrder emits R-CS-DEVICEN (ISO 32000-1 Table 73)', async () => {
+    const base = await makeBasePdfBytes({
+      onDoc: (doc) => {
+        const ctx = doc.context;
+        const sepRef = ctx.register(ctx.obj([
+          'Separation',
+          'SpotA',
+          'DeviceCMYK',
+          { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0, 0.5, 0, 0] },
+        ]));
+        const dnRef = ctx.register(ctx.obj([
+          'DeviceN',
+          ['SpotA'],
+          'DeviceCMYK',
+          { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0, 0.5, 0, 0] },
+          {
+            Colorants: { SpotA: sepRef },
+            MixingHints: { Solidities: { SpotA: 0.5 } },
+          },
+        ]));
+        const page = doc.getPages()[0];
+        const resources = page?.node.Resources();
+        if (resources !== undefined) {
+          resources.set(PDFName.of('ColorSpace'), ctx.obj({ CS1: dnRef }));
+        }
+      },
+    });
+    const report = await validateBytes(await stampBytes(base), { spotColorPolicy: 'preserve' });
+    expect(report.violations.some(
+      (v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('Solidities requires /PrintingOrder'),
+    )).toBe(true);
+  });
+
   it('formatPdfx4Violations는 ruleId, message, objectRef를 포맷한다', () => {
     const msg = formatPdfx4Violations([
       { ruleId: 'V-XMP', message: 'bad xmp', objectRef: 'Catalog/Metadata' },

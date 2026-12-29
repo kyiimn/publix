@@ -104,6 +104,56 @@ const bytesPerSample = (bitsPerComponent: 1 | 8 | 16): number =>
   bitsPerComponent === 16 ? 2 : 1;
 
 /**
+ * Packs uncompressed 1-bit sample values (one value per byte, 0/1) into PDF
+ * MSB-first scanlines. Each row is padded to a byte boundary, and a row holds
+ * `widthPx * componentsPerPixel` bits (ISO 32000-1 §8.9.3 / Table 89).
+ *
+ * @param samples - Row-major sample values; any non-zero value is a 1 bit.
+ * @param widthPx - Image width in pixels.
+ * @param componentsPerPixel - Interleaved components per pixel.
+ * @returns Packed bytes (`ceil(widthPx * componentsPerPixel / 8)` per row).
+ * @throws {Error} When dimensions are invalid or the sample count is not row-aligned.
+ *
+ * @example
+ * ```ts
+ * pack1BitSamples(new Uint8Array([1, 0, 1, 0, 0, 0, 0, 0, 1]), 3, 3);
+ * // [0b10100000, 0b10000000]
+ * ```
+ */
+const pack1BitSamples = (
+  samples: ArrayLike<number>,
+  widthPx: number,
+  componentsPerPixel: number,
+): Uint8Array => {
+  if (!Number.isInteger(widthPx) || widthPx <= 0) {
+    throw new Error(`Invalid 1-bit image width: ${String(widthPx)}`);
+  }
+  if (!Number.isInteger(componentsPerPixel) || componentsPerPixel <= 0) {
+    throw new Error(`Invalid 1-bit component count: ${String(componentsPerPixel)}`);
+  }
+  const rowSamples = widthPx * componentsPerPixel;
+  if (samples.length % rowSamples !== 0) {
+    throw new Error(
+      `1-bit sample count ${samples.length} is not a multiple of row samples ${rowSamples}`,
+    );
+  }
+  const rows = samples.length / rowSamples;
+  const rowBytes = Math.ceil(rowSamples / 8);
+  const out = new Uint8Array(rows * rowBytes);
+  for (let row = 0; row < rows; row += 1) {
+    const inBase = row * rowSamples;
+    const outBase = row * rowBytes;
+    for (let bit = 0; bit < rowSamples; bit += 1) {
+      if (samples[inBase + bit] !== 0) {
+        out[outBase + (bit >> 3)] = (out[outBase + (bit >> 3)] as number)
+          | (1 << (7 - (bit & 7)));
+      }
+    }
+  }
+  return out;
+};
+
+/**
  * Selects the alpha channel used as `/SMask`: the transparency channel when
  * present, otherwise the first alpha channel.
  *
@@ -126,12 +176,14 @@ const selectAlpha = (
  *
  * @param plane - Planar channel data.
  * @param bitsPerComponent - Source bit depth.
- * @returns Big-endian sample bytes (16-bit) or the byte plane verbatim (8/1-bit).
+ * @param widthPx - Image width in pixels (required for 1-bit row packing).
+ * @returns Big-endian sample bytes (16-bit), packed MSB-first rows (1-bit), or the byte plane verbatim (8-bit).
  * @throws This function does not throw.
  */
 const planeToSampleBytes = (
   plane: Uint8Array | Uint16Array,
   bitsPerComponent: 1 | 8 | 16,
+  widthPx: number,
 ): Uint8Array => {
   if (bitsPerComponent === 16) {
     const out = new Uint8Array(plane.length * 2);
@@ -140,6 +192,9 @@ const planeToSampleBytes = (
       view.setUint16(i * 2, plane[i] as number, false);
     }
     return out;
+  }
+  if (bitsPerComponent === 1) {
+    return pack1BitSamples(plane, widthPx, 1);
   }
   return plane instanceof Uint8Array ? plane : new Uint8Array(plane);
 };
@@ -150,6 +205,7 @@ const planeToSampleBytes = (
  *
  * @param planes - Output planes in pixel channel order (PDF ink polarity).
  * @param bitsPerComponent - Source bit depth.
+ * @param widthPx - Image width in pixels (required for 1-bit row packing).
  * @param alpha - Associated alpha channel (when unpremultiplying).
  * @param unpremultiply - True when the source carries associated alpha.
  * @param flattenToPaper - Composite onto paper and quantize to 8 bits.
@@ -159,6 +215,7 @@ const planeToSampleBytes = (
 const buildInterleavedSamples = (
   planes: Array<Uint8Array | Uint16Array>,
   bitsPerComponent: 1 | 8 | 16,
+  widthPx: number,
   alpha: Uint8Array | Uint16Array | undefined,
   unpremultiply: boolean,
   flattenToPaper: boolean,
@@ -167,9 +224,25 @@ const buildInterleavedSamples = (
   // PDF/X-1a forbids 16-bit samples (PDF 1.3/1.4); quantize flattened output to 8-bit.
   const outBits: 1 | 8 | 16 = flattenToPaper ? 8 : bitsPerComponent;
   const maxOut = maxSample(outBits);
-  const width = bytesPerSample(outBits);
   const pixelCount = planes[0]?.length ?? 0;
-  const out = new Uint8Array(pixelCount * planes.length * width);
+  if (outBits === 1) {
+    const bits = new Uint8Array(pixelCount * planes.length);
+    let bitOffset = 0;
+    for (let px = 0; px < pixelCount; px += 1) {
+      const a = alpha?.[px];
+      for (const plane of planes) {
+        let sample = plane[px] as number;
+        if (unpremultiply && a !== undefined) {
+          sample = unpremultiplySample(sample, a, max);
+        }
+        bits[bitOffset] = sample > 0 ? 1 : 0;
+        bitOffset += 1;
+      }
+    }
+    return pack1BitSamples(bits, widthPx, planes.length);
+  }
+  const sampleWidth = bytesPerSample(outBits);
+  const out = new Uint8Array(pixelCount * planes.length * sampleWidth);
   const view = new DataView(out.buffer);
   let offset = 0;
   for (let px = 0; px < pixelCount; px += 1) {
@@ -185,9 +258,9 @@ const buildInterleavedSamples = (
       } else if (unpremultiply && a !== undefined) {
         sample = unpremultiplySample(sample, a, max);
       }
-      if (width === 2) view.setUint16(offset, sample, false);
+      if (sampleWidth === 2) view.setUint16(offset, sample, false);
       else out[offset] = sample;
-      offset += width;
+      offset += sampleWidth;
     }
   }
   return out;
@@ -278,6 +351,7 @@ const straightSpotPlanesForAssociatedAlpha = (
  * @param tone - Tone/density plane (0 = white, max = black).
  * @param inks - Duotone inks (with transfer curves) in channel order.
  * @param bitsPerComponent - Source bit depth.
+ * @param widthPx - Image width in pixels (required for 1-bit row packing).
  * @param alpha - Associated alpha channel (when unpremultiplying).
  * @param unpremultiply - True when the source carries associated alpha.
  * @param flattenToPaper - Composite onto paper and quantize to 8 bits.
@@ -288,6 +362,7 @@ const buildDuotoneSamples = (
   tone: Uint8Array | Uint16Array,
   inks: readonly ParsedDuotoneInk[],
   bitsPerComponent: 1 | 8 | 16,
+  widthPx: number,
   alpha: Uint8Array | Uint16Array | undefined,
   unpremultiply: boolean,
   flattenToPaper: boolean,
@@ -296,8 +371,25 @@ const buildDuotoneSamples = (
   // PDF/X-1a forbids 16-bit samples; flatten output is always 8-bit.
   const outBits: 1 | 8 | 16 = flattenToPaper ? 8 : bitsPerComponent;
   const maxOut = maxSample(outBits);
-  const width = bytesPerSample(outBits);
-  const out = new Uint8Array(tone.length * inks.length * width);
+  if (outBits === 1) {
+    const bits = new Uint8Array(tone.length * inks.length);
+    let bitOffset = 0;
+    for (let px = 0; px < tone.length; px += 1) {
+      let toneSample = tone[px] as number;
+      const a = alpha?.[px];
+      if (unpremultiply && a !== undefined) {
+        toneSample = unpremultiplySample(toneSample, a, max);
+      }
+      const density = toneSample / max;
+      for (const ink of inks) {
+        bits[bitOffset] = evaluateDuotoneCurve(ink.curve, density) > 0 ? 1 : 0;
+        bitOffset += 1;
+      }
+    }
+    return pack1BitSamples(bits, widthPx, inks.length);
+  }
+  const sampleWidth = bytesPerSample(outBits);
+  const out = new Uint8Array(tone.length * inks.length * sampleWidth);
   const view = new DataView(out.buffer);
   let offset = 0;
   for (let px = 0; px < tone.length; px += 1) {
@@ -314,9 +406,9 @@ const buildDuotoneSamples = (
       const sample = Math.round(flattenToPaper
         ? tint * (a === undefined ? 1 : a / max) * maxOut
         : tint * max);
-      if (width === 2) view.setUint16(offset, sample, false);
+      if (sampleWidth === 2) view.setUint16(offset, sample, false);
       else out[offset] = sample;
-      offset += width;
+      offset += sampleWidth;
     }
   }
   return out;
@@ -494,9 +586,9 @@ const resolveInkAlternates = async (
  *
  * Spot colorants carry their effective alternate (Lab for PDF/X-4, CMYK for
  * PDF/X-1a) plus exact CMYK tint weights; process colorants carry no alternate.
- * `/MixingHints /Solidities` is emitted only when known; `/PrintingOrder` is
- * omitted because this emitter has no explicit printing-order information
- * (ISO 15930-7 §6.4.3.4).
+ * `/MixingHints /Solidities` is omitted because this emitter has no explicit
+ * printing-order information and ISO 32000-1 Table 73 requires `/PrintingOrder`
+ * whenever `/Solidities` is present (no fabricated order).
  *
  * @param doc - Target PDF document.
  * @param factory - Colour-space factory.
@@ -513,7 +605,6 @@ const buildDeviceNColorSpace = (
 ): PDFRef => {
   const processNames = new Set<string>(PDF_PROCESS_COLORANT_NAMES);
   const colorants: DeviceNColorant[] = [];
-  const solidities: Record<string, number> = {};
   const resolvedByName = new Map(resolved.map((ink) => [ink.spotName, ink]));
   const order = colorantOrder ?? resolved.map((ink) => ink.spotName);
 
@@ -533,13 +624,12 @@ const buildDeviceNColorSpace = (
       cmyk: ink.cmyk,
       ...(ink.solidity !== undefined && { solidity: ink.solidity }),
     });
-    if (ink.solidity !== undefined) solidities[ink.spotName] = ink.solidity;
   }
 
-  const array = factory.getDeviceNArray({
-    colorants,
-    ...(Object.keys(solidities).length > 0 && { solidities }),
-  });
+  // ISO 32000-1 Table 73: `/Solidities` shall be accompanied by
+  // `/PrintingOrder`. This emitter has no explicit printing order, so emit
+  // neither rather than fabricating one.
+  const array = factory.getDeviceNArray({ colorants });
   return doc.context.register(array);
 };
 
@@ -584,7 +674,9 @@ const embedRasterImage = async (
     if (tone === undefined || inks.length === 0) {
       throw new Error('Duotone raster has no tone plane or ink definitions');
     }
-    sampleBytes = buildDuotoneSamples(tone, inks, bpc, alpha?.data, unpremultiply, flattenToPaper);
+    sampleBytes = buildDuotoneSamples(
+      tone, inks, bpc, width, alpha?.data, unpremultiply, flattenToPaper,
+    );
 
     if (inks.length === 1) {
       const ink = resolved[0];
@@ -651,6 +743,7 @@ const embedRasterImage = async (
     sampleBytes = buildInterleavedSamples(
       orderedPlanes,
       bpc,
+      width,
       alpha?.data,
       unpremultiplyForSamples,
       flattenToPaper,
@@ -671,7 +764,7 @@ const embedRasterImage = async (
   let smaskRef: PDFRef | undefined;
   if (!flattenToPaper && alpha !== undefined) {
     const smaskStream = doc.context.flateStream(
-      planeToSampleBytes(alpha.data, bpc),
+      planeToSampleBytes(alpha.data, bpc, width),
       {
         Type: 'XObject',
         Subtype: 'Image',

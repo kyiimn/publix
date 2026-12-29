@@ -17,9 +17,15 @@ import {
   PDFRawStream,
   PDFRef,
   PDFStream,
+  decodePDFRawStream,
 } from 'pdf-lib';
 import { createLogger, type LabColor, type SpotAlternateSpec } from '@publix/core';
-import { readSpotRasterMetadata, srgbToLabD50 } from '@publix/imaging';
+import {
+  getStandardSrgbIccProfile,
+  inspectIccProfile,
+  readSpotRasterMetadata,
+  srgbToLabD50,
+} from '@publix/imaging';
 import type { PrintPostData } from 'layout-element/engine';
 import type { RealImageInfo } from '../types.js';
 import { decodePdfName } from '../pdf-object-tree.js';
@@ -87,6 +93,25 @@ const resolveFunctionC1 = (doc: PDFDocument, raw: unknown): number[] | undefined
 };
 
 /**
+ * Decodes a PDF stream's profile bytes, handling FlateDecode and other
+ * pdf-lib-supported filters.
+ *
+ * @param stream - Raw or logical PDF stream.
+ * @returns Decoded bytes, or `undefined` when the stream cannot be decoded.
+ * @throws This function does not catch caller errors; it returns `undefined` on failure.
+ */
+const readPdfStreamBytes = (stream: PDFRawStream | PDFStream): Uint8Array | undefined => {
+  try {
+    if (stream instanceof PDFRawStream) {
+      return decodePDFRawStream(stream).decode();
+    }
+    return stream.getContents();
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * Converts a PDF alternate-space descriptor and tint transform into a
  * {@link SpotAlternateSpec}.
  *
@@ -134,6 +159,11 @@ const resolvePdfAlternate = (
       };
     }
     if (name === 'DeviceRGB') {
+      // PDF DeviceRGB is device-dependent; warn that the sRGB D50 conversion
+      // is an explicit assumption rather than an embedded-profile transform.
+      logger.warn('collectPlacedArtworks: DeviceRGB Separation alternate assumed sRGB for Lab conversion', {
+        spotName,
+      });
       const values = c1.length >= 3 ? c1 : [0, 0, 0];
       return {
         model: 'lab',
@@ -184,6 +214,47 @@ const resolvePdfAlternate = (
           };
         }
         if (channels === 3 && values.length >= 3) {
+          const profileBytes = readPdfStreamBytes(stream);
+          if (profileBytes === undefined) {
+            logger.warn('collectPlacedArtworks: skipping 3-channel ICCBased alternate with unreadable embedded ICC profile', {
+              spotName,
+            });
+            return skip();
+          }
+          let profileInfo: ReturnType<typeof inspectIccProfile>;
+          try {
+            profileInfo = inspectIccProfile(profileBytes, { allowNewerVersion: true });
+          } catch (error) {
+            logger.warn('collectPlacedArtworks: skipping 3-channel ICCBased alternate with invalid/unverified ICC profile', {
+              spotName,
+              error: error instanceof Error ? error.message : String(error),
+            });
+            return skip();
+          }
+          if (profileInfo.colorSpace === 'Lab ') {
+            const lab: LabColor = {
+              l: values[0] ?? 0,
+              a: values[1] ?? 0,
+              b: values[2] ?? 0,
+            };
+            return { model: 'lab', lab };
+          }
+          if (profileInfo.colorSpace !== 'RGB ') {
+            logger.warn('collectPlacedArtworks: skipping 3-channel ICCBased alternate with non-RGB/non-Lab ICC profile', {
+              spotName,
+              colorSpace: profileInfo.colorSpace,
+            });
+            return skip();
+          }
+          const standardSrgb = getStandardSrgbIccProfile();
+          const isStandardSrgb = profileBytes.length === standardSrgb.length
+            && profileBytes.every((byte, index) => byte === standardSrgb[index]);
+          if (!isStandardSrgb) {
+            logger.warn('collectPlacedArtworks: skipping 3-channel ICCBased alternate with non-sRGB/unverified RGB ICC profile', {
+              spotName,
+            });
+            return skip();
+          }
           return {
             model: 'lab',
             lab: srgbToLabD50({
@@ -351,6 +422,33 @@ const scanPostScriptSpots = (bytes: Uint8Array): PlacedArtworkSpotSummary[] => {
       alternate,
       sourceFormat: 'eps',
     });
+  }
+  // Detect unsupported PostScript DeviceN and non-simple tint transforms so
+  // spots are never silently omitted from the placed-artwork summary.
+  if (/\/DeviceN\b/.test(text)) {
+    const namesMatch = /\/DeviceN\s*\[([^\]]*)\]/.exec(text);
+    const colorants = namesMatch?.[1]
+      ?.split(/\s+/)
+      .map((token) => token.trim())
+      .filter((token) => token.startsWith('/'))
+      .map((token) => decodePdfName(token.slice(1))) ?? [];
+    const covered = new Set(summaries.map((summary) => summary.spotName));
+    const unresolved = colorants.filter((name) => name.length > 0 && !covered.has(name));
+    logger.warn(
+      'collectPlacedArtworks: PostScript DeviceN color space uses an unsupported/aggregate tint transform; verify per-colorant spot definitions',
+      { colorants: unresolved.length > 0 ? unresolved : colorants },
+    );
+  }
+  const separationMatches = [...text.matchAll(/\/Separation\b/g)];
+  const simpleSeparationCount = [...text.matchAll(regex)].length;
+  if (separationMatches.length > simpleSeparationCount) {
+    logger.warn(
+      'collectPlacedArtworks: skipping PostScript /Separation with a non-simple or unsupported tintTransform; per-spot metadata may be incomplete',
+      {
+        totalSeparations: separationMatches.length,
+        parsedSimpleSeparations: simpleSeparationCount,
+      },
+    );
   }
   return summaries;
 };
