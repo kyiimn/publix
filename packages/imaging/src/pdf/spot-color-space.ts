@@ -721,6 +721,8 @@ export const createPdfColorSpaceFactory = (
 
       if (hasOrder || hasSolidities) {
         const mixingHints = PDFDict.withContext(doc.context);
+        const pendingOrderPairs: string[] = [];
+        const pendingSolidities: Array<[string, number]> = [];
         if (hasOrder) {
           const seenOrder = new Set<string>();
           for (const name of printingOrder) {
@@ -746,11 +748,7 @@ export const createPdfColorSpaceFactory = (
                   'Conflicting /PrintingOrder across DeviceN MixingHints in the same PDF/X-4 document (ISO 15930-7 §6.4.3.4)',
                 );
               }
-            }
-          }
-          for (let i = 0; i < printingOrder.length; i += 1) {
-            for (let j = i + 1; j < printingOrder.length; j += 1) {
-              recordedPrintingOrderPairs.add(`${printingOrder[i]!}\0${printingOrder[j]!}`);
+              pendingOrderPairs.push(`${first}\0${second}`);
             }
           }
           mixingHints.set(
@@ -773,7 +771,7 @@ export const createPdfColorSpaceFactory = (
                 `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
               );
             }
-            recordedSolidities.set(name, value);
+            pendingSolidities.push([name, value]);
             soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
           }
           if (!hasOrder) {
@@ -785,6 +783,13 @@ export const createPdfColorSpaceFactory = (
             );
           }
           mixingHints.set(PDFName.of('Solidities'), soliditiesDict);
+        }
+        // Commit document-wide MixingHints state atomically only after all validation passes.
+        for (const pair of pendingOrderPairs) {
+          recordedPrintingOrderPairs.add(pair);
+        }
+        for (const [name, value] of pendingSolidities) {
+          recordedSolidities.set(name, value);
         }
         attributesDict.set(PDFName.of('MixingHints'), mixingHints);
       }

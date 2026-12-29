@@ -1067,4 +1067,37 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     expect(() => buildDeviceNTintTransformPs([[-0.5, 0, 0, 0]])).toThrow(RangeError);
     expect(() => buildDeviceNTintTransformPs([[2, 0, 0, 0]])).toThrow(RangeError);
   });
+
+  it('does not pollute factory MixingHints state when getDeviceNArray throws (P16-R1)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const colorants = [
+      { name: 'SpotA', type: 'spot' as const, alternate: alt },
+      { name: 'SpotB', type: 'spot' as const, alternate: alt },
+    ];
+
+    // 1) Solidities without PrintingOrder fails — must not record SpotA: 0.2
+    expect(() =>
+      factory.getDeviceNArray({ colorants, solidities: { SpotA: 0.2 } }),
+    ).toThrow(/requires \/PrintingOrder/);
+
+    // 2) Second solidity out of range fails — must not record printingOrder or SpotA: 0.2
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants,
+        printingOrder: ['SpotA', 'SpotB'],
+        solidities: { SpotA: 0.2, SpotB: 2.5 },
+      }),
+    ).toThrow(RangeError);
+
+    // 3) Subsequent valid call with reversed order and different solidity must succeed cleanly
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants,
+        printingOrder: ['SpotB', 'SpotA'],
+        solidities: { SpotA: 0.8, SpotB: 0.4 },
+      }),
+    ).not.toThrow();
+  });
 });
