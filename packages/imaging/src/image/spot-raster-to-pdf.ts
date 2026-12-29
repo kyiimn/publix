@@ -171,14 +171,15 @@ const selectAlpha = (
 /**
  * Serializes a single planar channel into PDF sample bytes.
  *
- * 8-bit/1-bit planes are already byte-aligned; 16-bit planes are emitted as
+ * 8-bit planes are already byte-aligned; 1-bit planes are row-major MSB-first
+ * bit-packed (padded to byte boundary per row); 16-bit planes are emitted as
  * 2-byte big-endian samples per the PDF image sample encoding.
  *
  * @param plane - Planar channel data.
  * @param bitsPerComponent - Source bit depth.
  * @param widthPx - Image width in pixels (required for 1-bit row packing).
  * @returns Big-endian sample bytes (16-bit), packed MSB-first rows (1-bit), or the byte plane verbatim (8-bit).
- * @throws This function does not throw.
+ * @throws {RangeError|Error} If `bitsPerComponent === 1` and `widthPx` is invalid or `plane.length` is not a multiple of `widthPx`.
  */
 const planeToSampleBytes = (
   plane: Uint8Array | Uint16Array,

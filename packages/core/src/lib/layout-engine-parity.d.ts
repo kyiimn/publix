@@ -11,6 +11,10 @@ declare module '@layout-engine/color-resolver.js' {
     isSpot(name: string): boolean;
     getPrintColorSpec(name: string, options?: Record<string, unknown>): { kind: string };
   }
+  export const combineSubtractiveTintPercent: (
+    existingTint: number,
+    addedTint: number,
+  ) => number;
 }
 
 declare module '@layout-engine/tint.js' {

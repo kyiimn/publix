@@ -6,8 +6,15 @@ import {
   type CMYKColorSet,
 } from './color-swatch.js';
 import { isSpotSwatch, validateSwatchGraph } from './color-swatch-graph.js';
-import { clampTintPercent, clampUnitTint } from './cmyk-percent.js';
-import { ColorResolver } from '@layout-engine/color-resolver.js';
+import {
+  clampTintPercent,
+  clampUnitTint,
+  combineSubtractiveCoverage,
+} from './cmyk-percent.js';
+import {
+  ColorResolver,
+  combineSubtractiveTintPercent,
+} from '@layout-engine/color-resolver.js';
 import {
   clampTintPercent as layoutClampTintPercent,
   clampUnitTint as layoutClampUnitTint,
@@ -123,6 +130,22 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     ];
     for (const input of unitInputs) {
       expect(Object.is(layoutClampUnitTint(input), clampUnitTint(input))).toBe(true);
+    }
+  });
+
+  it('matches combineSubtractiveTintPercent with core combineSubtractiveCoverage (WU-14.1-03)', () => {
+    const pairs: Array<[number, number]> = [
+      [0, 0],
+      [60, 60],
+      [100, 30],
+      [Number.NaN, 50],
+      [150, -10],
+    ];
+    for (const [a, b] of pairs) {
+      const normalizedA = clampTintPercent(a) / 100;
+      const normalizedB = clampTintPercent(b) / 100;
+      const expected = combineSubtractiveCoverage([normalizedA, normalizedB]) * 100;
+      expect(combineSubtractiveTintPercent(a, b)).toBeCloseTo(expected, 10);
     }
   });
 });

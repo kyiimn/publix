@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import { getStandardSrgbIccProfile, srgbToLabD50 } from '@publix/imaging';
 import type { PrintPostData } from 'layout-element/engine';
@@ -158,5 +158,77 @@ describe('collectPlacedArtworks — inline PostScript Separation arity', () => {
     const summaries = await collectFile('latin1-name.eps', file);
     expect(summaries.map((s) => s.spotName)).toEqual(['Café']);
     expect(summaries[0]?.spotName).not.toContain('\uFFFD');
+  });
+
+  it('warns on EPS /DeviceRGB assumptions and scans all /DeviceN arrays including tight brackets (WU-14.1-11)', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const file = join(tempDir, 'devicen-and-rgb.eps');
+      const eps = [
+        '%!PS-Adobe-3.0 EPSF-3.0',
+        '/RgbOnly { [ /Separation /CustomSpot /DeviceRGB { pop 1 0 0 } ] setcolorspace } bind def',
+        '/Dn1 { [ /DeviceN [/SpotA/SpotB] /DeviceCMYK { pop 0 0 0 0 } ] setcolorspace } bind def',
+        '/Dn2 { [ /DeviceN [ /SpotC /SpotA ] /DeviceCMYK { pop 0 0 0 0 } ] setcolorspace } bind def',
+      ].join('\n');
+      await writeFile(file, eps, 'latin1');
+
+      const summaries = await collectFile('devicen-and-rgb.eps', file);
+      expect(summaries.map((s) => s.spotName)).toEqual(['CustomSpot']);
+      const allWarnings = warnSpy.mock.calls.map((args) => JSON.stringify(args)).join('\n');
+      expect(allWarnings).toContain('assuming sRGB for EPS /Separation DeviceRGB alternate');
+      expect(allWarnings).toContain('SpotA');
+      expect(allWarnings).toContain('SpotB');
+      expect(allWarnings).toContain('SpotC');
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+});
+
+describe('collectPlacedArtworks — verified sRGB ICC profile matching (WU-14.1-10)', () => {
+  it('accepts sRGB ICC with modified header metadata and rejects spoofed Display P3 primaries', async () => {
+    const base = new Uint8Array(getStandardSrgbIccProfile());
+    const modifiedHeader = new Uint8Array(base);
+    // Change header creation timestamp bytes (offset 24..27) and creator (offset 80..83)
+    modifiedHeader[24] = 0x07;
+    modifiedHeader[25] = 0xe9;
+    modifiedHeader[80] = 0x54; // 'T'
+    modifiedHeader[81] = 0x45; // 'E'
+    modifiedHeader[82] = 0x53; // 'S'
+    modifiedHeader[83] = 0x54; // 'T'
+
+    const spoofed = new Uint8Array(base);
+    // Locate rXYZ tag and overwrite its X value with Display P3 (~0.5151)
+    const view = new DataView(spoofed.buffer, spoofed.byteOffset, spoofed.byteLength);
+    const tagCount = view.getUint32(128, false);
+    for (let i = 0; i < tagCount; i += 1) {
+      const rec = 132 + i * 12;
+      const sig = String.fromCharCode(
+        spoofed[rec] ?? 0,
+        spoofed[rec + 1] ?? 0,
+        spoofed[rec + 2] ?? 0,
+        spoofed[rec + 3] ?? 0,
+      );
+      if (sig === 'rXYZ') {
+        const offset = view.getUint32(rec + 4, false);
+        view.setInt32(offset + 8, Math.round(0.5151 * 65536), false);
+      }
+    }
+
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const modStreamRef = ctx.register(ctx.flateStream(modifiedHeader, { N: 3 }));
+    const spoofStreamRef = ctx.register(ctx.flateStream(spoofed, { N: 3 }));
+    const tintRef = ctx.register(ctx.obj({ FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0], C1: [1, 0, 0] }));
+    const modSepRef = ctx.register(ctx.obj(['Separation', 'ModSrgbSpot', ['ICCBased', modStreamRef], tintRef]));
+    const spoofSepRef = ctx.register(ctx.obj(['Separation', 'SpoofedP3Spot', ['ICCBased', spoofStreamRef], tintRef]));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: modSepRef, CS2: spoofSepRef } }));
+    const file = join(tempDir, 'srgb-header-and-spoof.pdf');
+    await writeFile(file, await doc.save({ useObjectStreams: false }));
+
+    const summaries = await collectFile('srgb-header-and-spoof.pdf', file);
+    expect(summaries.map((s) => s.spotName)).toEqual(['ModSrgbSpot']);
+    expect(summaries[0]?.alternate.model).toBe('lab');
   });
 });

@@ -78,11 +78,11 @@ bool KeyEqualsName(QPDFObjectHandle dict, const char* key, const char* name) {
   return v.isName() && v.getName() == name;
 }
 
-bool IsAllowedTransferValue(QPDFObjectHandle v) {
+bool IsAllowedTransferValue(QPDFObjectHandle v, bool allow_default) {
   if (!v.isInitialized() || v.isNull()) return true;
   if (!v.isName()) return false;
   const std::string name = v.getName();
-  return name == "/Identity" || name == "/Default";
+  return name == "/Identity" || (allow_default && name == "/Default");
 }
 
 bool ValidateExtGStateTransfers(QPDFObjectHandle gs, std::string* err) {
@@ -90,7 +90,8 @@ bool ValidateExtGStateTransfers(QPDFObjectHandle gs, std::string* err) {
   for (const char* key : {"/TR", "/TR2"}) {
     if (!gs.hasKey(key)) continue;
     QPDFObjectHandle v = gs.getKey(key);
-    if (!IsAllowedTransferValue(v)) {
+    const bool allow_default = std::string_view(key) == "/TR2";
+    if (!IsAllowedTransferValue(v, allow_default)) {
       if (err != nullptr) {
         *err = "PDF/X-1a forbids non-identity ExtGState " + std::string(key) +
                " transfer functions (ISO 15930-1:2001 §6.5)";

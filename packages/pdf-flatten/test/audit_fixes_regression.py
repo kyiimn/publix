@@ -3276,7 +3276,102 @@ def main() -> int:
         )
         print("PASS [P14-9] WU-14-09: duplicate DeviceN colorants rejected fail-closed")
 
-        print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 / 13.1 / 14 REGRESSION CHECKS PASSED")
+        # [P14.1-1] Hex-escaped `/Separation /#4eone` and `/N#6fn#65` must be
+        # recognized as `/None` no-op plates without knocking out backdrop CMYK.
+        for label, escaped_name in (("hex_4eone", b"/#4eone"), ("hex_N6fn65", b"/N#6fn#65")):
+            pdf_p141_1 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CSN 5 0 R >> "
+                b"/ExtGState << /GS1 6 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(
+                    b"0 1 0 0 k 0 0 100 100 re f\n"
+                    b"q /GS1 gs /CSN cs 1 scn 20 20 60 60 re f Q\n"
+                ),
+                b"[/Separation " + escaped_name + b" /DeviceCMYK 7 0 R]",
+                b"<< /Type /ExtGState /ca 0.5 >>",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+            ])
+            r_p141_1, out_p141_1 = run_flatten(
+                bin_path, tmp, f"p141_{label}", pdf_p141_1,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r_p141_1.returncode == 0, f"P14.1-1 {label} failed: {r_p141_1.stderr}"
+            q_p141_1 = to_qdf(tmp, f"p141_{label}", out_p141_1)
+            assert b"/Separation /None" not in q_p141_1, (
+                f"P14.1-1 {label}: emitted /Separation /None plate"
+            )
+            tif_p141_1 = os.path.join(tmp, f"p141_{label}.tif")
+            subprocess.run(
+                ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc",
+                 "-r72", f"-sOutputFile={tif_p141_1}", out_p141_1],
+                check=True,
+                capture_output=True,
+            )
+            im_p141_1 = Image.open(tif_p141_1).convert("CMYK")
+            cx, cy = im_p141_1.size[0] // 2, im_p141_1.size[1] // 2
+            cmyk_center = im_p141_1.getpixel((cx, cy))
+            assert cmyk_center[1] == 255, (
+                f"P14.1-1 {label}: backdrop Magenta knocked out at center: {cmyk_center}"
+            )
+        print("PASS [P14.1-1] WU-14.1-05: hex-escaped /Separation /None does not knock out backdrop")
+
+        # [P14.1-2] Duplicate /DeviceN inside a Form XObject /Resources must fail closed.
+        for label, names in (("dup", b"[/SpotA /SpotA]"), ("esc_dup", b"[/SpotA /Spot#41]")):
+            form_stream = stream_obj(
+                b"q /CS1 cs 0.5 scn 10 10 50 50 re f Q\n",
+                b"/Type /XObject /Subtype /Form /BBox [0 0 100 100] "
+                b"/Resources << /ColorSpace << /CS1 6 0 R >> >>",
+            )
+            pdf_p141_2 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /XObject << /Fm1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"q /Fm1 Do Q\n"),
+                form_stream,
+                b"[/DeviceN " + names + b" /DeviceCMYK 7 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+            ])
+            r_p141_2, _ = run_flatten(
+                bin_path, tmp, f"p141_form_devicen_{label}", pdf_p141_2,
+                extra_args=["--spot-policy", "preserve"],
+            )
+            assert r_p141_2.returncode != 0, (
+                f"P14.1-2 {label}: Form XObject duplicate DeviceN was accepted"
+            )
+            assert "DeviceN" in r_p141_2.stderr and "duplicate" in r_p141_2.stderr.lower(), (
+                f"P14.1-2 {label}: unexpected error: {r_p141_2.stderr!r}"
+            )
+        print("PASS [P14.1-2] WU-14.1-06: Form XObject duplicate DeviceN rejected fail-closed")
+
+        # [P14.1-3] ISO 32000-1 Table 58: /TR /Default is rejected; /TR /Identity /TR2 /Default is accepted.
+        pdf_p141_3_bad = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q /GS1 gs 0 1 0 0 k 10 10 50 50 re f Q\n"),
+            b"<< /Type /ExtGState /TR /Default >>",
+        ])
+        r_p141_3_bad, _ = run_flatten(bin_path, tmp, "p141_tr_default_bad", pdf_p141_3_bad)
+        assert r_p141_3_bad.returncode != 0, "P14.1-3: /TR /Default was accepted"
+        pdf_p141_3_ok = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q /GS1 gs 0 1 0 0 k 10 10 50 50 re f Q\n"),
+            b"<< /Type /ExtGState /TR /Identity /TR2 /Default >>",
+        ])
+        r_p141_3_ok, _ = run_flatten(bin_path, tmp, "p141_tr2_default_ok", pdf_p141_3_ok)
+        assert r_p141_3_ok.returncode == 0, (
+            f"P14.1-3: /TR /Identity /TR2 /Default was rejected: {r_p141_3_ok.stderr!r}"
+        )
+        print("PASS [P14.1-3] WU-14.1-07: /TR /Default rejected while /TR2 /Default accepted")
+
+        print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 / 12.1 / 13 / 13.1 / 14 / 14.1 REGRESSION CHECKS PASSED")
     return 0
 
 

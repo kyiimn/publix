@@ -12,9 +12,13 @@
 #include <array>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace pdf_flatten {
+
+/// Decodes `#XX` hex escapes in a PDF name (e.g. `PANTONE#20185#20C` -> `PANTONE 185 C`).
+std::string UnescapePdfName(std::string_view name);
 
 struct Pt {
   double x = 0.0;

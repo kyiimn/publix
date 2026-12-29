@@ -760,3 +760,13 @@ pnpm --dir packages/pdf-renderer test
 | WU-14-17 (등록색 explicitMode 타입) | ✅ | `color-swatch.ts` `PrintColorSpec`의 `registration` 변형에 선택적 `overprintMode?: 0 | 1`을 추가해 renderer `resolve-ink-plan.ts`가 `spec.overprintMode`를 보존할 수 있도록 계약 보강(layout `color.type.ts` 대칭). |
 | WU-14-23 (`A-07` 패리티) | ✅ | Core ↔ layout 예약어/시스템 스와치/tint 패리티 계약 유지; `cross-package-ssot-parity.test.ts` 3 tests PASS. |
 | 검증 | ✅ | core `tsc --noEmit` exit 0; **14 files / 104 tests PASS**; imaging `tsc --noEmit` exit 0; renderer `tsc --noEmit` exit 0. |
+
+### 7.28 별색 패치 14.1 로그 — 2026-12-29 (WU-14.1-03 교차 패키지 감산 합성 패리티)
+
+> **기준선:** 메인 `19a9559` / 서브모듈 `5529ba0`(layout-element). Core 제품 코드 변경 없이 교차 패키지 동등성 계약 테스트(`cross-package-ssot-parity.test.ts`, `layout-engine-parity.d.ts`)만 보강했다.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-14.1-03 (`combineSubtractiveTintPercent` ↔ `combineSubtractiveCoverage`) | ✅ | `packages/core/src/lib/layout-engine-parity.d.ts`에 `combineSubtractiveTintPercent` 선언을 추가하고, `packages/core/src/lib/cross-package-ssot-parity.test.ts`에 `(0,0)`, `(60,60)`, `(100,30)`, `(NaN,50)`, `(150,-10)` 동등성 검증 케이스를 추가. |
+| 검증 | ✅ | core `tsc --noEmit` exit 0; **14 files / 105 tests PASS**. |
+| Git | ℹ️ | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음(미커밋 작업 트리 유지). |

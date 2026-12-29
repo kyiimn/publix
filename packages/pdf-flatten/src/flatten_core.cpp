@@ -9,12 +9,32 @@
 #include "flatten_core.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <set>
+#include <string_view>
 #include <utility>
 
 namespace pdf_flatten {
+
+std::string UnescapePdfName(std::string_view name) {
+  std::string out;
+  out.reserve(name.size());
+  for (size_t i = 0; i < name.size(); ++i) {
+    if (name[i] == '#' && i + 2 < name.size() &&
+        std::isxdigit(static_cast<unsigned char>(name[i + 1])) &&
+        std::isxdigit(static_cast<unsigned char>(name[i + 2]))) {
+      const std::string hex(name.substr(i + 1, 2));
+      out.push_back(static_cast<char>(std::strtol(hex.c_str(), nullptr, 16)));
+      i += 2;
+    } else {
+      out.push_back(name[i]);
+    }
+  }
+  return out;
+}
 
 void FlattenCurveSdk(const Pt &p0, const Pt &p1, const Pt &p2, const Pt &p3,
                      float tol, int depth, std::vector<Pt> *out) {
@@ -751,7 +771,7 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
   // `/None` spot paint as a no-op rather than allowing it to allocate a
   // `/None` separation or alter backdrop_alpha.
   auto is_none_name = [](const std::string &name) {
-    return name == "None" || name == "N#6fne" || name == "N#6Fne";
+    return UnescapePdfName(name) == "None";
   };
   auto is_pure_none_spot = [&](const PaintObj &o) {
     if (o.space != Space::kDeviceN || o.has_process) return false;

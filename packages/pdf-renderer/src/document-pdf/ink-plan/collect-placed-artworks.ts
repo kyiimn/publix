@@ -33,6 +33,134 @@ import type { PlacedArtworkSpotSummary } from './resolve-ink-plan.js';
 
 const logger = createLogger('CollectPlacedArtworks');
 
+const SRGB_D50_PRIMARIES: Readonly<Record<'rXYZ' | 'gXYZ' | 'bXYZ', readonly [number, number, number]>> = {
+  rXYZ: [0.436, 0.222, 0.014],
+  gXYZ: [0.385, 0.717, 0.097],
+  bXYZ: [0.143, 0.061, 0.714],
+};
+const SRGB_PRIMARY_TOLERANCE = 0.01;
+const ICC_TAG_TABLE_OFFSET = 128;
+const ICC_TAG_RECORD_SIZE = 12;
+
+const readIccSig = (bytes: Uint8Array, offset: number): string =>
+  String.fromCharCode(
+    bytes[offset] ?? 0,
+    bytes[offset + 1] ?? 0,
+    bytes[offset + 2] ?? 0,
+    bytes[offset + 3] ?? 0,
+  );
+
+const readIccTagMap = (
+  bytes: Uint8Array,
+): Map<string, { offset: number; length: number }> => {
+  const map = new Map<string, { offset: number; length: number }>();
+  if (bytes.byteLength < ICC_TAG_TABLE_OFFSET + 4) return map;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tagCount = view.getUint32(ICC_TAG_TABLE_OFFSET, false);
+  const tableEnd = ICC_TAG_TABLE_OFFSET + 4 + tagCount * ICC_TAG_RECORD_SIZE;
+  if (tableEnd > bytes.byteLength) return map;
+  for (let i = 0; i < tagCount; i += 1) {
+    const rec = ICC_TAG_TABLE_OFFSET + 4 + i * ICC_TAG_RECORD_SIZE;
+    const sig = readIccSig(bytes, rec);
+    const offset = view.getUint32(rec + 4, false);
+    const length = view.getUint32(rec + 8, false);
+    if (offset + length <= bytes.byteLength) {
+      map.set(sig, { offset, length });
+    }
+  }
+  return map;
+};
+
+const readIccDescStrings = (
+  bytes: Uint8Array,
+  tag: { offset: number; length: number },
+): string[] => {
+  if (tag.length < 12) return [];
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const typeSig = readIccSig(bytes, tag.offset);
+  if (typeSig === 'desc') {
+    const asciiLen = view.getUint32(tag.offset + 8, false);
+    if (asciiLen === 0 || 12 + asciiLen > tag.length) return [];
+    const end = tag.offset + 12 + asciiLen;
+    let text = '';
+    for (let i = tag.offset + 12; i < end; i += 1) {
+      const code = bytes[i] ?? 0;
+      if (code === 0) break;
+      text += String.fromCharCode(code);
+    }
+    return [text];
+  }
+  if (typeSig === 'mluc' && tag.length >= 16) {
+    const recordCount = view.getUint32(tag.offset + 8, false);
+    const recordSize = view.getUint32(tag.offset + 12, false);
+    if (recordSize < 12) return [];
+    const out: string[] = [];
+    for (let i = 0; i < recordCount; i += 1) {
+      const rec = tag.offset + 16 + i * recordSize;
+      if (rec + 12 > tag.offset + tag.length) break;
+      const strLen = view.getUint32(rec + 4, false);
+      const strOff = view.getUint32(rec + 8, false);
+      if (strOff + strLen > tag.length || strLen % 2 !== 0) continue;
+      let text = '';
+      for (let j = 0; j < strLen; j += 2) {
+        const unit = view.getUint16(tag.offset + strOff + j, false);
+        if (unit === 0) break;
+        text += String.fromCharCode(unit);
+      }
+      out.push(text);
+    }
+    return out;
+  }
+  return [];
+};
+
+const readIccXyz = (
+  bytes: Uint8Array,
+  tag: { offset: number; length: number },
+): [number, number, number] | undefined => {
+  if (tag.length < 20 || readIccSig(bytes, tag.offset) !== 'XYZ ') return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return [
+    view.getInt32(tag.offset + 8, false) / 65536,
+    view.getInt32(tag.offset + 12, false) / 65536,
+    view.getInt32(tag.offset + 16, false) / 65536,
+  ];
+};
+
+const isVerifiedSrgbIccProfile = (profileBytes: Uint8Array): boolean => {
+  const standardSrgb = getStandardSrgbIccProfile();
+  if (
+    profileBytes.length === standardSrgb.length
+    && profileBytes.every((byte, index) => byte === standardSrgb[index])
+  ) {
+    return true;
+  }
+  const tags = readIccTagMap(profileBytes);
+  const descTag = tags.get('desc');
+  if (descTag === undefined) return false;
+  const descStrings = readIccDescStrings(profileBytes, descTag);
+  const hasSrgbDesc = descStrings.some((raw) => {
+    const normalized = raw.toLowerCase().trim().replace(/\s+/g, ' ');
+    return normalized === 'srgb'
+      || normalized.includes('srgb iec61966-2.1')
+      || /\bsrgb\b/.test(normalized);
+  });
+  if (!hasSrgbDesc) return false;
+  for (const tagName of ['rXYZ', 'gXYZ', 'bXYZ'] as const) {
+    const tag = tags.get(tagName);
+    if (tag === undefined) return false;
+    const xyz = readIccXyz(profileBytes, tag);
+    if (xyz === undefined) return false;
+    const expected = SRGB_D50_PRIMARIES[tagName];
+    for (let i = 0; i < 3; i += 1) {
+      if (Math.abs((xyz[i] ?? 0) - (expected[i] ?? 0)) > SRGB_PRIMARY_TOLERANCE) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
 /** Extensions whose spot metadata can be collected from placed artworks. */
 const SUPPORTED_EXTENSIONS: ReadonlySet<string> = new Set([
   '.pdf',
@@ -246,10 +374,7 @@ const resolvePdfAlternate = (
             });
             return skip();
           }
-          const standardSrgb = getStandardSrgbIccProfile();
-          const isStandardSrgb = profileBytes.length === standardSrgb.length
-            && profileBytes.every((byte, index) => byte === standardSrgb[index]);
-          if (!isStandardSrgb) {
+          if (!isVerifiedSrgbIccProfile(profileBytes)) {
             logger.warn('collectPlacedArtworks: skipping 3-channel ICCBased alternate with non-sRGB/unverified RGB ICC profile', {
               spotName,
             });
@@ -402,6 +527,9 @@ const scanPostScriptSpots = (bytes: Uint8Array): PlacedArtworkSpotSummary[] => {
         },
       };
     } else if (space === 'DeviceRGB') {
+      logger.warn('collectPlacedArtworks: assuming sRGB for EPS /Separation DeviceRGB alternate', {
+        spotName,
+      });
       alternate = {
         model: 'lab',
         lab: srgbToLabD50({
@@ -425,18 +553,27 @@ const scanPostScriptSpots = (bytes: Uint8Array): PlacedArtworkSpotSummary[] => {
   }
   // Detect unsupported PostScript DeviceN and non-simple tint transforms so
   // spots are never silently omitted from the placed-artwork summary.
-  if (/\/DeviceN\b/.test(text)) {
-    const namesMatch = /\/DeviceN\s*\[([^\]]*)\]/.exec(text);
-    const colorants = namesMatch?.[1]
-      ?.split(/\s+/)
-      .map((token) => token.trim())
-      .filter((token) => token.startsWith('/'))
-      .map((token) => decodePdfName(token.slice(1))) ?? [];
+  const deviceNMatches = [...text.matchAll(/\/DeviceN\s*\[([^\]]*)\]/g)];
+  if (deviceNMatches.length > 0) {
+    const colorants: string[] = [];
+    for (const match of deviceNMatches) {
+      const body = match[1] ?? '';
+      for (const nameMatch of body.matchAll(/\/([^\s/[\]()<>%{}]+)/g)) {
+        const decoded = decodePdfName(nameMatch[1] ?? '');
+        if (decoded.length > 0) colorants.push(decoded);
+      }
+    }
+    const uniqueColorants = [...new Set(colorants)];
     const covered = new Set(summaries.map((summary) => summary.spotName));
-    const unresolved = colorants.filter((name) => name.length > 0 && !covered.has(name));
+    const unresolved = uniqueColorants.filter((name) => !covered.has(name));
     logger.warn(
       'collectPlacedArtworks: PostScript DeviceN color space uses an unsupported/aggregate tint transform; verify per-colorant spot definitions',
-      { colorants: unresolved.length > 0 ? unresolved : colorants },
+      { colorants: unresolved.length > 0 ? unresolved : uniqueColorants },
+    );
+  } else if (/\/DeviceN\b/.test(text)) {
+    logger.warn(
+      'collectPlacedArtworks: PostScript DeviceN color space uses an unsupported/aggregate tint transform; verify per-colorant spot definitions',
+      { colorants: [] },
     );
   }
   const separationMatches = [...text.matchAll(/\/Separation\b/g)];
