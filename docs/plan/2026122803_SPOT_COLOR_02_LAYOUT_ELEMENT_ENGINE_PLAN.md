@@ -675,3 +675,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
 | 전체 검증 | ✅ | layout tsc 0 / **130 files / 1,441 tests PASS**; core tsc 0 / **14 files / 104 tests PASS** |
 | Git | ✅ | 서브모듈 단독 커밋 `b941ef4`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 13.1 로그 반영. |
+
+### 6.11.19 별색 패치 13.2 로그 — 2026-12-29 (WU-13.2-01~05, layout-element)
+
+> **기준선:** 서브모듈 `b941ef4` → 최종 `ccb50f9` (`Patch 13.2: unify optimistic edit preview paint resolution and outline thickness hierarchy`). Core/ACB(`2026122802`)·PDF/flatten/imaging(`2026122804`) 변경 없음. 메인 후속 커밋에 서브모듈 포인터와 Patch 13.2 로그 반영.
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-13.2-01 (`MEDIUM`) | ✅ 완료 | `text-edit-controller.ts` `_applyOptimisticInlineOverrides`가 `declaredTextStyle`/`inheritStyle`과 `resolveTextRunPaint`를 사용해 채움·외곽선 `overprint` 활성 상태를 계산하고 `inlineStyle` 부재 시에도 `data-overprint`를 정합적으로 관리. 상위 색상 교체 시 하위 `colorTint`/`colorOverprint` 누수 차단, `outline=0`/`outlineColorOverprint=false` 시 stale 속성 제거. |
+| WU-13.2-02 (`MEDIUM`) | ✅ 완료 | `_applyOptimisticDecorations`가 `resolveTextDecorationPaint`를 사용해 underline/breakline 색·tint·overprint 레이어 경계를 엔진 `_computeDecorations`와 일치시키고 `forceUnderline` IME 피드백 계약을 유지. 미사용 `firstNonEmpty` 임포트 제거 및 `_renderCompositionOverlay`의 `rect.colorOverprint === true` 시 `data-overprint="true"` 대칭 반영. 테스트가 드러낸 latent `& > div[...]` 유효하지 않은 셀렉터를 `:scope > div[...]`로 수정. |
+| WU-13.2-03 (`LOW`) | ✅ 완료 | `text-frame-engine.ts`에 `_resolveOutlineEm(inlineStyle)` 헬퍼(`inlineStyle?.outline ?? declaredTextStyle.outline ?? inheritStyle?.outline ?? 0`)를 추가하고 `_charStyleKey`·`genCharStyle`·`genCharStyleFlat`의 외곽선 두께 `ol`을 SSOT 계층 해석으로 통일(`effectiveTextStyle.outline!` 의존 제거). |
+| WU-13.2-04 (`TEST`) | ✅ 완료 | `spot-color-dom.test.ts`에 optimistic inline overprint 4케이스(`inlineStyle=undefined`, 하위 tint/overprint 누수 차단, `outline=0`/`outlineColorOverprint=false`)·optimistic decoration 4케이스(명시 underline/breakline, 암묵 underline, `forceUnderline`)·composition overlay `data-overprint` 테스트 추가; `__tests__/spot-color-engine.test.ts`에 inherit-layer outline thickness 및 `outline:0` 캐시 격리 테스트 추가. |
+| WU-13.2-05 (`GATE`) | ✅ 완료 | DOM-free exit 0; layout tsc 0 / **130 files / 1,445 tests PASS**; core tsc 0 / **14 files / 104 tests PASS**; CTS 기준·작업 트리 diff 0줄; `effectiveTextStyle`/`eff` 색상·외곽선 평탄화 참조 grep 결과 boolean underline/breakline ON/OFF 판정만 잔존(색상·tint·overprint 참조 0건); `git diff --check` PASS. |
+| Git | ✅ | 서브모듈 선커밋·푸시 `ccb50f9`; 메인 저장소 후속 커밋에 서브모듈 포인터와 Patch 13.2 로그 반영. |
+| 정직 비고 | ℹ️ | ① 계획서의 `text-edit-controller.ts` `& > div[data-deco-key=...]` 셀렉터는 jsdom에서 SyntaxError를 발생시켜 `:scope > div[data-deco-key=...]`로 교정했다(동작 의도 동일, 실제 브라우저/테스트 모두 유효 selector). ② `layout-element/dist`는 기존 ignored 빌드 산출물이며 본 패치에서 생성·커밋하지 않았다. |
