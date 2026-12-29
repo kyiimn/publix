@@ -264,8 +264,9 @@ void PdfDom::ReplacePageContent(int page_index, const std::string& content_ops,
       throw std::runtime_error("zlib compress2 failed");
     }
     compressed.resize(static_cast<size_t>(dest_len));
-    s = qpdf_->newStream(compressed);
-    s.replaceKey("/Filter", QPDFObjectHandle::newName("/FlateDecode"));
+    s = qpdf_->newStream();
+    s.replaceStreamData(compressed, QPDFObjectHandle::newName("/FlateDecode"),
+                        QPDFObjectHandle::newNull());
   } else {
     s = qpdf_->newStream(content_ops);
   }

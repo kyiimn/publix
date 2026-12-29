@@ -867,6 +867,46 @@ describe('rewriteArtworkSpots', () => {
     expect(k).toBeDefined();
   });
 
+  it.each(['XObject', 'Pattern'] as const)('uses independent inherited scopes for shared %s streams', async (kind) => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const shared = ctx.register(PDFRawStream.of(
+      kind === 'XObject'
+        ? ctx.obj({ Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10] })
+        : ctx.obj({ Type: 'Pattern', PatternType: 1, PaintType: 1, TilingType: 1,
+          BBox: [0, 0, 10, 10], XStep: 10, YStep: 10 }),
+      Buffer.from('/CS1 cs 0.5 scn 0 0 10 10 re f', 'ascii'),
+    ));
+    const entries = ctx.obj({ Shared: shared });
+    const pages = ['SpotA', 'SpotB', 'SpotB'].map((name) => {
+      const page = doc.addPage([100, 100]);
+      const cs = ctx.obj(['Separation', name, 'DeviceCMYK',
+        { FunctionType: 2, Domain: [0, 1], N: 1, C0: [0, 0, 0, 0], C1: [1, 0, 0, 0] }]);
+      page.node.set(PDFName.of('Resources'), ctx.obj({ ColorSpace: { CS1: cs }, [kind]: entries }));
+      return page;
+    });
+    const plan = makePlan({
+      canonicalSeparations: new Map([
+        ['SpotA', cmykDef('SpotA', { c: 255, m: 0, y: 0, k: 0 })],
+        ['SpotB', cmykDef('SpotB', { c: 0, m: 255, y: 0, k: 0 })],
+      ]),
+      processConvertedSpots: new Set(['SpotA', 'SpotB']),
+    });
+    await rewriteArtworkSpots(doc, plan);
+    const refs = pages.map((page) => page.node.Resources()?.lookup(PDFName.of(kind), PDFDict)
+      .get(PDFName.of('Shared')));
+    expect(refs[0]).toBe(shared);
+    expect(refs[1]).not.toBe(shared);
+    expect(refs[2]).toBe(refs[1]);
+    const contents = refs.map((ref) => {
+      const stream = ctx.lookup(ref);
+      if (!(stream instanceof PDFRawStream)) throw new Error('Expected rewritten resource stream');
+      return Buffer.from(decodePdfRawStreamBounded(stream)).toString('ascii');
+    });
+    expect(contents[0]).toContain('0.5 0 0 0 k');
+    expect(contents[1]).toContain('0 0.5 0 0 k');
+  });
+
   it('isolates child Form and Pattern /Resources from parent ColorSpace rewrites (ISO 32000-1 §7.8.3)', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([100, 100]);

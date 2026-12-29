@@ -507,3 +507,32 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 967 passed · 1 skipped** |
 | `@publix/pdf-renderer` typecheck | `pnpm --filter @publix/pdf-renderer typecheck` | ⚠️ **미검증(차단)** — 이전 단계 잔존 ignored `packages/layout-element/dist`의 stale 타입 누락으로 **84 errors** 지속(본 패치 신규 오류 0; Vitest alias 소스 실행은 통과). 계획 불변식상 `dist/` 생성 금지 |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 0줄 |
+
+### 7.17 별색 교차 검증 Patch 9 로그 — 2026-12-29
+
+기준은 `publix 0239599`와 `layout-element 61b9b4c`다.
+
+| 작업 | 결함 | 구현 및 회귀 확인 |
+| --- | --- | --- |
+| WU-P9-05 | M-15, L-2, L-3 | 시스템 스와치의 잉크 유형, 솔리디티, Lab, 외부 연결 속성을 정규 정의와 비교한다. 혼합 잉크는 확인된 별색 참조만 유효 성분으로 센다. 별색 분류는 예약 이름을 제외하고 참조 그래프를 순환 가드와 함께 탐색한다. `color-swatch-graph.test.ts` 35건 통과. |
+| WU-P9-06 | H-13 | PDF/X-1a 별색 래스터의 출력 채널을 8-bit로 반올림하고 알파를 백지 위 잉크량에 반영한다. PSD와 associated-alpha TIFF의 실제 이미지 스트림에서 샘플과 `/SMask` 부재를 확인했다. PDF/X-4의 16-bit 원본 샘플과 마스크도 확인했다. |
+| WU-P9-08 | M-12, L-5 | DeviceN의 `/All`과 `/None`을 거부한다. 공용 PDF 이름 이스케이퍼는 새 문자열에 UTF-8을 사용하고, 스탬퍼가 기존 카탈로그에서 읽은 이름 바이트는 그대로 이스케이프한다. 예약어와 한글 이름의 정확한 바이트를 테스트했다. |
+
+`@publix/core` 전체 96건, Imaging 대상 88건 및 두 패키지 타입체크가 통과했다. Imaging 전체 실행은 511건 통과, `icc-transform.test.ts`의 Lab↔CMYK 수치 검사 7건 실패였다. 기준 커밋의 동일 테스트를 별도 경로에서 실행해 같은 7건의 실패를 재현했다. 최종 게이트의 상태는 [PDF 출력·평탄화 설계](./2026122804_SPOT_COLOR_03_PDF_OUTPUT_AND_FLATTEN_PLAN.md)에 기록했다.
+
+#### 7.17.1 ICC Lab 채널 인코딩 후속 수정 — 2026-12-29
+
+ImageMagick 7.1.2-38 Q16-HDRI의 LittleCMS ICC 경로는 Lab 채도를 정규화한 부호 있는 값으로 교환한다. 기존 구현은 중립점이 항상 양자 범위의 중앙이라고 가정하고 부호 없는 16비트 RGB 버퍼를 Lab으로 재해석했다. 입력에서 중립점이 틀어졌고, 출력에선 음수 채도가 잘리고 약 127.5의 편차가 생겼다. 예를 들어 CMYK 빨강의 `a*`는 기준 71.0623에 대해 기존 −56.4397, 수정 후 약 71.0625였다. [ImageMagick ICC Lab 표현 논의](https://github.com/ImageMagick/ImageMagick/issues/7724)
+
+`icc-transform.ts`는 알려진 sRGB 백색과 시안을 D50 Lab으로 변환해 현재 ICC 브리지의 채도 중립점과 음수 보존을 처음 한 번 확인한다. Lab 입출력에 32-bit 부동소수점을 사용하고, 단색과 래스터 평면이 같은 인코딩과 배치 변환을 사용한다. 출력 CMYK의 16-bit 샘플과 렌더링 인텐트, 흑점 보정은 기존 계약을 따른다. 알 수 없는 채널 형식은 명시적으로 실패한다.
+
+LittleCMS 기준으로 음수 채도와 16-bit 유채색 Lab 평면 회귀를 추가했다. ICC 30건, Imaging 전체 520건과 타입체크, PDF 렌더러 972건이 통과했다. PDF 렌더러에는 기존 건너뜀 1건이 있다.
+
+검증 명령은 저장소 루트에서 실행했다.
+
+```sh
+pnpm --dir packages/imaging exec vitest run src/color/icc-transform.test.ts
+pnpm --dir packages/imaging test
+pnpm --dir packages/imaging typecheck
+pnpm --dir packages/pdf-renderer test
+```

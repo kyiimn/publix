@@ -596,6 +596,85 @@ describe('convertSpotRasterToPdfToFile — duotone / monotone', () => {
 });
 
 describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
+  it.each([
+    ['pdfx1a', false, 8],
+    ['pdfx1a', true, 8],
+    ['pdfx4', true, 16],
+  ] as const)('emits %s with alpha=%s and %i-bit samples', async (profile, alpha, depth) => {
+    const spotComponents = cmykToComponents(PANTONE_185_CMYK);
+    const psd = buildPsd({
+      width: 2,
+      height: 1,
+      channels: alpha ? 6 : 5,
+      depth: 16,
+      colorMode: 4,
+      irbBlocks: [
+        ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: spotComponents, opacity: 80, kind: 2 }])),
+        ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+      ],
+      compression: 0,
+      imageData: [
+        65535, 65277, 65535, 65535, 65535, 65535, 65535, 65535,
+        ...(alpha ? [0, 32768] : []), 0, 0,
+      ].flatMap(be16),
+      ...(alpha ? { layerMask: [0, 0, 0, 2, 0xff, 0xff] } : {}),
+    });
+    const outputPath = join(testOutDir, `spot-${profile}-${alpha}.pdf`);
+    expect(await convertSpotRasterToPdfToFile(psd, outputPath, { profile })).toBe(true);
+    const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+    const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+    expect(image.dict.lookup(PDFName.of('BitsPerComponent'), PDFNumber).asNumber()).toBe(depth);
+    const mask = image.dict.get(PDFName.of('SMask'));
+    const samples = decodeImageSamples(image);
+    if (profile === 'pdfx1a') {
+      expect(mask).toBeUndefined();
+      expect([...samples]).toEqual([0, 0, 0, 0, alpha ? 0 : 255, 1, 0, 0, 0, alpha ? 128 : 255]);
+    } else {
+      expect(mask).toBeInstanceOf(PDFRef);
+      const maskStream = doc.context.lookup(mask);
+      if (!(maskStream instanceof PDFRawStream)) throw new Error('Expected soft mask stream');
+      expect([...decodeImageSamples(maskStream)]).toEqual([0, 0, 128, 0]);
+      expect([...samples.slice(10, 12)]).toEqual(be16(258));
+      expect([...samples.slice(-2)]).toEqual(be16(65535));
+    }
+  });
+
+  it('flattens associated 16-bit TIFF ink against paper through convertImageToPdf', async () => {
+    const spot = cmykToComponents(PANTONE_185_CMYK);
+    const tif = buildTiff(true, [
+      { tag: 256, type: 4, values: [2] },
+      { tag: 257, type: 4, values: [1] },
+      { tag: 258, type: 3, values: [16] },
+      { tag: 259, type: 3, values: [1] },
+      { tag: 262, type: 3, values: [5] },
+      { tag: 277, type: 3, values: [6] },
+      { tag: 278, type: 4, values: [1] },
+      { tag: 284, type: 3, values: [1] },
+      { tag: 332, type: 3, values: [1] },
+      { tag: 338, type: 3, values: [1, 0] },
+      { tag: 34377, type: 7, bytes: irbBlock(0x0435, displayInfoV2([
+        { colorSpace: 2, c: [0, 0, 0, 0], opacity: 100, kind: 0 },
+        { colorSpace: 2, c: spot, opacity: 80, kind: 2 },
+      ])) },
+    ], [0, 0, 0, 0, 0, 65535, 32768, 16384, 0, 258, 32768, 32767].flatMap(le16));
+    await withFixture('associated', 'tif', tif, async (inputPath) => {
+      const outputPath = join(testOutDir, 'associated-pdfx1a.pdf');
+      await convertImageToPdf(inputPath, outputPath, 72, {
+        pdfx4: {
+          outputIntentProfileId: ICC_ID,
+          outputIntentIccProfile: ICC_BYTES,
+          spotColorPolicy: 'preserve',
+          profile: 'pdfx1a',
+        },
+      });
+      const doc = await PDFDocument.load(await readFile(outputPath), { updateMetadata: false });
+      const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+      expect(image.dict.lookup(PDFName.of('BitsPerComponent'), PDFNumber).asNumber()).toBe(8);
+      expect(image.dict.get(PDFName.of('SMask'))).toBeUndefined();
+      expect([...decodeImageSamples(image)]).toEqual([0, 0, 0, 0, 0, 128, 64, 0, 1, 128]);
+    });
+  });
+
   it('separates a transparency alpha into a grayscale /SMask XObject', async () => {
     const spotComponents = cmykToComponents(PANTONE_185_CMYK);
     const irb = [

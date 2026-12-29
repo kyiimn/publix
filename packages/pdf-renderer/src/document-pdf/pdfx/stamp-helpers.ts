@@ -11,7 +11,7 @@ import { createHash } from 'node:crypto';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { createLogger } from '@publix/core';
-import { inspectIccProfile } from '@publix/imaging';
+import { encodePdfSpotName, inspectIccProfile } from '@publix/imaging';
 import { readObjectPrefix, type ClassicXrefInfo } from '../classic-xref-reader.js';
 import { getDictEntry, parseTokensToObject, type PdfValue } from '../pdf-object-tree.js';
 import { assertValidUtcDateYear } from '../pdfx4/pdf-strings.js';
@@ -24,14 +24,8 @@ export const PDFX_ID_HEX_LENGTH = 32;
 /** Maximum nesting depth for recursive Catalog value serialization. */
 export const MAX_CATALOG_SERIALIZE_DEPTH = 32;
 
-const PDF_NAME_MIN_REGULAR_BYTE = 0x21;
-const PDF_NAME_MAX_REGULAR_BYTE = 0x7e;
-const PDF_NAME_HASH_BYTE = 0x23;
 const PDF_STRING_PRINTABLE_MIN = 0x20;
 const PDF_STRING_PRINTABLE_MAX = 0x7e;
-const PDF_DELIMITER_CODES: ReadonlySet<number> = new Set([
-  0x28, 0x29, 0x3c, 0x3e, 0x5b, 0x5d, 0x7b, 0x7d, 0x2f, 0x25,
-]);
 const PDF_EXPONENT_RE = /[eE]/;
 const PDF_FIXED_DECIMAL_PLACES = 10;
 
@@ -39,8 +33,7 @@ const PDF_FIXED_DECIMAL_PLACES = 10;
  * Encodes a decoded PDF name string as an ISO 32000-1 §7.3.5 Name token body
  * (without the leading slash), `#XX`-escaping whitespace, `#`, and delimiters.
  *
- * The decoded name is treated as latin1 bytes to stay byte-identical with the
- * classic xref tokenizer/object parser name representation.
+ * Text names are UTF-8 encoded before escaping.
  *
  * @param name - Decoded PDF name string (without leading `/`).
  * @returns Escaped token text safe to write after `/`.
@@ -51,23 +44,10 @@ const PDF_FIXED_DECIMAL_PLACES = 10;
  * encodePdfName('A B#/C'); // 'A#20B#23#2FC'
  * ```
  */
-export const encodePdfName = (name: string): string => {
-  const bytes = Buffer.from(name, 'latin1');
-  let out = '';
-  for (const byte of bytes) {
-    if (
-      byte < PDF_NAME_MIN_REGULAR_BYTE
-      || byte > PDF_NAME_MAX_REGULAR_BYTE
-      || byte === PDF_NAME_HASH_BYTE
-      || PDF_DELIMITER_CODES.has(byte)
-    ) {
-      out += `#${byte.toString(16).toUpperCase().padStart(2, '0')}`;
-    } else {
-      out += String.fromCharCode(byte);
-    }
-  }
-  return out;
-};
+export const encodePdfName = (name: string): string => encodePdfSpotName(name);
+
+// Parsed names carry original bytes in latin1 code units, including legacy names.
+const encodeParsedPdfName = (name: string): string => encodePdfSpotName(Buffer.from(name, 'latin1'));
 
 /**
  * Encodes raw PDF string bytes as a literal string when all bytes are
@@ -168,7 +148,7 @@ export const serializeCatalogValue = (
       if (value.gen !== 0 || !xref.offsets.has(value.target)) return undefined;
       return `${value.target} ${value.gen} R`;
     case 'name':
-      return `/${encodePdfName(value.value)}`;
+      return `/${encodeParsedPdfName(value.value)}`;
     case 'bool':
       return value.value ? 'true' : 'false';
     case 'num':
@@ -191,7 +171,7 @@ export const serializeCatalogValue = (
       for (const [key, entryValue] of value.entries) {
         const serialized = serializeCatalogValue(entryValue, xref, depth + 1);
         if (serialized === undefined) return undefined;
-        pairs.push(`/${encodePdfName(key)} ${serialized}`);
+        pairs.push(`/${encodeParsedPdfName(key)} ${serialized}`);
       }
       return `<< ${pairs.join(' ')} >>`;
     }
@@ -350,7 +330,7 @@ export const readCatalogInfo = async (
     if (SAFE_PRESERVED_CATALOG_KEYS.has(key)) {
       const serialized = serializeCatalogValue(val, xref);
       if (serialized !== undefined) {
-        preservedEntries.push({ key: encodePdfName(key), serialized });
+        preservedEntries.push({ key: encodeParsedPdfName(key), serialized });
         continue;
       }
       logger.warn(`Discarding unsupported or invalid catalog key /${key} during ${label} stamp`, { key });

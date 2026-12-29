@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -25,11 +25,26 @@ const gsAvailable = ((): boolean => {
   return result.status === 0 && result.stdout.trim().length > 0;
 })();
 
+// transicc expects a file or a regular pipe on stdin. A Node child-process
+// input socket may block in LittleCMS, so pass the sample file descriptor.
+const runTransicc = (args: string[], input: string) => {
+  const dir = mkdtempSync(join(tmpdir(), 'publix-transicc-'));
+  try {
+    const file = join(dir, 'sample.txt');
+    writeFileSync(file, input);
+    const fd = openSync(file, 'r');
+    try {
+      return spawnSync('transicc', args, { stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 5000 });
+    } finally {
+      closeSync(fd);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 const transiccAvailable = ((): boolean => {
-  const result = spawnSync('transicc', ['-n', '-i', '*sRGB', '-o', '*Lab'], {
-    input: '128 128 128\n',
-    encoding: 'utf8',
-  });
+  const result = runTransicc(['-n', '-i', '*sRGB', '-o', '*Lab'], '128 128 128\n');
   return result.status === 0 && result.stdout.trim().length > 0;
 })();
 
@@ -98,10 +113,9 @@ const getTransiccRef = (
   fallback: CmykPercent,
 ): CmykPercent => {
   if (!transiccAvailable) return fallback;
-  const result = spawnSync(
-    'transicc',
+  const result = runTransicc(
     ['-n', '-t', '1', '-b', '-i', inputProfile, '-o', outputProfile],
-    { input: `${values.join(' ')}\n`, encoding: 'utf8' },
+    `${values.join(' ')}\n`,
   );
   if (result.status !== 0) {
     throw new Error(`transicc failed (${result.status}): ${result.stderr}`);

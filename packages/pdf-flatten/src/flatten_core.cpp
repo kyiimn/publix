@@ -573,12 +573,14 @@ std::vector<double> ClipColor(std::vector<double> c) {
   const double mn = std::min({c[0], c[1], c[2]});
   const double mx = std::max({c[0], c[1], c[2]});
   if (mn < 0.0) {
-    for (double &v : c)
-      v = l + (v - l) * l / (l - mn);
+    const double denom = l - mn;
+    if (denom <= 0.0) return std::vector<double>(c.size(), 0.0);
+    for (double& v : c) v = l + ((v - l) / denom) * l;
   }
   if (mx > 1.0) {
-    for (double &v : c)
-      v = l + (v - l) * (1.0 - l) / (mx - l);
+    const double denom = mx - l;
+    if (denom <= 0.0) return std::vector<double>(c.size(), 1.0);
+    for (double& v : c) v = l + ((v - l) / denom) * (1.0 - l);
   }
   return c;
 }
@@ -1084,9 +1086,11 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
       while (!used.count(cur)) {
         used.insert(cur);
         loop.push_back(verts[cur.first]);
-        const int next = next_edge[{cur.second, cur.first}];
-        cur = {cur.second, next};
+        const auto next = next_edge.find({cur.second, cur.first});
+        if (next == next_edge.end()) return {};
+        cur = {cur.second, next->second};
       }
+      if (cur != std::pair{u, v}) return {};
       double area = 0.0;
       for (size_t i = 0; i < loop.size(); ++i) {
         const Pt &a = loop[i];

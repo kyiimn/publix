@@ -184,24 +184,43 @@ bool ParsePamCmyk(const std::string& pam_path, int* w, int* h,
     std::istringstream iss(line);
     std::string key;
     iss >> key;
-    if (key == "WIDTH") iss >> width;
-    else if (key == "HEIGHT") iss >> height;
-    else if (key == "DEPTH") iss >> depth;
-    else if (key == "MAXVAL") iss >> maxval;
+    int* field = nullptr;
+    if (key == "WIDTH") field = &width;
+    else if (key == "HEIGHT") field = &height;
+    else if (key == "DEPTH") field = &depth;
+    else if (key == "MAXVAL") field = &maxval;
+    if (field != nullptr && !(iss >> *field)) {
+      if (err != nullptr) *err = "invalid PAM size field";
+      return false;
+    }
   }
   if (!got_endhdr || width <= 0 || height <= 0 || depth != 4 || maxval != 255) {
     if (err != nullptr) *err = "unsupported PAM dimensions/depth";
     return false;
   }
-  const size_t nbytes =
-      static_cast<size_t>(width) * static_cast<size_t>(height) * 4;
-  pixels->resize(nbytes);
-  ifs.read(reinterpret_cast<char*>(pixels->data()),
-           static_cast<std::streamsize>(nbytes));
-  if (static_cast<size_t>(ifs.gcount()) != nbytes) {
+  constexpr size_t kMaxPamBytes = 512ULL * 1024ULL * 1024ULL;
+  const size_t w_sz = static_cast<size_t>(width);
+  const size_t h_sz = static_cast<size_t>(height);
+  if (w_sz > kMaxPamBytes / 4 || h_sz > (kMaxPamBytes / 4) / w_sz) {
+    if (err != nullptr) *err = "PAM image dimensions exceed safe memory limit";
+    return false;
+  }
+  const size_t nbytes = w_sz * h_sz * 4;
+  const auto data_start = ifs.tellg();
+  ifs.seekg(0, std::ios::end);
+  const auto data_end = ifs.tellg();
+  if (data_start < 0 || data_end < data_start ||
+      data_end - data_start < static_cast<std::streamoff>(nbytes)) {
     if (err != nullptr) *err = "truncated PAM pixel data";
     return false;
   }
+  ifs.seekg(data_start);
+  std::vector<uint8_t> samples(nbytes);
+  if (!ifs.read(reinterpret_cast<char*>(samples.data()), static_cast<std::streamsize>(nbytes))) {
+    if (err != nullptr) *err = "truncated PAM pixel data";
+    return false;
+  }
+  *pixels = std::move(samples);
   *w = width;
   *h = height;
   return true;

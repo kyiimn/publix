@@ -2,8 +2,8 @@
  * ICC profile based Lab (D50) ↔ CMYK batch conversion.
  *
  * Converts colors through ImageMagick's LittleCMS-backed `-profile` pipeline
- * using one subprocess call per batch of uncached colors. There is no
- * simplified mathematical fallback: an invalid profile, missing `magick`
+ * using one subprocess call per batch of uncached colors after the initial
+ * Lab channel probe. There is no simplified mathematical fallback: an invalid profile, missing `magick`
  * binary, or failed conversion always throws {@link IccTransformError}.
  *
  * @module color/icc-transform
@@ -105,22 +105,14 @@ const INTENT_TO_MAGICK_INTENT: Readonly<Record<IccTransformIntent, string>> = {
 const QUANTUM_MAX = 65535;
 /** 0–255 to 16-bit quantum scale (65535 / 255) for CMYK 8-bit byte channels. */
 const CMYK_BYTE_TO_QUANTUM_SCALE = 257;
-/**
- * ImageMagick internal Q16 Lab a/b quantum scale.
- *
- * ICC v4 / LittleCMS `TYPE_Lab_16` encodes a/b at 256 units per Lab unit,
- * while ImageMagick's internal Q16 Lab representation (measured via
- * `magick ... -set colorspace Lab txt:-`: q=0 → -127.5, q=65280 → 126.508,
- * q=65535 → +127.5, i.e. (q - 32768) / 257) uses 257. Raw temp files are
- * read by ImageMagick as internal Lab quantum via `-set colorspace Lab`, so
- * using 257 reproduces LittleCMS `transicc` exactly; 256 introduces
- * systematic ~0.04–0.23% CMYK deviation.
- */
-const IMAGEMAGICK_LAB_AB_QUANTUM_SCALE = 257;
-/** CIE Lab 0-value quantum offset used by ImageMagick's internal Lab Q16 layout. */
-const LAB_AB_OFFSET = 32768;
 const BYTES_PER_QUANTUM = 2;
-const LAB_CHANNELS = 3;
+const LAB_CHROMA_SCALE = 255;
+const LAB_PIXEL_BYTES = 3 * Float32Array.BYTES_PER_ELEMENT;
+const LAB_RAW_ARGS = ['-define', 'quantum:format=floating-point', '-depth', '32', '-endian', 'MSB'] as const;
+const LAB_RAW_OUTPUT_ARGS = ['-set', 'colorspace', 'RGB', ...LAB_RAW_ARGS, 'rgb:-'] as const;
+const ICC_HIGH_RES = 'profile:highres-transform=true';
+
+type LabChromaOffset = 0 | 0.5;
 const CMYK_CHANNELS = 4;
 
 /**
@@ -387,40 +379,23 @@ const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string):
   }
 };
 
-/**
- * Encodes Lab colors into ImageMagick's internal 16-bit raw Lab Q16 layout
- * (L scaled 0–65535; a/b = value × 257 + 32768, empirically matching
- * LittleCMS `transicc` through ImageMagick's `-set colorspace Lab` bridge).
- *
- * @param labs - Lab colors to encode.
- * @returns Raw big-endian 16-bit buffer (`labs.length × 6` bytes).
- * @throws This function does not throw.
- */
+/** Encodes one Lab pixel for ImageMagick's ICC bridge as big-endian floats. */
 const writeEncodedLabPixel = (
-  buffer: Uint8Array,
+  view: DataView,
   offset: number,
   lab: LabColor,
+  chromaOffset: LabChromaOffset,
 ): void => {
-  const lQuantum = clamp(Math.round((lab.l / 100) * QUANTUM_MAX), 0, QUANTUM_MAX);
-  const aQuantum = clamp(
-    Math.round(lab.a * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
-    0,
-    QUANTUM_MAX,
-  );
-  const bQuantum = clamp(
-    Math.round(lab.b * IMAGEMAGICK_LAB_AB_QUANTUM_SCALE + LAB_AB_OFFSET),
-    0,
-    QUANTUM_MAX,
-  );
-  writeUint16BE(buffer, offset, lQuantum);
-  writeUint16BE(buffer, offset + 2, aQuantum);
-  writeUint16BE(buffer, offset + 4, bQuantum);
+  view.setFloat32(offset, clamp(lab.l, 0, 100) / 100);
+  view.setFloat32(offset + 4, clamp(lab.a, -128, 127) / LAB_CHROMA_SCALE + chromaOffset);
+  view.setFloat32(offset + 8, clamp(lab.b, -128, 127) / LAB_CHROMA_SCALE + chromaOffset);
 };
 
-const encodeLabInput = (labs: readonly LabColor[]): Uint8Array => {
-  const buffer = new Uint8Array(labs.length * LAB_CHANNELS * BYTES_PER_QUANTUM);
+const encodeLabInput = (labs: readonly LabColor[], chromaOffset: LabChromaOffset): Uint8Array => {
+  const buffer = new Uint8Array(labs.length * LAB_PIXEL_BYTES);
+  const view = new DataView(buffer.buffer);
   labs.forEach((lab, index) => {
-    writeEncodedLabPixel(buffer, index * LAB_CHANNELS * BYTES_PER_QUANTUM, lab);
+    writeEncodedLabPixel(view, index * LAB_PIXEL_BYTES, lab, chromaOffset);
   });
   return buffer;
 };
@@ -485,17 +460,14 @@ const decodeCmykOutput = (
   return result;
 };
 
-/**
- * Decodes 16-bit raw Lab output from ImageMagick into CIE Lab colors.
- *
- * @param output - Raw big-endian 16-bit Lab buffer.
- * @param count - Expected number of colors.
- * @param profilePath - ICC profile path for diagnostics.
- * @returns Decoded D50 Lab colors.
- * @throws {IccTransformError} When the output byte length does not match `count`.
- */
-const decodeLabOutput = (output: Uint8Array, count: number, profilePath: string): LabColor[] => {
-  const expectedBytes = count * LAB_CHANNELS * BYTES_PER_QUANTUM;
+/** Decodes the Lab samples from the ICC bridge before clamping to the public Lab range. */
+const decodeLabOutput = (
+  output: Buffer,
+  count: number,
+  chromaOffset: LabChromaOffset,
+  profilePath: string,
+): LabColor[] => {
+  const expectedBytes = count * LAB_PIXEL_BYTES;
   if (output.byteLength !== expectedBytes) {
     throw new IccTransformError(
       `ImageMagick Lab output size mismatch: expected ${expectedBytes} bytes, got ${output.byteLength}`,
@@ -504,19 +476,17 @@ const decodeLabOutput = (output: Uint8Array, count: number, profilePath: string)
   }
   const result: LabColor[] = [];
   for (let index = 0; index < count; index++) {
-    const offset = index * LAB_CHANNELS * BYTES_PER_QUANTUM;
-    const l = clamp((readUint16BE(output, offset) / QUANTUM_MAX) * 100, 0, 100);
-    const a = clamp(
-      (readUint16BE(output, offset + 2) - LAB_AB_OFFSET) / IMAGEMAGICK_LAB_AB_QUANTUM_SCALE,
-      -128,
-      127,
-    );
-    const b = clamp(
-      (readUint16BE(output, offset + 4) - LAB_AB_OFFSET) / IMAGEMAGICK_LAB_AB_QUANTUM_SCALE,
-      -128,
-      127,
-    );
-    result.push({ l, a, b });
+    const offset = index * LAB_PIXEL_BYTES;
+    const l = output.readFloatBE(offset) * 100;
+    const a = (output.readFloatBE(offset + 4) - chromaOffset) * LAB_CHROMA_SCALE;
+    const b = (output.readFloatBE(offset + 8) - chromaOffset) * LAB_CHROMA_SCALE;
+    if (!Number.isFinite(l) || !Number.isFinite(a) || !Number.isFinite(b)) {
+      throw new IccTransformError(`ImageMagick returned non-finite Lab channels at index ${index}`, {
+        code: 'INVALID_OUTPUT',
+        profilePath,
+      });
+    }
+    result.push({ l: clamp(l, 0, 100), a: clamp(a, -128, 127), b: clamp(b, -128, 127) });
   }
   return result;
 };
@@ -563,10 +533,10 @@ const execMagick = (args: readonly string[], profilePath: string): Promise<Buffe
   });
 
 /**
- * Writes raw input and the embedded Lab identity profile to unique temporary
+ * Writes input data and the embedded Lab identity profile to unique temporary
  * files, runs one ImageMagick conversion batch, and always cleans both files.
  *
- * @param rawInput - Raw 16-bit big-endian pixel buffer.
+ * @param rawInput - Binary input payload.
  * @param buildArgs - Callback assembling magick args from the safe temp paths.
  * @param profilePath - ICC profile path for error reporting.
  * @param sideProfileBytes - ICC profile bytes written beside the raw input (Lab identity by default).
@@ -608,6 +578,77 @@ const runMagickBatch = async (
     await Promise.all([quietUnlinkAsync(rawPath), quietUnlinkAsync(labProfilePath)]);
   }
 };
+
+/**
+ * ImageMagick builds differ in whether the ICC bridge stores normalized Lab
+ * chroma as signed samples or centered at 0.5. Detect the convention once by
+ * converting reference white and cyan from a known sRGB profile into D50 Lab.
+ */
+let labChromaOffset: Promise<LabChromaOffset> | undefined;
+
+const getLabChromaOffset = (profilePath: string): Promise<LabChromaOffset> => {
+  labChromaOffset ??= runMagickBatch(
+    getStandardSrgbIccProfile(),
+    (srgbPath, labPath) => [
+      'xc:white', 'xc:cyan', '+append',
+      '-type', 'TrueColor',
+      '-intent', 'Relative',
+      '-define', ICC_HIGH_RES,
+      '-profile', `icc:${srgbPath}`,
+      '-profile', labPath,
+      ...LAB_RAW_OUTPUT_ARGS,
+    ],
+    profilePath,
+  ).then((output) => {
+    // Allow one 16-bit quantum at white. Cyan must retain a negative a*.
+    const tolerance = 1 / QUANTUM_MAX;
+    if (output.length === 2 * LAB_PIXEL_BYTES && Math.abs(output.readFloatBE(0) - 1) <= tolerance) {
+      const whiteA = output.readFloatBE(4);
+      const whiteB = output.readFloatBE(8);
+      const cyanA = output.readFloatBE(LAB_PIXEL_BYTES + 4);
+      for (const offset of [0, 0.5] as const) {
+        if (Math.abs(whiteA - offset) <= tolerance && Math.abs(whiteB - offset) <= tolerance &&
+            Number.isFinite(cyanA) && cyanA < offset - tolerance) return offset;
+      }
+    }
+    throw new IccTransformError('ImageMagick ICC bridge returned an unsupported Lab channel layout', {
+      code: 'INVALID_OUTPUT',
+      profilePath,
+    });
+  }).catch((error: unknown) => {
+    // A transient subprocess or temporary-file failure must not poison later batches.
+    labChromaOffset = undefined;
+    throw error;
+  });
+  return labChromaOffset;
+};
+
+const runLabToCmykBatch = (
+  rawInput: Uint8Array,
+  size: string,
+  magickIntent: string,
+  bpc: boolean,
+  targetPath: string,
+  profilePath: string,
+): Promise<Buffer> => runMagickBatch(
+  rawInput,
+  (rawPath, labPath) => [
+    '-size', size,
+    ...LAB_RAW_ARGS,
+    `rgb:${rawPath}`,
+    '+define', 'quantum:format',
+    '-set', 'colorspace', 'Lab',
+    '-intent', magickIntent,
+    formatMagickBpcArg(bpc),
+    '-define', ICC_HIGH_RES,
+    '-profile', labPath,
+    '-profile', targetPath,
+    '-depth', '16',
+    '-endian', 'MSB',
+    'cmyk:-',
+  ],
+  profilePath,
+);
 
 /**
  * Converts CIE Lab (D50) colors to CMYK through a real CMYK `prtr` ICC profile.
@@ -666,34 +707,10 @@ export const transformLabToCmykWithIcc = async (
     return results;
   }
 
-  const rawInput = encodeLabInput(uniqueMisses.map((miss) => miss.lab));
-  const stdout = await runMagickBatch(
-    rawInput,
-    (rawPath, labProfilePath) => [
-      '-size',
-      `${uniqueMisses.length}x1`,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      `rgb:${rawPath}`,
-      '-set',
-      'colorspace',
-      'Lab',
-      '-intent',
-      magickIntent,
-      formatMagickBpcArg(bpc),
-      '-profile',
-      labProfilePath,
-      '-profile',
-      profile.safePath,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      'cmyk:-',
-    ],
-    iccProfilePath,
+  const chromaOffset = await getLabChromaOffset(iccProfilePath);
+  const rawInput = encodeLabInput(uniqueMisses.map((miss) => miss.lab), chromaOffset);
+  const stdout = await runLabToCmykBatch(
+    rawInput, `${uniqueMisses.length}x1`, magickIntent, bpc, profile.safePath, iccProfilePath,
   );
 
   const converted = decodeCmykOutput(stdout, uniqueMisses.length, iccProfilePath);
@@ -770,6 +787,7 @@ export const transformCmykToLabWithIcc = async (
     return results;
   }
 
+  const chromaOffset = await getLabChromaOffset(iccProfilePath);
   const rawInput = encodeCmykInput(uniqueMisses.map((miss) => miss.cmyk));
   const stdout = await runMagickBatch(
     rawInput,
@@ -787,23 +805,17 @@ export const transformCmykToLabWithIcc = async (
       '-intent',
       magickIntent,
       formatMagickBpcArg(bpc),
+      '-define', ICC_HIGH_RES,
       '-profile',
       profile.safePath,
       '-profile',
       labProfilePath,
-      '-set',
-      'colorspace',
-      'RGB',
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      'rgb:-',
+      ...LAB_RAW_OUTPUT_ARGS,
     ],
     iccProfilePath,
   );
 
-  const converted = decodeLabOutput(stdout, uniqueMisses.length, iccProfilePath);
+  const converted = decodeLabOutput(stdout, uniqueMisses.length, chromaOffset, iccProfilePath);
   uniqueMisses.forEach((miss, missIndex) => {
     const value = converted[missIndex];
     if (value === undefined) {
@@ -1049,8 +1061,8 @@ export const transformRgbPlanesToCmykWithIcc = async (
  * 16-bit input planes use the Adobe Photoshop 16-bit Lab storage layout:
  * L = lv/65535·100, a = (av−32768)/256, b = (bv−32768)/256. 8-bit input uses
  * L = lv/255·100, a = av−128, b = bv−128. The Lab samples are encoded into the
- * same ImageMagick Q16 Lab binary layout as {@link transformLabToCmykWithIcc}
- * and converted via `lab:` raw input to the destination CMYK `prtr` profile.
+ * same floating-point Lab transport as {@link transformLabToCmykWithIcc}
+ * and converted to the destination CMYK `prtr` profile.
  *
  * @param planes - Planar Lab samples (all same depth/length).
  * @param width - Image width in pixels.
@@ -1093,7 +1105,9 @@ export const transformLabPlanesToCmykWithIcc = async (
   const { magickIntent } = resolveIntent(options, iccProfilePath);
   const useBpc = resolveBpcFlag(options);
 
-  const rawInput = new Uint8Array(pixelCount * LAB_CHANNELS * BYTES_PER_QUANTUM);
+  const chromaOffset = await getLabChromaOffset(iccProfilePath);
+  const rawInput = new Uint8Array(pixelCount * LAB_PIXEL_BYTES);
+  const view = new DataView(rawInput.buffer);
   for (let i = 0; i < pixelCount; i += 1) {
     const lv = planes.l[i] as number;
     const av = planes.a[i] as number;
@@ -1101,35 +1115,10 @@ export const transformLabPlanesToCmykWithIcc = async (
     const lab: LabColor = is16Bit
       ? { l: (lv / 65535) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 }
       : { l: (lv / 255) * 100, a: av - 128, b: bv - 128 };
-    writeEncodedLabPixel(rawInput, i * LAB_CHANNELS * BYTES_PER_QUANTUM, lab);
+    writeEncodedLabPixel(view, i * LAB_PIXEL_BYTES, lab, chromaOffset);
   }
-  const stdout = await runMagickBatch(
-    rawInput,
-    (rawPath, labProfilePath) => [
-      '-size',
-      `${width}x${height}`,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      `rgb:${rawPath}`,
-      '-set',
-      'colorspace',
-      'Lab',
-      '-intent',
-      magickIntent,
-      formatMagickBpcArg(useBpc),
-      '-profile',
-      labProfilePath,
-      '-profile',
-      profile.safePath,
-      '-depth',
-      '16',
-      '-endian',
-      'MSB',
-      'cmyk:-',
-    ],
-    iccProfilePath,
+  const stdout = await runLabToCmykBatch(
+    rawInput, `${width}x${height}`, magickIntent, useBpc, profile.safePath, iccProfilePath,
   );
   return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
 };

@@ -340,26 +340,16 @@ def main() -> int:
             b"[/Separation /SpotType4 /DeviceCMYK 11 0 R]",
             stream_obj(ps4, b"/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]"),
         ])
-        r_p, out10_p = run_flatten(bin_path, tmp, "s10_preserve", pdf10, ["--spot-policy", "preserve"])
-        assert r_p.returncode == 0, f"S10 preserve failed: {r_p.stderr}"
-        q10_p = check_x1a_clean(tmp, "s10_preserve", out10_p)
-        assert b"/DeviceN" in q10_p, f"S10 preserve did not emit /DeviceN: {q10_p.decode('latin1')}"
-
-        sep_dir = os.path.join(tmp, "sep")
-        os.makedirs(sep_dir, exist_ok=True)
-        sep_out = os.path.join(sep_dir, "s10p.tif")
-        subprocess.run(
-            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiffsep", "-r72", f"-sOutputFile={sep_out}", out10_p],
-            check=True,
+        r_p, _ = run_flatten(bin_path, tmp, "s10_preserve", pdf10, ["--spot-policy", "preserve"])
+        assert r_p.returncode != 0 and "without approximating" in r_p.stderr, (
+            f"S10 preserve must reject a synthesized nonlinear DeviceN: {r_p.stderr}"
         )
-        plates = sorted(os.listdir(sep_dir))
-        assert any("PANTONE_186C" in p for p in plates), f"S10 tiffsep missing spot plate: {plates}"
 
         r_c, out10_c = run_flatten(bin_path, tmp, "s10_convert", pdf10, ["--spot-policy", "convert-to-process"])
         assert r_c.returncode == 0, f"S10 convert failed: {r_c.stderr}"
         q10_c = check_x1a_clean(tmp, "s10_convert", out10_c)
         assert b"/DeviceN" not in q10_c and b" scn" not in q10_c, "S10 convert-to-process leaked spot scn"
-        print(f"PASS [10/13]: Spot Type 0/2/4 /DeviceN preserve (tiffsep plates={len(plates)}) vs convert-to-process")
+        print("PASS [10/13]: nonlinear DeviceN synthesis rejected, exact spot-to-process conversion passed")
 
         # Scenario 11: WU-10/H05 — spot text clip uses /Resources/ColorSpace key
         s11 = (

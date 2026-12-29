@@ -98,6 +98,9 @@ int main() {
     assert(dom_flate.WriteToMemory(&out_flate, "1.4", &err2));
     const std::string text(out_flate.begin(), out_flate.end());
     assert(text.find("/FlateDecode") != std::string::npos);
+    pdf_flatten::PdfDom roundtrip;
+    assert(roundtrip.LoadFromMemory(out_flate, &err2));
+    assert(roundtrip.ReadPageContent(0).find(new_content) != std::string::npos);
   }
   {
     pdf_flatten::PdfDom dom_plain;

@@ -491,3 +491,18 @@ node scripts/verify-canvas-parity.mjs
 | 서브모듈 커밋 | `c1f4b4a` (`fix(spot-color): resolve Patch 8.2 mixed-ink and registration defects`) | ✅ 커밋 완료, 워킹트리 clean |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 0줄 |
 | `dist/` 상태 | `test ! -d packages/layout-element/dist` / `git ls-files packages/layout-element/dist` / `git archive HEAD packages/layout-element` | ⚠️ 로컬 `test ! -d`는 기존(2026-12-28) 잔존 ignored `dist/` 때문에 실패(본 패치에서 생성·수정·커밋하지 않음). 추적 0건·클린 아카이브에 `dist/` 부재 확인 |
+
+### 6.11.6 별색 교차 검증 Patch 9 로그 — 2026-12-29
+
+| 작업 | 결함 | 구현 및 회귀 확인 |
+| --- | --- | --- |
+| WU-P9-01 | H-11 | `_resolveEntry`가 문서 스와치보다 시스템 스와치를 우선한다. 네 예약 스와치의 출력 사양, CMYK, 화면 색상이 변조된 문서에서도 정규값이다. |
+| WU-P9-02 | H-12 | 해석된 별색만 대체색과 누적 틴트를 포함해 방출한다. 잘못된 별색과 허용되지 않은 프로세스 이름을 제외하고, 남은 성분이 없으면 `none`을 반환한다. 엔진과 `resolveInkPlan`을 연결한 테스트에서 잘못된 참조 배제와 유효 DeviceN 성분 보존을 확인했다. |
+| WU-P9-03 | M-14 | 캔버스, 열 요소, 텍스트 엔진과 인쇄 경로가 DOM 독립 함수로 런 색상·틴트·외곽선 오버프린트를 해석한다. 인라인·문단·상속 우선순위, 명시 외곽선의 격리, 외곽선 두께 0의 비활성 상태를 확인했다. |
+| WU-P9-04 | L-4 | 읽기 전용 참조 순회에서 문서 복제를 제거했다. 미사용 스와치 조회는 참조와 배치 별색을 한 번에 수집한다. 깊게 동결한 문서에서 정확한 개수와 미사용 목록을 확인했다. |
+
+엔진 전체 125개 파일 1,391건, `tsc --noEmit`, DOM 무참조 검사가 통과했다. `layout-element`가 실제 워크스페이스 패키지 이름이므로 서브모듈 디렉터리에서 명령을 실행했다. 시작 전에 존재했던 `dist`는 사용자 승인으로 `/tmp/publix-patch9-layout-element.30bNmv/dist`에 보관했다. PDF 렌더러의 Vitest는 현재 엔진 소스를 사용한다. 워크스페이스 타입체크의 배포 선언 검증과 서브모듈 커밋·푸시는 최종 게이트가 열릴 때까지 보류했다.
+
+#### 6.11.6.1 Lab 별색 출력 연계 검증 — 2026-12-29
+
+Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡았다. 엔진이 전달하는 Lab 별색의 출력 변환을 포함해 Imaging 520건과 PDF 렌더러 972건이 통과했다. 원인, 실측값, 재현 명령은 Core·ACB 설계 §7.17.1에 기록했다. [Core·ACB 설계](./2026122802_SPOT_COLOR_01_CORE_AND_ACB_PLAN.md)

@@ -445,17 +445,17 @@ assert outer_px[2] > outer_px[0] + 50 and outer_px[0] < 80, f"Nested outer bg co
 assert inner_px[0] > outer_px[0] + 50 and inner_px[2] > 60, f"Nested inner blend wrong: {inner_px}"
 
 # (9) Opaque image XObject preserved untouched (not erased to 7x7 dot!).
-img_rgb = bytes([0, 255, 0]) * 4  # 2x2 bright green
+opaque_cmyk = bytes([255, 0, 255, 0]) * 4  # 2x2 CMYK green
 _, out_op_img, data_op_img = run_flatten("opaque_img", build_pdf([
     b"<< /Type /Catalog /Pages 2 0 R >>",
     b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
     b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
     stream_obj(b"q 100 0 0 100 50 50 cm /Im1 Do Q\n"),
-    stream_obj(img_rgb, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8"),
+    stream_obj(opaque_cmyk, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceCMYK /BitsPerComponent 8"),
 ]), dpi=72)
 img_op = render_rgb(out_op_img, "op_img")
 op_px = pixel_rgb(img_op, img_op.size[0] // 2, img_op.size[1] // 2)
-assert op_px[1] > 230 and op_px[0] < 20, f"Opaque image erased/altered: {op_px}"
+assert op_px[1] > op_px[0] + 70 and op_px[1] > op_px[2] + 40, f"Opaque image erased/altered: {op_px}"
 
 # (10) Nested Form XObject double-alpha matches single alpha (0.5).
 img_red = bytes([255, 0, 0])

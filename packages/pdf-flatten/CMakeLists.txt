@@ -161,7 +161,8 @@ target_compile_definitions(color_manager_test PRIVATE
 
 # --- Unit test: pdf_rewriter helpers (M-1/L-1/L-2) ---
 set(FLATTEN_PDF_TEST_SOURCES ${FLATTEN_PDF_SOURCES})
-list(REMOVE_ITEM FLATTEN_PDF_TEST_SOURCES src/main.cpp src/pdf_rewriter.cpp)
+list(REMOVE_ITEM FLATTEN_PDF_TEST_SOURCES
+  src/main.cpp src/pdf_rewriter.cpp src/native_cmyk_raster.cpp)
 add_executable(pdf_rewriter_test
   test/pdf_rewriter_test.cpp
   ${FLATTEN_PDF_TEST_SOURCES})

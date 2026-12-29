@@ -146,6 +146,17 @@ describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
     expect(issueCodes({ Tint: makeTint('', 50) })).toEqual(['missing-parent']);
   });
 
+  it('detects alternate and ink metadata added to canonical system black', () => {
+    const black = createDefaultSystemSwatches()[SYSTEM_SWATCH_BLACK]!;
+    for (const fields of [
+      { solidity: 0.5 }, { inkType: 'opaque' as const },
+      { linkedExternal: true }, { lab: { l: 50, a: 0, b: 0 } },
+    ]) {
+      expect(issueCodes({ [SYSTEM_SWATCH_BLACK]: { ...black, ...fields } }))
+        .toEqual(['system-swatch-mutation']);
+    }
+  });
+
   it('tint-parent-not-base: rejects tint -> tint nesting without a cycle', () => {
     const set: CMYKColorSet = {
       Base: makeSpotBase('Base'),
@@ -298,7 +309,10 @@ describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
         { name: 'Cyan', type: 'process', tint: 50 },
       ]),
     };
-    expect(issueCodes(set)).toEqual(['invalid-mixed-component-ref']);
+    expect(issueCodes(set)).toEqual(['invalid-mixed-component-ref', 'missing-spot-in-mixed-ink']);
+    expect(isSpotSwatch('Mix', set)).toBe(false);
+    expect(issueCodes({ Mix: makeMixed([{ name: 'Missing', type: 'spot', tint: 50 }]) }))
+      .toEqual(['invalid-mixed-component-ref', 'missing-spot-in-mixed-ink']);
   });
 
   it('invalid-mixed-component-ref: rejects invalid process/spot references', () => {
@@ -432,6 +446,15 @@ describe('isSpotSwatch', () => {
     expect(isSpotSwatch(SYSTEM_SWATCH_PAPER, set)).toBe(false);
     expect(isSpotSwatch(SYSTEM_SWATCH_BLACK, set)).toBe(false);
     expect(isSpotSwatch(SYSTEM_SWATCH_REGISTRATION, set)).toBe(false);
+  });
+
+  it('excludes process, missing and cyclic targets from spot classification', () => {
+    for (const name of ['ProcessBase', 'Missing', 'Mix']) {
+      expect(isSpotSwatch('Mix', {
+        ...set,
+        Mix: makeMixed([{ name, type: 'spot', tint: 50 }]),
+      })).toBe(false);
+    }
   });
 
   it('resolves spot tints and mixed inks with spot components', () => {

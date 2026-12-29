@@ -8,7 +8,7 @@ import type {
   SpotAlternateSpec,
 } from '@publix/core';
 import { transformLabToCmykWithIcc } from '@publix/imaging';
-import type { PrintPostData } from 'layout-element/engine';
+import { ColorRegistryEngineImpl, type PrintPostData } from 'layout-element/engine';
 import { InkAliasCycleError, resolveInkPlan } from './resolve-ink-plan.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -221,6 +221,37 @@ describe('resolveInkPlan — process conversion', () => {
 // ── DeviceN / Mixed Ink ──────────────────────────────────────────────────────
 
 describe('resolveInkPlan — DeviceN', () => {
+  it('scans mixed ink with rejected spot references through the engine', async () => {
+    const colors = ColorRegistryEngineImpl.create();
+    const forged = {
+      kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: CMYK_A,
+    } as const;
+    colors.init({
+      '[Black]': forged,
+      '[Registration]': forged,
+      Gold: { ...forged, spotName: 'Gold' },
+      Mixed: { kind: 'mixed-ink', components: [
+        { name: '[Black]', type: 'spot', tint: 100 },
+        { name: '[Registration]', type: 'spot', tint: 100 },
+        { name: 'Missing', type: 'spot', tint: 100 },
+        { name: 'Gold', type: 'spot', tint: 25 },
+        { name: 'Cyan', type: 'process', tint: 50 },
+      ] },
+    });
+    const colorSpec = colors.getPrintColorSpec('Mixed');
+    const plan = await resolveInkPlan(baseInput([makePage({ colorSpec })]));
+    expect(plan.resolveSpec(colorSpec)).toEqual({
+      kind: 'devicen',
+      colorants: [
+        { name: 'Cyan', type: 'process', tint: 50 },
+        { name: 'Magenta', type: 'process', tint: 0 },
+        { name: 'Yellow', type: 'process', tint: 0 },
+        { name: 'Black', type: 'process', tint: 0 },
+        { name: 'Gold', type: 'spot', tint: 25, alternate: cmykAlt(CMYK_A), cmyk: CMYK_A },
+      ],
+    });
+  });
+
   it('reduces to DeviceN with process channels when one spot converts and one remains', async () => {
     const plan = await resolveInkPlan({
       ...baseInput([

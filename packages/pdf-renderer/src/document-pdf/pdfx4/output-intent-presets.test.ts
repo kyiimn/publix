@@ -36,6 +36,10 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     for (const id of PDF_OUTPUT_INTENT_PRESET_IDS) {
       expect(PDFX4_OUTPUT_INTENT_PRESETS[id].outputCondition).toBe(PDF_OUTPUT_INTENT_PRESET_LABELS[id]);
     }
+    for (const id of ['wan-ifra-newspaper26v5-gray', 'srgb-iec61966-2-1'] as const) {
+      expect(PDFX4_OUTPUT_INTENT_PRESETS[id].registryName).toBeUndefined();
+      expect(PDFX4_OUTPUT_INTENT_PRESETS[id].info).toBeTruthy();
+    }
     expect(PDFX4_OUTPUT_INTENT_PRESETS.fogra39.outputConditionIdentifier).toBe('FOGRA39');
     expect(PDFX4_OUTPUT_INTENT_PRESETS.fogra39.registryName).toBe('http://www.color.org');
     expect(PDFX4_OUTPUT_INTENT_PRESETS.fogra39.expectedProfileId).toBe('e798cc1d9f659a6155ac35ad9ac383bb');
@@ -70,7 +74,7 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     expect(gray.colorSpace).toBe('Gray');
     expect(gray.iccProfileName).toBe('WAN-IFRAnewspaper26v5_gr.icc');
     expect(gray.outputConditionIdentifier).toBe('WAN-IFRAnewspaper26v5_gr');
-    expect(gray.registryName).toBe('http://www.color.org');
+    expect(gray.registryName).toBeUndefined();
     expect(gray.info).toBe('WAN-IFRA Newspaper 26v5 Grayscale');
 
     const emptyDir = await mkdtemp(join(tmpdir(), 'presets-srgb-missing-'));
@@ -93,7 +97,7 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     const srgb = await loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: srgbDir });
     expect(srgb.colorSpace).toBe('RGB');
     expect(srgb.outputConditionIdentifier).toBe('sRGB IEC61966-2.1');
-    expect(srgb.registryName).toBe('http://www.color.org');
+    expect(srgb.registryName).toBeUndefined();
     expect(srgb.iccProfile.byteLength).toBeGreaterThan(128);
 
     const { inspectIccProfile } = await import('@publix/imaging');

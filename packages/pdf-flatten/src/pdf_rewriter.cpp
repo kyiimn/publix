@@ -26,10 +26,12 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <limits>
 #include <map>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <unistd.h>
 #include <vector>
 
@@ -45,6 +47,7 @@ struct Obj {
   std::string raw_stream;  // raw (still-encoded) stream bytes
   bool is_stream = false;
   std::vector<std::string> filters;  // decode chain in application order
+  bool filters_valid = true;
 };
 
 /// Graphics-state facts read from an ExtGState dictionary.
@@ -229,6 +232,8 @@ int ParseRefToken(std::string_view val) {
       !IsPdfBoundary(static_cast<unsigned char>(val[p + 1]))) {
     return -1;
   }
+  constexpr size_t max_int = static_cast<size_t>(std::numeric_limits<int>::max());
+  if (oid == 0 || oid > max_int || gen > max_int) return -1;
   return static_cast<int>(oid);
 }
 
@@ -351,7 +356,9 @@ bool ReadUnsigned(std::string_view data, size_t* pos, size_t* value) {
   size_t v = 0;
   while (*pos < data.size() &&
          std::isdigit(static_cast<unsigned char>(data[*pos]))) {
-    v = v * 10 + static_cast<size_t>(data[*pos] - '0');
+    const size_t digit = static_cast<size_t>(data[*pos] - '0');
+    if (v > (std::numeric_limits<size_t>::max() - digit) / 10) return false;
+    v = v * 10 + digit;
     ++*pos;
   }
   if (*pos == start) {
@@ -372,99 +379,86 @@ void SkipSpaces(std::string_view data, size_t* pos) {
   }
 }
 
-/// Parses the `/Filter` dictionary entry (a name or an array of names).
-///
-/// @param dict Dictionary text.
-/// @returns The filter names in application order.
-std::vector<std::string> ParseFilters(std::string_view dict) {
-  std::vector<std::string> out;
-  const size_t p = FindKeyword(dict, 0, "/Filter");
-  if (p == std::string_view::npos) {
-    return out;
+/// Visits direct members of an array or the direct values of a dictionary.
+template <typename Visitor>
+bool VisitContainerValues(std::string_view container, Visitor visit) {
+  size_t pos = SkipPdfSpacesAndComments(container, 0);
+  const bool dict = container.substr(pos, 2) == "<<";
+  if (!dict && container.substr(pos, 1) != "[") return false;
+  pos += dict ? 2 : 1;
+  const std::string_view close = dict ? ">>" : "]";
+  while ((pos = SkipPdfSpacesAndComments(container, pos)) < container.size()) {
+    if (container.substr(pos, close.size()) == close) return true;
+    if (dict) {
+      if (container[pos] != '/') return false;
+      const size_t key_end = SkipPdfValue(container, pos);
+      if (key_end <= pos) return false;
+      pos = SkipPdfSpacesAndComments(container, key_end);
+    }
+    const size_t end = SkipPdfValue(container, pos);
+    if (end <= pos || !visit(container.substr(pos, end - pos))) return false;
+    pos = end;
   }
-  size_t q = p + 7;
-  while (q < dict.size() && IsPdfSpace(static_cast<unsigned char>(dict[q]))) {
-    ++q;
-  }
-  auto read_name = [&](size_t s) {
-    size_t e = s;
-    while (e < dict.size() &&
-           (std::isalnum(static_cast<unsigned char>(dict[e])) ||
-            dict[e] == '_' || dict[e] == '.')) {
-      ++e;
-    }
-    if (e > s) {
-      out.push_back(std::string(dict.substr(s, e - s)));
-    }
-    return e;
-  };
-  if (q < dict.size() && dict[q] == '[') {
-    size_t close = dict.find(']', q);
-    if (close == std::string_view::npos) {
-      return out;
-    }
-    size_t i = q + 1;
-    while (i < close) {
-      if (dict[i] == '/') {
-        i = read_name(i + 1);
-      } else {
-        ++i;
-      }
-    }
-  } else if (q < dict.size() && dict[q] == '/') {
-    read_name(q + 1);
-  }
-  return out;
+  return false;
 }
 
-/// Decodes a PDF ASCII85 byte string (the `/ASCII85Decode` filter).
-///
-/// @param in Encoded bytes.
-/// @returns The decoded bytes.
-std::string Ascii85Decode(std::string_view in) {
-  std::string out;
-  uint32_t tuple = 0;
-  int count = 0;
-  for (size_t i = 0; i < in.size(); ++i) {
-    const char c = in[i];
-    if (c == '~') {
-      if (i + 1 < in.size() && in[i + 1] == '>') {
-        break;
-      }
-      continue;
+bool ReadColorSpaceNameToken(std::string_view text, size_t* io_pos,
+                             std::string* name);
+
+/// Parses the stream's filter sequence without treating unsupported values as raw data.
+bool ParseFilters(std::string_view dict, std::vector<std::string>* filters) {
+  filters->clear();
+  size_t start = 0, end = 0;
+  if (!FindTopLevelDictValue(dict, "/Filter", &start, &end)) return true;
+  const std::string_view value = dict.substr(start, end - start);
+  if (value == "null") return true;
+  const auto read_name = [&](std::string_view member) {
+    std::string name;
+    size_t pos = 0;
+    if (!ReadColorSpaceNameToken(member, &pos, &name) || pos != member.size()) return false;
+    filters->push_back(std::move(name));
+    return true;
+  };
+  return value.starts_with('[') ? VisitContainerValues(value, read_name) : read_name(value);
+}
+
+/// Decodes the PDF ASCII85 filter, including its mandatory EOD marker.
+bool Ascii85Decode(std::string_view in, std::string* out) {
+  std::string decoded;
+  uint64_t tuple = 0;
+  size_t count = 0;
+  const auto emit = [&](uint64_t value, size_t size) {
+    if (value > UINT32_MAX) return false;
+    for (size_t i = 0; i < size; ++i) {
+      decoded.push_back(static_cast<char>((value >> (24 - 8 * i)) & 0xff));
     }
-    if (IsPdfSpace(static_cast<unsigned char>(c))) {
-      continue;
+    return true;
+  };
+  for (size_t i = 0; i < in.size(); ++i) {
+    const unsigned char c = static_cast<unsigned char>(in[i]);
+    if (IsPdfSpace(c)) continue;
+    if (c == '~') {
+      if (i + 1 >= in.size() || in[i + 1] != '>' || count == 1) return false;
+      if (count != 0) {
+        for (size_t k = count; k < 5; ++k) tuple = tuple * 85 + 84;
+        if (!emit(tuple, count - 1)) return false;
+      }
+      *out = std::move(decoded);
+      return true;
     }
     if (c == 'z' && count == 0) {
-      out.append(4, '\0');
+      decoded.append(4, '\0');
       continue;
     }
-    if (static_cast<unsigned char>(c) < '!' ||
-        static_cast<unsigned char>(c) > 'u') {
-      continue;
-    }
-    tuple = tuple * 85 + static_cast<uint32_t>(c - '!');
-    ++count;
-    if (count == 5) {
-      char b[4] = {static_cast<char>(tuple >> 24),
-                   static_cast<char>(tuple >> 16),
-                   static_cast<char>(tuple >> 8), static_cast<char>(tuple)};
-      out.append(b, 4);
+    if (c < '!' || c > 'u') return false;
+    tuple = tuple * 85 + (c - '!');
+    if (++count == 5) {
+      if (!emit(tuple, 4)) return false;
       tuple = 0;
       count = 0;
     }
   }
-  if (count > 0) {
-    for (int k = count; k < 5; ++k) {
-      tuple = tuple * 85 + 84;
-    }
-    char b[4] = {static_cast<char>(tuple >> 24),
-                 static_cast<char>(tuple >> 16),
-                 static_cast<char>(tuple >> 8), static_cast<char>(tuple)};
-    out.append(b, static_cast<size_t>(count - 1));
-  }
-  return out;
+  return false;
 }
 
 /// Reads `/Length` when it is a direct integer.
@@ -549,6 +543,8 @@ bool ParseXrefSection(std::string_view data, size_t xref_kw,
         ++pos;
       }
       if (type == 'n' || type == 'f') {
+        constexpr size_t max_int = static_cast<size_t>(std::numeric_limits<int>::max());
+        if (start > max_int || i > max_int - start || gen > max_int) return false;
         XRefEntry e;
         e.gen = static_cast<int>(gen);
         e.offset = off;
@@ -572,9 +568,9 @@ bool ParseXrefSection(std::string_view data, size_t xref_kw,
   if (FindTopLevelDictValue(tdict, "/Prev", &pvs, &pve)) {
     size_t pp = pvs;
     size_t prev_off = 0;
-    if (ReadUnsigned(tdict, &pp, &prev_off)) {
-      *prev_out = prev_off;
-    }
+    if (!ReadUnsigned(tdict, &pp, &prev_off) || pp != pve ||
+        prev_off == std::string_view::npos) return false;
+    *prev_out = prev_off;
   }
   return true;
 }
@@ -667,7 +663,7 @@ bool ReadObjectBody(std::string_view data,
   if (stream_kw != std::string_view::npos && stream_kw < endobj_kw) {
     out->dict = Trim(data.substr(pos, stream_kw - pos));
     out->is_stream = true;
-    out->filters = ParseFilters(out->dict);
+    out->filters_valid = ParseFilters(out->dict, &out->filters);
     size_t data_start = stream_kw + 6;
     if (data_start < data.size() && data[data_start] == '\r') {
       ++data_start;
@@ -722,7 +718,12 @@ ParsedPdf ParsePdf(std::string_view data) {
 
   std::map<int, XRefEntry> entries;
   size_t prev = xref_off;
+  std::unordered_set<size_t> visited_xrefs;
   while (prev != std::string_view::npos) {
+    if (!visited_xrefs.insert(prev).second) {
+      r.unsupported = true;
+      return r;
+    }
     size_t next = std::string_view::npos;
     if (!ParseXrefSection(data, prev, &entries, &next)) {
       r.unsupported = true;
@@ -819,110 +820,68 @@ bool ZlibDeflate(std::string_view in, std::string* out) {
   return true;
 }
 
-std::string DecodeStream(const Obj& o) {
+bool DecodeStream(const Obj& o, std::string* out) {
+  out->clear();
+  if (!o.filters_valid) return false;
+  size_t start = 0, end = 0;
+  if (FindTopLevelDictValue(o.dict, "/DecodeParms", &start, &end)) {
+    const std::string_view params = std::string_view(o.dict).substr(start, end - start);
+    const auto no_predictor = [](std::string_view value) {
+      if (value == "null") return true;
+      if (!value.starts_with("<<")) return false;
+      size_t vs = 0, ve = 0;
+      if (!FindTopLevelDictValue(value, "/Predictor", &vs, &ve)) return true;
+      double predictor = 0;
+      return TopLevelDictNumber(value, "/Predictor", &predictor) && predictor == 1.0;
+    };
+    if (params.starts_with('[')) {
+      size_t count = 0;
+      if (!VisitContainerValues(params, [&](std::string_view entry) {
+            ++count;
+            return no_predictor(entry);
+          }) || count != o.filters.size()) return false;
+    } else if (!no_predictor(params)) {
+      return false;
+    }
+  }
   std::string data = o.raw_stream;
-  for (auto it = o.filters.rbegin(); it != o.filters.rend(); ++it) {
-    const std::string& f = *it;
-    if (f == "FlateDecode" || f == "Fl") {
-      std::string out;
-      if (!ZlibInflate(data, &out)) {
-        return o.raw_stream;
-      }
-      data = std::move(out);
-    } else if (f == "ASCII85Decode" || f == "A85") {
-      data = Ascii85Decode(data);
+  for (const std::string& filter : o.filters) {
+    std::string decoded;
+    if (filter == "FlateDecode" || filter == "Fl") {
+      if (!ZlibInflate(data, &decoded)) return false;
+    } else if (filter == "ASCII85Decode" || filter == "A85") {
+      if (!Ascii85Decode(data, &decoded)) return false;
     } else {
-      return o.raw_stream;  // unknown filter: leave the stream untouched
+      return false;
     }
+    data = std::move(decoded);
   }
-  return data;
+  *out = std::move(data);
+  return true;
 }
 
-/// Finds "key <N> 0 R" and returns N, or -1.
+/// Finds the indirect reference stored at an exact dictionary key.
 int FindRef(std::string_view dict, std::string_view key) {
-  const size_t pos = dict.find(key);
-  if (pos == std::string_view::npos) {
-    return -1;
-  }
-  size_t p = pos + key.size();
-  while (p < dict.size() && std::isspace(static_cast<unsigned char>(dict[p]))) {
-    ++p;
-  }
-  const size_t start = p;
-  while (p < dict.size() && std::isdigit(static_cast<unsigned char>(dict[p]))) {
-    ++p;
-  }
-  if (p == start) {
-    return -1;
-  }
-  size_t q = p;
-  while (q < dict.size() && std::isspace(static_cast<unsigned char>(dict[q]))) {
-    ++q;
-  }
-  if (dict.substr(q, 3) != "0 R") {
-    return -1;
-  }
-  return ParseIntOr(dict.substr(start, p - start), -1);
+  size_t start = 0, end = 0;
+  if (!FindTopLevelDictValue(dict, key, &start, &end)) return -1;
+  return ParseRefToken(dict.substr(start, end - start));
 }
 
-/// Finds all "N 0 R" refs inside the "key [ … ]" array or "key << … >>"
-/// dictionary.
+std::vector<int> ContainerRefs(std::string_view value) {
+  std::vector<int> refs;
+  if (!VisitContainerValues(value, [&](std::string_view member) {
+        const int oid = ParseRefToken(member);
+        if (oid > 0) refs.push_back(oid);
+        return true;
+      })) return {};
+  return refs;
+}
+
+/// Returns indirect references among the immediate values of the keyed container.
 std::vector<int> FindRefs(std::string_view dict, std::string_view key) {
-  std::vector<int> out;
-  const size_t pos = dict.find(key);
-  if (pos == std::string_view::npos) {
-    return out;
-  }
-  size_t open = pos + key.size();
-  while (open < dict.size() &&
-         std::isspace(static_cast<unsigned char>(dict[open]))) {
-    ++open;
-  }
-  if (open >= dict.size()) {
-    return out;
-  }
-  size_t body_start;
-  size_t body_end;
-  if (dict[open] == '[') {
-    body_start = open + 1;
-    body_end = dict.find(']', body_start);
-    if (body_end == std::string_view::npos) {
-      return out;
-    }
-  } else if (dict[open] == '<') {
-    body_start = (open + 1 < dict.size() && dict[open + 1] == '<') ? open + 2
-                                                                    : open + 1;
-    body_end = dict.find(">>", body_start);
-    if (body_end == std::string_view::npos) {
-      return out;
-    }
-  } else {
-    return out;
-  }
-  std::string_view body = dict.substr(body_start, body_end - body_start);
-  for (size_t i = 0; i < body.size();) {
-    if (!std::isdigit(static_cast<unsigned char>(body[i]))) {
-      ++i;
-      continue;
-    }
-    size_t j = i;
-    while (j < body.size() &&
-           std::isdigit(static_cast<unsigned char>(body[j]))) {
-      ++j;
-    }
-    size_t k = j;
-    while (k < body.size() &&
-           std::isspace(static_cast<unsigned char>(body[k]))) {
-      ++k;
-    }
-    if (body.substr(k, 3) == "0 R") {
-      out.push_back(ParseIntOr(body.substr(i, j - i), -1));
-      i = k + 3;
-    } else {
-      i = j;
-    }
-  }
-  return out;
+  size_t start = 0, end = 0;
+  if (!FindTopLevelDictValue(dict, key, &start, &end)) return {};
+  return ContainerRefs(dict.substr(start, end - start));
 }
 
 /// Extracts "/key <number>" from a dictionary.
@@ -1005,31 +964,8 @@ std::string SetLength(std::string dict, size_t new_len) {
 /// @param flate Whether the new stream is FlateDecode-compressed.
 /// @returns The updated dictionary.
 std::string SetFilter(std::string dict, bool flate) {
-  const size_t p = FindKeyword(dict, 0, "/Filter");
-  if (p != std::string::npos) {
-    size_t q = p + 7;
-    while (q < dict.size() && IsPdfSpace(static_cast<unsigned char>(dict[q]))) {
-      ++q;
-    }
-    if (q < dict.size() && dict[q] == '[') {
-      const size_t close = dict.find(']', q);
-      if (close != std::string::npos) {
-        dict.erase(p, close - p + 1);
-      } else {
-        dict.erase(p);
-      }
-    } else if (q < dict.size() && dict[q] == '/') {
-      size_t e = q + 1;
-      while (e < dict.size() &&
-             (std::isalnum(static_cast<unsigned char>(dict[e])) ||
-              dict[e] == '_' || dict[e] == '.')) {
-        ++e;
-      }
-      dict.erase(p, e - p);
-    } else {
-      dict.erase(p, q - p);
-    }
-  }
+  dict = StripDictEntry(std::move(dict), "/Filter");
+  dict = StripDictEntry(std::move(dict), "/DecodeParms");
   if (flate) {
     const size_t close = dict.rfind(">>");
     if (close != std::string::npos) {
@@ -1058,14 +994,14 @@ void SetContentStream(Obj* co, const std::string& decoded) {
     co->dict = SetFilter(co->dict, /*flate=*/false);
   }
   co->dict = SetLength(co->dict, co->raw_stream.size());
+  co->filters_valid = true;
   co->is_stream = true;
 }
 
-/// Replaces a page's `/Resources` with only the `/XObject` image entries
-/// referenced by raster-only content (`/ImN Do`), dropping now-unused fonts,
-/// shadings, ExtGStates and original images so unreachable RGB resources are
-/// garbage-collected.
-void ResetPageResourcesToRasterImages(Obj* page, std::string_view content) {
+/// Replaces the XObject map with generated raster entries. Preserve the other
+/// resources when the replacement stream also contains vector marks or text.
+void ResetPageResourcesToRasterImages(Obj* page, std::string_view content,
+                                      std::string_view preserve = {}) {
   if (page == nullptr) return;
   std::set<int> image_oids;
   size_t i = 0;
@@ -1110,11 +1046,15 @@ void ResetPageResourcesToRasterImages(Obj* page, std::string_view content) {
     i = p;
   }
   if (image_oids.empty()) return;
-  std::string res = "<< /XObject <<";
+  std::string res = preserve.empty() ? "<< >>" : StripDictEntry(std::string(preserve), "/XObject");
+  std::string xobjects = " /XObject <<";
   for (const int oid : image_oids) {
-    res += " /Im" + std::to_string(oid) + " " + std::to_string(oid) + " 0 R";
+    xobjects += " /Im" + std::to_string(oid) + " " + std::to_string(oid) + " 0 R";
   }
-  res += " >> >>";
+  xobjects += " >> ";
+  const size_t res_open = res.find("<<");
+  if (res_open == std::string::npos) return;
+  res.insert(res_open + 2, xobjects);
   page->dict = StripDictEntry(std::move(page->dict), "/Resources");
   const size_t open = page->dict.find("<<");
   if (open != std::string::npos) {
@@ -1359,10 +1299,45 @@ std::vector<std::string> Tokenize(std::string_view s) {
   return out;
 }
 
+/// Colour-space facts for an interpreter resource.
+struct ColorSpaceInfo {
+  Space space = Space::kRGB;
+  std::string spot_name;
+  Space alt_space = Space::kCMYK;
+  std::vector<double> tint_c0;
+  std::vector<double> tint_c1;
+  double tint_n = 1.0;
+  // FU-03: `/Indexed base hival lookup` lookup table support.
+  bool is_indexed = false;
+  int indexed_hival = 0;
+  std::vector<uint8_t> indexed_lookup;
+  // Exact Separation tint function object id for Type 0/3/4 (avoids f(0)/f(1)
+  // linear approximation on non-linear LUT/stitching/PS functions).
+  int sep_fn_oid = -1;
+  // DeviceN / NChannel (mixed-ink) model. `space == kDeviceN` for both a single
+  // `/Separation` (spot_name set) and a multi-colourant `/DeviceN` array
+  // (is_devicen true with an ordered colourant list).
+  bool is_devicen = false;   // resource is a `/DeviceN` colour-space array
+  bool is_nchannel = false;  // `/Attributes /Subtype /NChannel`
+  bool has_process = false;  // DeviceN carries process CMYK components
+  std::vector<std::string> colorant_names;   // ordered colourant names (PDF-escaped)
+  std::vector<bool> colorant_is_process;     // per colourant: process vs spot
+  std::vector<int> colorant_cmyk_index;      // process colourant -> C/M/Y/K (0..3)
+  std::vector<std::string> spot_names;       // ordered spot colourant names (escaped)
+  // Per-spot Separation facts, keyed by unescaped spot name (from
+  // `/Attributes /Colorants`), for `/Colorants` emission and process conversion.
+  std::map<std::string, ColorSpaceInfo> spot_colorants;
+  // DeviceN tint-transform function object id (retained for completeness).
+  int devicen_fn_oid = -1;
+};
+
+bool ParseDoubleStrict(std::string_view tok, double* out);
+
 /// Result of a content-stream rewrite attempt.
 struct RewriteResult {
   std::string content;
   int transparent_fills = 0;  // fills composited with a non-opaque alpha
+  bool unsupported = false;
   bool has_nonconstant = false;  // sh / Do / BT present (needs the rasterizer)
 };
 
@@ -1370,13 +1345,16 @@ struct RewriteResult {
 /// `name_to_state` maps an ExtGState resource name (no slash) to its facts.
 RewriteResult RewriteStream(
     std::string_view content,
-    const std::map<std::string, ExtGState>& name_to_state) {
+    const std::map<std::string, ExtGState>& name_to_state,
+    const std::map<std::string, ColorSpaceInfo>& name_to_cs) {
   const std::vector<std::string> tokens = Tokenize(content);
   std::vector<std::string> out;
   std::vector<std::string> operands;
   struct AlphaState {
     double fill_alpha = 1.0;
     double stroke_alpha = 1.0;
+    std::string fill_cs_name = "DeviceRGB";
+    std::string stroke_cs_name = "DeviceRGB";
   };
   AlphaState cur;
   std::vector<AlphaState> gs_stack;
@@ -1433,79 +1411,68 @@ RewriteResult RewriteStream(
       flush("gs");
       continue;
     }
-    if ((tok == "rg") && operands.size() >= 3 && cur.fill_alpha < 1.0) {
-      for (int c = 0; c < 3; ++c) {
-        const double x =
-            std::strtod(operands[operands.size() - 3 + c].c_str(), nullptr);
-        operands[operands.size() - 3 + c] =
-            Fmt(x * cur.fill_alpha + (1.0 - cur.fill_alpha));
+    if (tok == "cs" || tok == "CS") {
+      std::string& selected = tok == "cs" ? cur.fill_cs_name : cur.stroke_cs_name;
+      selected = operands.size() == 1 && operands.front().starts_with('/')
+                   ? operands.front().substr(1) : "";
+      flush(tok);
+      continue;
+    }
+
+    const bool fill_device = tok == "rg" || tok == "g" || tok == "k";
+    const bool stroke_device = tok == "RG" || tok == "G" || tok == "K";
+    const bool fill_named = tok == "sc" || tok == "scn";
+    const bool stroke_named = tok == "SC" || tok == "SCN";
+    if (fill_device || stroke_device || fill_named || stroke_named) {
+      const bool stroke = stroke_device || stroke_named;
+      const double alpha = stroke ? cur.stroke_alpha : cur.fill_alpha;
+      std::string& name = stroke ? cur.stroke_cs_name : cur.fill_cs_name;
+      if (fill_device || stroke_device) {
+        name = (tok == "k" || tok == "K") ? "DeviceCMYK"
+               : (tok == "g" || tok == "G") ? "DeviceGray" : "DeviceRGB";
       }
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "RG") && operands.size() >= 3 && cur.stroke_alpha < 1.0) {
-      for (int c = 0; c < 3; ++c) {
-        const double x =
-            std::strtod(operands[operands.size() - 3 + c].c_str(), nullptr);
-        operands[operands.size() - 3 + c] =
-            Fmt(x * cur.stroke_alpha + (1.0 - cur.stroke_alpha));
+      if (alpha < 1.0) {
+        size_t channels = 0;
+        bool additive = false;
+        if (name == "DeviceCMYK") {
+          channels = 4;
+        } else if (name == "DeviceGray" || name == "DeviceRGB") {
+          channels = name == "DeviceGray" ? 1 : 3;
+          additive = true;
+        } else if (const auto it = name_to_cs.find(name); it != name_to_cs.end() &&
+                   !it->second.is_indexed) {
+          const ColorSpaceInfo& info = it->second;
+          switch (info.space) {
+            case Space::kDeviceN:
+              channels = info.is_devicen ? info.colorant_names.size() : 1;
+              break;
+            case Space::kCMYK:
+              channels = 4;
+              break;
+            case Space::kGray:
+              channels = 1;
+              additive = true;
+              break;
+            case Space::kRGB:
+              channels = 3;
+              additive = true;
+              break;
+          }
+        }
+        if (channels == 0 || channels != operands.size()) {
+          result.unsupported = true;
+          return result;
+        }
+        for (std::string& operand : operands) {
+          double value = 0.0;
+          if (!ParseDoubleStrict(operand, &value)) {
+            result.unsupported = true;
+            return result;
+          }
+          operand = Fmt(value * alpha + (additive ? 1.0 - alpha : 0.0));
+        }
+        ++result.transparent_fills;
       }
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "g") && !operands.empty() && IsNumber(operands.back()) &&
-        cur.fill_alpha < 1.0) {
-      const double x = std::strtod(operands.back().c_str(), nullptr);
-      operands.back() = Fmt(x * cur.fill_alpha + (1.0 - cur.fill_alpha));
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "G") && !operands.empty() && IsNumber(operands.back()) &&
-        cur.stroke_alpha < 1.0) {
-      const double x = std::strtod(operands.back().c_str(), nullptr);
-      operands.back() = Fmt(x * cur.stroke_alpha + (1.0 - cur.stroke_alpha));
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "k") && operands.size() >= 4 && cur.fill_alpha < 1.0) {
-      for (int c = 0; c < 4; ++c) {
-        const double x =
-            std::strtod(operands[operands.size() - 4 + c].c_str(), nullptr);
-        operands[operands.size() - 4 + c] = Fmt(x * cur.fill_alpha);
-      }
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "K") && operands.size() >= 4 && cur.stroke_alpha < 1.0) {
-      for (int c = 0; c < 4; ++c) {
-        const double x =
-            std::strtod(operands[operands.size() - 4 + c].c_str(), nullptr);
-        operands[operands.size() - 4 + c] = Fmt(x * cur.stroke_alpha);
-      }
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "scn") && !operands.empty() && IsNumber(operands.back()) &&
-        cur.fill_alpha < 1.0) {
-      const double t = std::strtod(operands.back().c_str(), nullptr);
-      operands.back() = Fmt(t * cur.fill_alpha);
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
-    }
-    if ((tok == "SCN") && !operands.empty() && IsNumber(operands.back()) &&
-        cur.stroke_alpha < 1.0) {
-      const double t = std::strtod(operands.back().c_str(), nullptr);
-      operands.back() = Fmt(t * cur.stroke_alpha);
-      ++result.transparent_fills;
-      flush(tok);
-      continue;
     }
     flush(tok);
   }
@@ -1519,38 +1486,6 @@ RewriteResult RewriteStream(
   }
   return result;
 }
-
-/// Colour-space facts for an interpreter resource.
-struct ColorSpaceInfo {
-  Space space = Space::kRGB;
-  std::string spot_name;
-  Space alt_space = Space::kCMYK;
-  std::vector<double> tint_c0;
-  std::vector<double> tint_c1;
-  double tint_n = 1.0;
-  // FU-03: `/Indexed base hival lookup` lookup table support.
-  bool is_indexed = false;
-  int indexed_hival = 0;
-  std::vector<uint8_t> indexed_lookup;
-  // Exact Separation tint function object id for Type 0/3/4 (avoids f(0)/f(1)
-  // linear approximation on non-linear LUT/stitching/PS functions).
-  int sep_fn_oid = -1;
-  // DeviceN / NChannel (mixed-ink) model. `space == kDeviceN` for both a single
-  // `/Separation` (spot_name set) and a multi-colourant `/DeviceN` array
-  // (is_devicen true with an ordered colourant list).
-  bool is_devicen = false;   // resource is a `/DeviceN` colour-space array
-  bool is_nchannel = false;  // `/Attributes /Subtype /NChannel`
-  bool has_process = false;  // DeviceN carries process CMYK components
-  std::vector<std::string> colorant_names;   // ordered colourant names (PDF-escaped)
-  std::vector<bool> colorant_is_process;     // per colourant: process vs spot
-  std::vector<int> colorant_cmyk_index;      // process colourant -> C/M/Y/K (0..3)
-  std::vector<std::string> spot_names;       // ordered spot colourant names (escaped)
-  // Per-spot Separation facts, keyed by unescaped spot name (from
-  // `/Attributes /Colorants`), for `/Colorants` emission and process conversion.
-  std::map<std::string, ColorSpaceInfo> spot_colorants;
-  // DeviceN tint-transform function object id (retained for completeness).
-  int devicen_fn_oid = -1;
-};
 
 Blend BlendFromName(const std::string& n) {
   if (n == "Multiply") return Blend::kMultiply;
@@ -1571,60 +1506,20 @@ Blend BlendFromName(const std::string& n) {
   return Blend::kNormal;
 }
 
-/// Parses a PDF number array such as `/C0 [a b c d]` into doubles.
-///
-/// @param dict Object dictionary text.
-/// @param key  Dictionary key (e.g. "/C0").
-/// @param out  Receives the array values.
-/// @returns true when the array was found and parsed.
-bool ParseArray(const std::string& dict, const std::string& key,
-                std::vector<double>* out) {
-  const size_t kp = dict.find(key);
-  if (kp == std::string::npos) return false;
-  const size_t ob = dict.find('[', kp);
-  const size_t cb = dict.find(']', ob);
-  if (ob == std::string::npos || cb == std::string::npos || cb < ob) {
-    return false;
-  }
-  std::string_view body(dict.data() + ob + 1, cb - ob - 1);
-  size_t i = 0;
-  while (i < body.size()) {
-    while (i < body.size() &&
-           std::isspace(static_cast<unsigned char>(body[i]))) {
-      ++i;
-    }
-    const size_t s = i;
-    while (i < body.size() &&
-           !std::isspace(static_cast<unsigned char>(body[i]))) {
-      ++i;
-    }
-    if (i > s) {
-      out->push_back(std::strtod(std::string(body.substr(s, i - s)).c_str(),
-                                 nullptr));
-    }
-  }
-  return true;
-}
-
-/// Parses a `/Separation` array into its alternate device space and a
-/// FunctionType-2 tint function (C0, C1, N). Returns false when the alternate
-/// is not a simple device space or the tint is not exponential interpolation.
-///
-/// @param dict Colour-space array text (e.g. `[/Separation /PANTONE /DeviceCMYK
-///             7 0 R]`).
-/// @param objs Object list (to resolve the tint-function reference).
-/// @param alt  Receives the alternate device space.
-/// @param c0   Receives the tint C0 array.
-/// @param c1   Receives the tint C1 array.
-/// @param n    Receives the tint exponent.
-/// @returns true when the spot can be converted to its alternate process space.
-std::string DecodeStream(const Obj& o);
-
 bool ParseDoubleStrict(std::string_view tok, double* out);
 Obj* FindObj(std::vector<Obj>* objs, int oid);
 bool ParseType2FunctionDict(std::string_view fn_dict, std::vector<Obj>* objs,
                             int n_out, std::vector<double>* c0,
                             std::vector<double>* c1, double* n);
+
+bool ParseTopLevelNumberArray(std::string_view dict, std::string_view key,
+                              std::vector<Obj>* objs, int default_len,
+                              double default_val, std::vector<double>* out);
+
+double SafeClamp(double value, double lo, double hi) {
+  if (lo > hi) std::swap(lo, hi);
+  return std::isfinite(value) ? std::clamp(value, lo, hi) : lo;
+}
 
 /// Evaluates a tiny subset of PDF Type 4 PostScript calculator functions
 /// (ISO 32000-1 §7.10.5) for a single tint input `t` in [0, 1].
@@ -1632,14 +1527,14 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
                    std::vector<double>* out,
                    const std::vector<double>* domain = nullptr,
                    const std::vector<double>* range = nullptr) {
-  std::vector<double> st;
-  double input = t;
-  if (domain != nullptr && domain->size() >= 2 && (*domain)[1] != (*domain)[0]) {
-    input = std::clamp(t, (*domain)[0], (*domain)[1]);
-  } else if (domain != nullptr && domain->size() >= 2) {
-    input = (*domain)[0];
-  }
-  st.push_back(input);
+  if (n_out <= 0 || !std::isfinite(t)) return false;
+  const double input = domain == nullptr ? t : SafeClamp(t, (*domain)[0], (*domain)[1]);
+  const size_t start = SkipPdfSpacesAndComments(code, 0);
+  if (start >= code.size() || code[start] != '{') return false;
+  const size_t end = code.find_last_not_of(" \t\r\n\f");
+  if (end <= start || code[end] != '}') return false;
+  code = code.substr(start + 1, end - start - 1);
+  std::vector<double> st{input};
   size_t i = 0;
   auto pop = [&](double* v) -> bool {
     if (st.empty()) return false;
@@ -1649,8 +1544,7 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
   };
   while (i < code.size()) {
     while (i < code.size() &&
-           (std::isspace(static_cast<unsigned char>(code[i])) ||
-            code[i] == '{' || code[i] == '}')) {
+           IsPdfSpace(static_cast<unsigned char>(code[i]))) {
       ++i;
     }
     if (i >= code.size()) break;
@@ -1658,16 +1552,18 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
       while (i < code.size() && code[i] != '\n' && code[i] != '\r') ++i;
       continue;
     }
+    if (code[i] == '{' || code[i] == '}') return false;
     const size_t s = i;
     while (i < code.size() &&
-           !std::isspace(static_cast<unsigned char>(code[i])) &&
-           code[i] != '{' && code[i] != '}') {
+           !IsPdfSpace(static_cast<unsigned char>(code[i])) &&
+           code[i] != '{' && code[i] != '}' && code[i] != '%') {
       ++i;
     }
     const std::string tok(code.substr(s, i - s));
     char* endp = nullptr;
     const double num = std::strtod(tok.c_str(), &endp);
     if (endp != tok.c_str() && *endp == '\0') {
+      if (!std::isfinite(num)) return false;
       st.push_back(num);
       continue;
     }
@@ -1692,6 +1588,7 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
         st.push_back(a / b);
       } else if (tok == "min") st.push_back(std::min(a, b));
       else st.push_back(std::max(a, b));
+      if (!std::isfinite(st.back())) return false;
     } else if (tok == "abs") {
       double a = 0.0;
       if (!pop(&a)) return false;
@@ -1705,35 +1602,35 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
     } else if (tok == "cvi") {
       double a = 0.0;
       if (!pop(&a)) return false;
-      st.push_back(std::trunc(a));
+      const double integer = std::trunc(a);
+      if (integer < INT32_MIN || integer > INT32_MAX) return false;
+      st.push_back(integer);
     } else if (tok == "index") {
       double n = 0.0;
       if (!pop(&n)) return false;
-      const int idx = static_cast<int>(n);
-      if (idx < 0 || static_cast<size_t>(idx) >= st.size()) return false;
-      st.push_back(st[st.size() - 1 - static_cast<size_t>(idx)]);
+      if (!std::isfinite(n) || n < 0.0 || n >= st.size() || n != std::trunc(n)) return false;
+      st.push_back(st[st.size() - 1 - static_cast<size_t>(n)]);
     } else if (tok == "roll") {
       double j = 0.0, n = 0.0;
       if (!pop(&j) || !pop(&n)) return false;
-      const int cnt = static_cast<int>(n);
-      if (cnt < 0 || static_cast<size_t>(cnt) > st.size()) return false;
-      if (cnt > 0) {
-        const size_t base = st.size() - static_cast<size_t>(cnt);
-        int shift = static_cast<int>(j) % cnt;
-        if (shift < 0) shift += cnt;
-        std::rotate(st.begin() + static_cast<ptrdiff_t>(base),
-                    st.end() - static_cast<ptrdiff_t>(shift), st.end());
+      if (!std::isfinite(n) || n < 0.0 || n > st.size() || n != std::trunc(n) ||
+          !std::isfinite(j) || j < INT32_MIN || j > INT32_MAX || j != std::trunc(j)) return false;
+      if (n > 0) {
+        const auto count = static_cast<ptrdiff_t>(n);
+        auto shift = static_cast<ptrdiff_t>(std::fmod(j, n));
+        if (shift < 0) shift += count;
+        std::rotate(st.end() - count, st.end() - shift, st.end());
       }
     } else {
       return false;
     }
   }
-  if (static_cast<int>(st.size()) < n_out) return false;
+  if (st.size() < static_cast<size_t>(n_out)) return false;
   out->assign(st.end() - n_out, st.end());
   if (range != nullptr &&
       range->size() >= static_cast<size_t>(n_out) * 2) {
     for (int i = 0; i < n_out; ++i) {
-      (*out)[i] = std::clamp((*out)[i], (*range)[i * 2], (*range)[i * 2 + 1]);
+      (*out)[i] = SafeClamp((*out)[i], (*range)[i * 2], (*range)[i * 2 + 1]);
     }
   } else {
     for (double& v : *out) {
@@ -1743,201 +1640,156 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
   return true;
 }
 
-/// Evaluates a 1D PDF Type 0 sampled function (ISO 32000-1 §7.10.2) at `t`.
+/// Evaluates a one-dimensional, linearly interpolated PDF sampled function.
 bool EvalType0Tint(const Obj& fn, double t, int n_out,
-                   std::vector<double>* out) {
-  std::vector<double> sizes, domain, range, decode;
-  if (!ParseArray(fn.dict, "/Size", &sizes) || sizes.size() != 1) return false;
-  const int n_samples = static_cast<int>(sizes[0]);
-  if (n_samples < 2) return false;
-  if (!ParseArray(fn.dict, "/Domain", &domain) || domain.size() < 2) {
-    domain = {0.0, 1.0};
-  }
-  if (!ParseArray(fn.dict, "/Range", &range) ||
-      static_cast<int>(range.size()) < n_out * 2) {
+                   std::vector<double>* out, std::vector<Obj>* objs = nullptr) {
+  if (n_out <= 0 || !std::isfinite(t)) return false;
+  size_t start = 0, end = 0;
+  double order = 1.0, bps = 0.0;
+  if (FindTopLevelDictValue(fn.dict, "/Order", &start, &end) &&
+      (!TopLevelDictNumber(fn.dict, "/Order", &order) || order != 1.0)) return false;
+  if (!TopLevelDictNumber(fn.dict, "/BitsPerSample", &bps) || (bps != 8.0 && bps != 16.0)) {
     return false;
   }
-  if (!ParseArray(fn.dict, "/Decode", &decode) ||
-      static_cast<int>(decode.size()) < n_out * 2) {
-    decode = range;
-  }
-  double bps_d = 8.0;
-  DictNumber(fn.dict, "/BitsPerSample", &bps_d);
-  const int bps = static_cast<int>(bps_d);
-  if (bps != 8 && bps != 16) return false;
-  const std::string raw = DecodeStream(fn);
-  const size_t bytes_per_sample = static_cast<size_t>(bps / 8);
-  const size_t need =
-      static_cast<size_t>(n_samples) * static_cast<size_t>(n_out) *
-      bytes_per_sample;
-  if (raw.size() < need) return false;
-
-  const double d0 = domain[0], d1 = domain[1];
-  const double tc = std::clamp(t, d0, d1);
-  const double u = (d1 == d0) ? 0.0 : (tc - d0) / (d1 - d0) * (n_samples - 1);
-  const int i0 = std::clamp(static_cast<int>(std::floor(u)), 0, n_samples - 1);
-  const int i1 = std::min(i0 + 1, n_samples - 1);
-  const double frac = u - i0;
-  const double maxq = (bps == 8) ? 255.0 : 65535.0;
-
-  auto read_q = [&](int si, int ci) -> double {
-    const size_t off =
-        (static_cast<size_t>(si) * static_cast<size_t>(n_out) +
-         static_cast<size_t>(ci)) *
-        bytes_per_sample;
-    unsigned int q = static_cast<unsigned char>(raw[off]);
-    if (bps == 16) {
-      q = (q << 8) | static_cast<unsigned char>(raw[off + 1]);
-    }
-    const double dec0 = decode[static_cast<size_t>(ci) * 2];
-    const double dec1 = decode[static_cast<size_t>(ci) * 2 + 1];
-    return dec0 + (static_cast<double>(q) / maxq) * (dec1 - dec0);
+  const auto read_array = [&](std::string_view key, std::vector<double>* values) {
+    return ParseTopLevelNumberArray(fn.dict, key, objs, 0, 0.0, values);
   };
+  const size_t channels = static_cast<size_t>(n_out);
+  std::vector<double> sizes, domain, range, decode, encode;
+  if (!read_array("/Size", &sizes) || sizes.size() != 1 ||
+      sizes[0] < 1.0 || sizes[0] > 65536.0 || sizes[0] != std::trunc(sizes[0]) ||
+      !read_array("/Domain", &domain) || domain.size() != 2 ||
+      !read_array("/Range", &range) || range.size() != channels * 2 ||
+      !read_array("/Decode", &decode) ||
+      !read_array("/Encode", &encode)) return false;
+  if (decode.empty()) decode = range;
+  if (decode.size() != range.size()) return false;
 
-  out->resize(static_cast<size_t>(n_out));
-  for (int ci = 0; ci < n_out; ++ci) {
-    const double v0 = read_q(i0, ci);
-    const double v1 = read_q(i1, ci);
-    const double v = v0 + (v1 - v0) * frac;
-    const double r0 = range[static_cast<size_t>(ci) * 2];
-    const double r1 = range[static_cast<size_t>(ci) * 2 + 1];
-    (*out)[static_cast<size_t>(ci)] = std::clamp(v, r0, r1);
+  const size_t n_samples = static_cast<size_t>(sizes[0]);
+  const size_t bytes_per_sample = bps == 16.0 ? 2 : 1;
+  if (n_samples > (std::numeric_limits<size_t>::max() / bytes_per_sample) / channels) return false;
+  std::string raw;
+  if (!DecodeStream(fn, &raw) || raw.size() < n_samples * channels * bytes_per_sample) return false;
+
+  const double max_index = static_cast<double>(n_samples - 1);
+  if (encode.empty()) encode = {0.0, max_index};
+  if (encode.size() != 2) return false;
+  if (domain[0] > domain[1]) std::swap(domain[0], domain[1]);
+  const double span = domain[1] - domain[0];
+  if (!std::isfinite(span)) return false;
+  const double unit = span == 0.0 ? 0.0 : (SafeClamp(t, domain[0], domain[1]) - domain[0]) / span;
+  const double encoded = std::lerp(encode[0], encode[1], unit);
+  if (!std::isfinite(encoded)) return false;
+  const double sample_index = SafeClamp(encoded, 0.0, max_index);
+  const size_t i0 = static_cast<size_t>(sample_index);
+  const size_t i1 = std::min(i0 + 1, n_samples - 1);
+  const double fraction = sample_index - static_cast<double>(i0);
+  const double max_sample = bytes_per_sample == 2 ? 65535.0 : 255.0;
+
+  const auto sample = [&](size_t index, size_t channel) {
+    const size_t offset = (index * channels + channel) * bytes_per_sample;
+    unsigned int value = static_cast<unsigned char>(raw[offset]);
+    if (bytes_per_sample == 2) {
+      value = (value << 8) | static_cast<unsigned char>(raw[offset + 1]);
+    }
+    return value / max_sample;
+  };
+  out->resize(channels);
+  for (size_t channel = 0; channel < channels; ++channel) {
+    const double value = std::lerp(sample(i0, channel), sample(i1, channel), fraction);
+    const double decoded = std::lerp(decode[channel * 2], decode[channel * 2 + 1], value);
+    if (!std::isfinite(decoded)) return false;
+    (*out)[channel] = SafeClamp(decoded, range[channel * 2], range[channel * 2 + 1]);
+  }
+  return true;
+}
+
+bool EvalFunctionDict(std::string_view dict, const Obj* stream_obj,
+                      std::vector<Obj>* objs, double t, int n_out,
+                      std::vector<double>* out, int depth) {
+  if (depth > 8 || n_out <= 0 || !std::isfinite(t)) return false;
+  double ftype = -1.0;
+  if (!TopLevelDictNumber(dict, "/FunctionType", &ftype)) return false;
+  if (ftype == 0.0) {
+    return stream_obj != nullptr && stream_obj->is_stream &&
+           EvalType0Tint(*stream_obj, t, n_out, out, objs);
+  }
+  const auto read_array = [&](std::string_view key, std::vector<double>* values) {
+    return ParseTopLevelNumberArray(dict, key, objs, 0, 0.0, values);
+  };
+  std::vector<double> domain, range;
+  if (!read_array("/Domain", &domain) || domain.size() != 2 ||
+      !read_array("/Range", &range) ||
+      (!range.empty() && range.size() != static_cast<size_t>(n_out) * 2)) return false;
+
+  if (ftype == 2.0) {
+    std::vector<double> c0, c1;
+    double exponent = 0.0;
+    if (!ParseType2FunctionDict(dict, objs, n_out, &c0, &c1, &exponent)) return false;
+    const double factor = std::pow(SafeClamp(t, domain[0], domain[1]), exponent);
+    if (!std::isfinite(factor)) return false;
+    out->resize(c0.size());
+    for (size_t i = 0; i < c0.size(); ++i) {
+      (*out)[i] = std::lerp(c0[i], c1[i], factor);
+    }
+  } else if (ftype == 3.0) {
+    size_t start = 0, end = 0;
+    std::vector<double> bounds, encode;
+    if (!FindTopLevelDictValue(dict, "/Functions", &start, &end) ||
+        !read_array("/Bounds", &bounds) || !read_array("/Encode", &encode)) return false;
+    std::string_view functions = dict.substr(start, end - start);
+    if (const int oid = ParseRefToken(functions); oid > 0) {
+      const Obj* obj = objs == nullptr ? nullptr : FindObj(objs, oid);
+      if (obj == nullptr) return false;
+      functions = obj->dict;
+    }
+    if (functions.substr(SkipPdfSpacesAndComments(functions, 0), 1) != "[") return false;
+    std::vector<std::string_view> children;
+    if (!VisitContainerValues(functions, [&](std::string_view child) {
+          children.push_back(child);
+          return true;
+        }) || children.empty() || bounds.size() != children.size() - 1 ||
+        encode.size() != children.size() * 2 || !std::is_sorted(bounds.begin(), bounds.end())) {
+      return false;
+    }
+    if (domain[0] > domain[1]) std::swap(domain[0], domain[1]);
+    if (!bounds.empty() && (bounds.front() < domain[0] || bounds.back() > domain[1])) return false;
+    const double x = SafeClamp(t, domain[0], domain[1]);
+    const size_t index = std::upper_bound(bounds.begin(), bounds.end(), x) - bounds.begin();
+    const double lo = index == 0 ? domain[0] : bounds[index - 1];
+    const double hi = index == bounds.size() ? domain[1] : bounds[index];
+    const double span = hi - lo;
+    if (!std::isfinite(span)) return false;
+    const double unit = span == 0.0 ? 0.0 : (x - lo) / span;
+    const double u = std::lerp(encode[index * 2], encode[index * 2 + 1], unit);
+    std::string_view child = children[index];
+    const Obj* child_obj = nullptr;
+    if (const int oid = ParseRefToken(child); oid > 0) {
+      if (objs == nullptr || (child_obj = FindObj(objs, oid)) == nullptr) return false;
+      child = child_obj->dict;
+    } else if (child.substr(0, 2) != "<<") {
+      return false;
+    }
+    if (!EvalFunctionDict(child, child_obj, objs, u, n_out, out, depth + 1)) return false;
+  } else if (ftype == 4.0) {
+    std::string code;
+    return stream_obj != nullptr && stream_obj->is_stream && !range.empty() &&
+           DecodeStream(*stream_obj, &code) && EvalType4Tint(code, t, n_out, out, &domain, &range);
+  } else {
+    return false;
+  }
+
+  for (size_t i = 0; i < out->size(); ++i) {
+    if (!std::isfinite((*out)[i])) return false;
+    if (!range.empty()) (*out)[i] = SafeClamp((*out)[i], range[i * 2], range[i * 2 + 1]);
   }
   return true;
 }
 
 bool EvalFunctionByOid(int fn_oid, std::vector<Obj>* objs, double t, int n_out,
-                       std::vector<double>* out, int depth = 0) {
-  if (depth > 8) return false;
-  Obj* fn = nullptr;
-  for (Obj& o : *objs) {
-    if (o.oid == fn_oid) {
-      fn = &o;
-      break;
-    }
-  }
-  if (fn == nullptr) return false;
-  double ftype = -1.0;
-  if (!TopLevelDictNumber(fn->dict, "/FunctionType", &ftype)) {
-    if (fn->dict.find("/FunctionType 2") != std::string::npos ||
-        fn->dict.find("/FunctionType2") != std::string::npos) {
-      ftype = 2.0;
-    } else if (fn->dict.find("/FunctionType 0") != std::string::npos ||
-               fn->dict.find("/FunctionType0") != std::string::npos) {
-      ftype = 0.0;
-    } else if (fn->dict.find("/FunctionType 3") != std::string::npos ||
-               fn->dict.find("/FunctionType3") != std::string::npos) {
-      ftype = 3.0;
-    } else if (fn->dict.find("/FunctionType 4") != std::string::npos ||
-               fn->dict.find("/FunctionType4") != std::string::npos) {
-      ftype = 4.0;
-    }
-  }
-  auto parse_function_array = [&](const char* key,
-                                  std::vector<double>* dst) -> bool {
-    size_t vs = 0, ve = 0;
-    if (!FindTopLevelDictValue(fn->dict, key, &vs, &ve)) return false;
-    std::string val = fn->dict.substr(vs, ve - vs);
-    for (int depth = 0; depth < 8; ++depth) {
-      const size_t p0 = SkipPdfSpacesAndComments(val, 0);
-      if (p0 >= val.size() ||
-          !std::isdigit(static_cast<unsigned char>(val[p0]))) {
-        break;
-      }
-      const int oid = ParseRefToken(std::string_view(val).substr(p0));
-      if (oid < 0 || objs == nullptr) return false;
-      const Obj* target = FindObj(objs, oid);
-      if (target == nullptr) return false;
-      val = target->dict;
-    }
-    const size_t p = SkipPdfSpacesAndComments(val, 0);
-    if (p >= val.size() || val[p] != '[') return false;
-    const size_t end = SkipPdfValue(val, p);
-    if (end <= p + 1 || val[end - 1] != ']') return false;
-    dst->clear();
-    size_t cur = p + 1;
-    while (cur < end - 1) {
-      cur = SkipPdfSpacesAndComments(val, cur);
-      if (cur >= end - 1) break;
-      const size_t te = SkipPdfValue(val, cur);
-      if (te <= cur) return false;
-      double num = 0.0;
-      if (!ParseDoubleStrict(std::string_view(val).substr(cur, te - cur),
-                             &num)) {
-        return false;
-      }
-      dst->push_back(num);
-      cur = te;
-    }
-    return !dst->empty();
-  };
-  if (ftype == 2.0) {
-    std::vector<double> v0, v1;
-    double nn = 1.0;
-    if (!ParseType2FunctionDict(fn->dict, objs, n_out, &v0, &v1, &nn)) {
-      return false;
-    }
-    std::vector<double> dom;
-    if (!parse_function_array("/Domain", &dom) || dom.size() < 2) {
-      dom = {0.0, 1.0};
-    }
-    const double u =
-        (dom[1] == dom[0]) ? 0.0 : (std::clamp(t, dom[0], dom[1]) - dom[0]) / (dom[1] - dom[0]);
-    const double un = std::pow(u, nn);
-    std::vector<double> range;
-    const bool has_range = parse_function_array("/Range", &range) &&
-                           range.size() >= v0.size() * 2;
-    out->resize(v0.size());
-    for (size_t i = 0; i < v0.size(); ++i) {
-      double value = v0[i] + (v1[i] - v0[i]) * un;
-      if (has_range) {
-        value = std::clamp(value, range[i * 2], range[i * 2 + 1]);
-      }
-      (*out)[i] = value;
-    }
-    return true;
-  }
-  if (ftype == 0.0) {
-    return EvalType0Tint(*fn, t, n_out, out);
-  }
-  if (ftype == 3.0) {
-    // ISO 32000-1 §7.10.4: Stitching function.
-    std::vector<double> dom, bounds, encode;
-    if (!ParseArray(fn->dict, "/Domain", &dom) || dom.size() < 2) {
-      dom = {0.0, 1.0};
-    }
-    const std::vector<int> sub_oids = FindRefs(fn->dict, "/Functions");
-    if (sub_oids.empty()) return false;
-    ParseArray(fn->dict, "/Bounds", &bounds);
-    if (!ParseArray(fn->dict, "/Encode", &encode) ||
-        encode.size() < sub_oids.size() * 2) {
-      return false;
-    }
-    const double x = std::clamp(t, dom[0], dom[1]);
-    size_t idx = 0;
-    while (idx < bounds.size() && x >= bounds[idx]) {
-      ++idx;
-    }
-    if (idx >= sub_oids.size()) idx = sub_oids.size() - 1;
-    const double b0 = (idx == 0) ? dom[0] : bounds[idx - 1];
-    const double b1 = (idx < bounds.size()) ? bounds[idx] : dom[1];
-    const double e0 = encode[idx * 2];
-    const double e1 = encode[idx * 2 + 1];
-    const double u = (b1 == b0) ? e0 : e0 + (x - b0) / (b1 - b0) * (e1 - e0);
-    return EvalFunctionByOid(sub_oids[idx], objs, u, n_out, out, depth + 1);
-  }
-  if (ftype == 4.0) {
-    const std::string code = DecodeStream(*fn);
-    std::vector<double> dom, range;
-    if (!parse_function_array("/Domain", &dom) || dom.size() < 2) {
-      dom = {0.0, 1.0};
-    }
-    const bool has_range = parse_function_array("/Range", &range) &&
-                           range.size() >= static_cast<size_t>(n_out) * 2;
-    return EvalType4Tint(code, t, n_out, out, &dom,
-                         has_range ? &range : nullptr);
-  }
-  return false;
+                       std::vector<double>* out) {
+  const Obj* fn = objs == nullptr ? nullptr : FindObj(objs, fn_oid);
+  return fn != nullptr && EvalFunctionDict(fn->dict, fn, objs, t, n_out, out, 0);
 }
 
 /// Parses a `/DeviceN` (or `/NChannel`) colour-space array into `info`'s
@@ -2259,7 +2111,8 @@ bool ReadLeadingColorSpaceName(std::string_view body, std::string* name,
 
 /// Color spaces PDF/X-1a:2001 forbids outside Separation/DeviceN alternates.
 bool IsForbiddenStandaloneColorSpaceName(std::string_view name) {
-  return name == "Lab" || name == "CalRGB" || name == "CalGray" ||
+  return name == "DeviceRGB" || name == "RGB" || name == "Lab" ||
+         name == "CalRGB" || name == "CalGray" ||
          name == "ICCBased";
 }
 
@@ -2289,7 +2142,7 @@ bool ParseTopLevelNumberArray(std::string_view dict, std::string_view key,
                               double default_val, std::vector<double>* out) {
   size_t vs = 0, ve = 0;
   if (!FindTopLevelDictValue(dict, key, &vs, &ve)) {
-    out->assign(static_cast<size_t>(std::max(1, default_len)), default_val);
+    out->assign(static_cast<size_t>(std::max(0, default_len)), default_val);
     return true;
   }
   std::string_view val = dict.substr(vs, ve - vs);
@@ -2321,7 +2174,7 @@ bool ParseTopLevelNumberArray(std::string_view dict, std::string_view key,
     out->push_back(num);
     cur = tok_end;
   }
-  return !out->empty();
+  return true;
 }
 
 /// Parses Type 2 function endpoints/exponent from a function dictionary.
@@ -2450,7 +2303,7 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
   if (!ReadColorSpaceNameToken(alt_text, &ap, &aname)) return false;
   Space parsed_alt = Space::kCMYK;
   int n_out = 4;
-  if (aname == "DeviceCMYK" || aname == "DeviceN") {
+  if (aname == "DeviceCMYK") {
     parsed_alt = Space::kCMYK;
     n_out = 4;
   } else if (aname == "DeviceRGB") {
@@ -2487,17 +2340,16 @@ bool EvalSpotToProcess(int sep_fn_oid, Space alt_space,
                        double t, std::vector<Obj>* objs,
                        std::vector<double>* out) {
   out->clear();
-  if (objs != nullptr && sep_fn_oid > 0) {
+  if (sep_fn_oid > 0) {
     const int n_out =
         (alt_space == Space::kCMYK) ? 4 : ((alt_space == Space::kRGB) ? 3 : 1);
-    if (EvalFunctionByOid(sep_fn_oid, objs, t, n_out, out)) {
-      return true;
-    }
+    return EvalFunctionByOid(sep_fn_oid, objs, SafeClamp(t, 0.0, 1.0), n_out, out);
   }
   if (tint_c1.empty()) {
     return false;
   }
-  const double tn = std::pow(t, tint_n);
+  const double tn = std::pow(SafeClamp(t, 0.0, 1.0), tint_n);
+  if (!std::isfinite(tn)) return false;
   const size_t m = std::max(tint_c0.size(), tint_c1.size());
   for (size_t i = 0; i < m; ++i) {
     const double c0 = i < tint_c0.size() ? tint_c0[i] : 0.0;
@@ -2512,7 +2364,7 @@ bool EvalSpotToProcess(int sep_fn_oid, Space alt_space,
 /// single space. Constant single-spot pages stay untouched (spot preserved).
 ///
 /// @param objects Filled objects (in paint order), mutated in place.
-void ConvertMixedSpots(std::vector<PaintObj>* objects,
+bool ConvertMixedSpots(std::vector<PaintObj>* objects,
                        std::vector<Obj>* objs = nullptr,
                        bool force_all = false) {
   std::set<std::string> spot_names;
@@ -2526,20 +2378,20 @@ void ConvertMixedSpots(std::vector<PaintObj>* objects,
   }
   if (spot_names.empty() ||
       (!force_all && !has_process && spot_names.size() <= 1)) {
-    return;
+    return true;
   }
   for (PaintObj& o : *objects) {
-    if (o.space != Space::kDeviceN || (o.tint_c1.empty() && o.sep_fn_oid <= 0)) {
+    if (o.space != Space::kDeviceN) {
       continue;
     }
     const double t = o.color.empty() ? 0.0 : o.color[0];
     std::vector<double> proc;
-    if (EvalSpotToProcess(o.sep_fn_oid, o.alt_space, o.tint_c0, o.tint_c1,
-                          o.tint_n, t, objs, &proc)) {
-      o.space = o.alt_space;
-      o.color = std::move(proc);
-    }
+    if (!EvalSpotToProcess(o.sep_fn_oid, o.alt_space, o.tint_c0, o.tint_c1,
+                           o.tint_n, t, objs, &proc)) return false;
+    o.space = o.alt_space;
+    o.color = std::move(proc);
   }
+  return true;
 }
 
 /// Emits PDF clip operators (`W n` / `W* n`) for every flattened ClipLayer
@@ -2780,6 +2632,7 @@ InterpResult InterpretContent(
     std::vector<double> stroke_tint_c0;
     std::vector<double> stroke_tint_c1;
     double stroke_tint_n = 1.0;
+    int stroke_sep_fn_oid = -1;
     bool stroke_is_indexed = false;
     int stroke_indexed_hival = 0;
     std::vector<uint8_t> stroke_indexed_lookup;
@@ -2812,6 +2665,40 @@ InterpResult InterpretContent(
     std::vector<uint8_t> glyphs;
     std::string raw_show;
     bool hex_glyphs = false;
+
+    void ClearFillColorSpaceState() {
+      spot.clear();
+      cs_res_name.clear();
+      alt_space = Space::kCMYK;
+      tint_c0.clear();
+      tint_c1.clear();
+      tint_n = 1.0;
+      sep_fn_oid = -1;
+      devicen_has_process = false;
+      devicen_colorant_names.clear();
+      devicen_is_process.clear();
+      devicen_cmyk_index.clear();
+      devicen_spot_names.clear();
+      devicen_spot_colorants.clear();
+      cmyk = {0.0, 0.0, 0.0, 0.0};
+      spot_tints.clear();
+      is_indexed = false;
+      indexed_hival = 0;
+      indexed_lookup.clear();
+    }
+
+    void ClearStrokeColorSpaceState() {
+      stroke_spot.clear();
+      stroke_cs_res_name.clear();
+      stroke_alt_space = Space::kCMYK;
+      stroke_tint_c0.clear();
+      stroke_tint_c1.clear();
+      stroke_tint_n = 1.0;
+      stroke_sep_fn_oid = -1;
+      stroke_is_indexed = false;
+      stroke_indexed_hival = 0;
+      stroke_indexed_lookup.clear();
+    }
   };
   Gs g;
   std::vector<Gs> stack;
@@ -2952,12 +2839,14 @@ InterpResult InterpretContent(
       o.overprint_mode = g.overprint_mode;
       o.z_order = next_z++;
       o.spot_name = g.stroke_spot;
+      o.cs_res_name = g.stroke_cs_res_name;
       o.clips = g.clips;
       if (g.stroke_space == Space::kDeviceN) {
         o.alt_space = g.stroke_alt_space;
         o.tint_c0 = g.stroke_tint_c0;
         o.tint_c1 = g.stroke_tint_c1;
         o.tint_n = g.stroke_tint_n;
+        o.sep_fn_oid = g.stroke_sep_fn_oid;
       }
       r.has_path_fill = true;
       r.has_stroke = true;
@@ -3142,21 +3031,19 @@ InterpResult InterpretContent(
       g.ctm_f[5] = c5 + (ef * c1 + ff * c3);
     } else if (tok == "rg" && operands.size() >= 3) {
       g.space = Space::kRGB;
-      g.spot.clear();
-      g.cs_res_name.clear();
+      g.ClearFillColorSpaceState();
       g.color = {num(2), num(1), num(0)};
     } else if (tok == "g" && !operands.empty() && IsNumber(operands.back())) {
       const double v = num(0);
       g.space = Space::kGray;
-      g.spot.clear();
-      g.cs_res_name.clear();
+      g.ClearFillColorSpaceState();
       g.color = {v};
     } else if (tok == "k" && operands.size() >= 4) {
       g.space = Space::kCMYK;
-      g.spot.clear();
-      g.cs_res_name.clear();
+      g.ClearFillColorSpaceState();
       g.color = {num(3), num(2), num(1), num(0)};
     } else if (tok == "cs" && !operands.empty() && operands.back()[0] == '/') {
+      g.ClearFillColorSpaceState();
       const std::string name = operands.back().substr(1);
       const auto it = name_to_cs.find(name);
       if (it != name_to_cs.end()) {
@@ -3174,8 +3061,6 @@ InterpResult InterpretContent(
         g.devicen_cmyk_index = it->second.colorant_cmyk_index;
         g.devicen_spot_names = it->second.spot_names;
         g.devicen_spot_colorants = it->second.spot_colorants;
-        g.cmyk = {0.0, 0.0, 0.0, 0.0};
-        g.spot_tints.clear();
         g.is_indexed = it->second.is_indexed;
         g.indexed_hival = it->second.indexed_hival;
         g.indexed_lookup = it->second.indexed_lookup;
@@ -3541,21 +3426,19 @@ InterpResult InterpretContent(
       }
     } else if (tok == "RG" && operands.size() >= 3) {
       g.stroke_space = Space::kRGB;
-      g.stroke_spot.clear();
-      g.stroke_cs_res_name.clear();
+      g.ClearStrokeColorSpaceState();
       g.stroke_color = {num(2), num(1), num(0)};
     } else if (tok == "G" && !operands.empty() && IsNumber(operands.back())) {
       const double v = num(0);
       g.stroke_space = Space::kGray;
-      g.stroke_spot.clear();
-      g.stroke_cs_res_name.clear();
+      g.ClearStrokeColorSpaceState();
       g.stroke_color = {v};
     } else if (tok == "K" && operands.size() >= 4) {
       g.stroke_space = Space::kCMYK;
-      g.stroke_spot.clear();
-      g.stroke_cs_res_name.clear();
+      g.ClearStrokeColorSpaceState();
       g.stroke_color = {num(3), num(2), num(1), num(0)};
     } else if (tok == "CS" && !operands.empty() && operands.back()[0] == '/') {
+      g.ClearStrokeColorSpaceState();
       const std::string name = operands.back().substr(1);
       const auto it = name_to_cs.find(name);
       if (it != name_to_cs.end()) {
@@ -3566,6 +3449,7 @@ InterpResult InterpretContent(
         g.stroke_tint_c0 = it->second.tint_c0;
         g.stroke_tint_c1 = it->second.tint_c1;
         g.stroke_tint_n = it->second.tint_n;
+        g.stroke_sep_fn_oid = it->second.sep_fn_oid;
         g.stroke_is_indexed = it->second.is_indexed;
         g.stroke_indexed_hival = it->second.indexed_hival;
         g.stroke_indexed_lookup = it->second.indexed_lookup;
@@ -3798,6 +3682,37 @@ std::string RegisterDeviceNColorSpace(
     return (it != cs_by_spot.end()) ? &it->second : nullptr;
   };
 
+  if (out_dn_oid != nullptr) *out_dn_oid = -1;
+  for (const std::string& spot : spots) {
+    const ColorSpaceInfo* info = find_spot(spot);
+    if (info == nullptr) {
+      if (error_out != nullptr) *error_out = "Missing Separation definition for /" + spot;
+      return "";
+    }
+    if (info->sep_fn_oid <= 0) continue;
+    const Obj* function = FindObj(objs, info->sep_fn_oid);
+    double type = -1.0;
+    std::vector<double> domain, range;
+    if (function == nullptr ||
+        !TopLevelDictNumber(function->dict, "/FunctionType", &type) || type != 2.0 ||
+        !ParseTopLevelNumberArray(function->dict, "/Domain", objs, 0, 0.0, &domain) ||
+        domain != std::vector<double>{0.0, 1.0} ||
+        !ParseTopLevelNumberArray(function->dict, "/Range", objs, 0, 0.0, &range)) {
+      if (error_out != nullptr) {
+        *error_out = "Cannot synthesize DeviceN without approximating the tint function for /" + spot;
+      }
+      return "";
+    }
+    if (!range.empty()) {
+      const size_t channels = info->tint_c0.size();
+      if (range.size() != channels * 2 || info->tint_c1.size() != channels) return "";
+      for (size_t i = 0; i < channels; ++i) {
+        if (std::min(info->tint_c0[i], info->tint_c1[i]) < range[2 * i] ||
+            std::max(info->tint_c0[i], info->tint_c1[i]) > range[2 * i + 1]) return "";
+      }
+    }
+  }
+
   const int n_spots = static_cast<int>(spots.size());
   const int n_process = has_process ? 4 : 0;
   const int total_in = n_process + n_spots;
@@ -3921,7 +3836,7 @@ std::string RegisterDeviceNColorSpace(
   // standalone `/Separation` of the same name) when its alternate is
   // DeviceCMYK; otherwise construct a deterministic Type 2 function from the
   // parsed C0/C1/N so X-1a output always carries a DeviceCMYK alternate.
-  std::string names;
+  std::string names = has_process ? "/Cyan /Magenta /Yellow /Black" : "";
   std::string colorants = "/Colorants << ";
   for (const std::string& sn : spots) {
     if (!names.empty()) names += ' ';
@@ -3962,11 +3877,7 @@ std::string RegisterDeviceNColorSpace(
   // Omit PDF 1.6 /Subtype /NChannel and /Process keys in PDF/X-1a output.
   std::string attrs = " << " + colorants + ">>";
 
-  if (has_process) {
-    names = "[/Cyan /Magenta /Yellow /Black" + names + "]";
-  } else {
-    names = "[" + names + "]";
-  }
+  names = "[" + names + "]";
 
   const int dn_oid = next_oid++;
   Obj dn_obj;
@@ -4320,6 +4231,52 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
     }
     return false;
   }
+  const auto validate_name_or_ref = [&](std::string_view value) {
+    std::vector<int> chain;
+    while (true) {
+      size_t pos = 0;
+      std::string name;
+      if (ReadColorSpaceNameToken(value, &pos, &name)) {
+        if (!IsForbiddenStandaloneColorSpaceName(name)) return true;
+        if (error_out != nullptr) {
+          *error_out = "PDF/X-1a forbids standalone /" + name +
+                       " color space (ISO 15930-1:2001 §6.3.1)";
+        }
+        return false;
+      }
+      const int oid = ParseRefToken(value);
+      if (oid < 0 || objs == nullptr) return true;
+      const Obj* target = FindObj(objs, oid);
+      if (target == nullptr ||
+          std::find(chain.begin(), chain.end(), oid) != chain.end() ||
+          chain.size() >= kMaxColorSpaceNesting) {
+        if (error_out != nullptr) *error_out = "Invalid PDF/X-1a color-space reference chain";
+        return false;
+      }
+      chain.push_back(oid);
+      value = target->dict;
+    }
+  };
+  const auto validate_space = [&](std::string_view value) {
+    const int oid = ParseRefToken(value);
+    if (oid >= 0 && objs != nullptr) {
+      if (const Obj* target = FindObj(objs, oid)) value = target->dict;
+    }
+    size_t pos = SkipPdfSpacesAndComments(value, 0);
+    if (value.substr(pos, 2) != "<<") return validate_name_or_ref(value);
+
+    pos += 2;
+    while ((pos = SkipPdfSpacesAndComments(value, pos)) < value.size() &&
+           value[pos] == '/') {
+      const size_t key_end = SkipPdfValue(value, pos);
+      const size_t start = SkipPdfSpacesAndComments(value, key_end);
+      const size_t end = SkipPdfValue(value, start);
+      if (end <= start) break;
+      if (!validate_name_or_ref(value.substr(start, end - start))) return false;
+      pos = end;
+    }
+    return true;
+  };
   out->clear();
   size_t i = 0;
   while (i < text.size()) {
@@ -4345,6 +4302,13 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
       continue;
     }
     if (c == '<' && i + 1 < text.size() && text[i + 1] == '<') {
+      const size_t dict_end = SkipPdfValue(text, i);
+      const auto dict = text.substr(i, dict_end - i);
+      for (const auto key : {"/ColorSpace", "/CS"}) {
+        size_t start = 0, end = 0;
+        if (FindTopLevelDictValue(dict, key, &start, &end) &&
+            !validate_space(dict.substr(start, end - start))) return false;
+      }
       out->append("<<");
       i += 2;
       continue;
@@ -4418,6 +4382,7 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
                 return false;
               }
             } else {
+              if (!validate_name_or_ref(arr.substr(base_pos))) return false;
               const int base_oid = ParseRefToken(arr.substr(base_pos));
               if (base_oid >= 0 && objs != nullptr) {
                 if (!visited_oids->insert(base_oid).second) {
@@ -4913,8 +4878,7 @@ bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
                 SkipPdfSpacesAndComments(co->dict, 0);
             if (first_non_ws < co->dict.size() &&
                 co->dict[first_non_ws] == '[') {
-              for (const int ref_oid : FindRefs("/Contents " + co->dict,
-                                                "/Contents")) {
+              for (const int ref_oid : ContainerRefs(co->dict)) {
                 content_stream_oids.insert(ref_oid);
               }
             } else {
@@ -4940,7 +4904,11 @@ bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
   for (const int oid : content_stream_oids) {
     Obj* co = FindObj(objs, oid);
     if (co == nullptr || !co->is_stream) continue;
-    const std::string decoded = DecodeStream(*co);
+    std::string decoded;
+    if (!DecodeStream(*co, &decoded)) {
+      if (error_out != nullptr) *error_out = "Cannot decode PDF/X-1a content stream";
+      return false;
+    }
     if (!ValidateContentStreamInlineImages(decoded, error_out)) {
       return false;
     }
@@ -5495,36 +5463,6 @@ Obj* FindObj(std::vector<Obj>* objs, int oid) {
   return nullptr;
 }
 
-/// Bakes a constant alpha into a "/C0 [a b c …]" array in a function object.
-/// For a subtractive (CMYK/DeviceN) space the white is zero ink, so c' = c·α;
-/// for RGB the white is one, so c' = c·α + (1−α).
-void BakeArray(std::string* dict, const char* key, double alpha, bool cmyk) {
-  const size_t pos = dict->find(key);
-  if (pos == std::string::npos) return;
-  const size_t lb = dict->find('[', pos);
-  const size_t rb = dict->find(']', lb);
-  if (lb == std::string::npos || rb == std::string::npos) return;
-  std::vector<double> vals;
-  const char* p = dict->data() + lb + 1;
-  const char* end = dict->data() + rb;
-  while (p < end) {
-    while (p < end && std::isspace(static_cast<unsigned char>(*p))) ++p;
-    if (p >= end) break;
-    char* e = nullptr;
-    const double v = std::strtod(p, &e);
-    if (e == p) break;
-    vals.push_back(v);
-    p = e;
-  }
-  std::string out = "[";
-  for (size_t i = 0; i < vals.size(); ++i) {
-    if (i) out += ' ';
-    out += Fmt(cmyk ? vals[i] * alpha : vals[i] * alpha + (1.0 - alpha));
-  }
-  out += "]";
-  dict->replace(lb, rb - lb + 1, out);
-}
-
 /// Resolves a shading resource name to its object id via the page's /Shading
 /// map (`/Shading << /ShName N 0 R >>`).
 ///
@@ -5565,23 +5503,51 @@ std::vector<int> FindShadingFunctionOids(const Obj* shading) {
   if (shading == nullptr) {
     return {};
   }
-  const size_t pos = shading->dict.find("/Function");
-  if (pos == std::string::npos) {
-    return {};
+  size_t start = 0, end = 0;
+  if (!FindTopLevelDictValue(shading->dict, "/Function", &start, &end)) return {};
+  const std::string_view value = std::string_view(shading->dict).substr(start, end - start);
+  const int oid = ParseRefToken(value);
+  if (oid > 0) return {oid};
+  if (!value.starts_with('[')) return {};
+  std::vector<int> refs;
+  if (!VisitContainerValues(value, [&](std::string_view member) {
+        const int id = ParseRefToken(member);
+        if (id <= 0) return false;
+        refs.push_back(id);
+        return true;
+      })) return {};
+  return refs;
+}
+
+bool ReadShadingColorSpace(const Obj& shading, std::vector<Obj>* objs,
+                           std::string* name, size_t* channels = nullptr) {
+  size_t start = 0, end = 0;
+  if (!FindTopLevelDictValue(shading.dict, "/ColorSpace", &start, &end)) return false;
+  std::string_view value = std::string_view(shading.dict).substr(start, end - start);
+  for (int depth = 0; depth < 16; ++depth) {
+    const int oid = ParseRefToken(value);
+    if (oid < 0) break;
+    const Obj* indirect = FindObj(objs, oid);
+    if (indirect == nullptr) return false;
+    value = indirect->dict;
   }
-  size_t p = pos + std::string("/Function").size();
-  while (p < shading->dict.size() &&
-         std::isspace(static_cast<unsigned char>(shading->dict[p]))) {
-    ++p;
-  }
-  if (p < shading->dict.size() && shading->dict[p] == '[') {
-    return FindRefs(shading->dict, "/Function");
-  }
-  const int id = FindRef(shading->dict, "/Function");
-  if (id >= 0) {
-    return {id};
-  }
-  return {};
+  size_t name_end = 0;
+  if (!ReadLeadingColorSpaceName(value, name, &name_end)) return false;
+  if (channels == nullptr) return true;
+  if (*name == "DeviceCMYK") *channels = 4;
+  else if (*name == "DeviceRGB") *channels = 3;
+  else if (*name == "DeviceGray" || *name == "Separation") *channels = 1;
+  else if (*name == "DeviceN") {
+    const size_t first = SkipPdfSpacesAndComments(value, name_end);
+    if (value.substr(first, 1) != "[") return false;
+    *channels = 0;
+    if (!VisitContainerValues(value.substr(first), [&](std::string_view member) {
+          if (!member.starts_with('/')) return false;
+          ++*channels;
+          return true;
+        }) || *channels == 0) return false;
+  } else return false;
+  return true;
 }
 
 /// Detects a provably constant smooth shading (FunctionType 2 with identical
@@ -5607,50 +5573,27 @@ bool DetectConstantShading(const Obj* page, std::vector<Obj>* objs,
   if (fn_oids.empty()) {
     return false;
   }
-  std::vector<double> c0;
-  std::vector<double> c1;
+  std::string cs;
+  size_t channels = 0;
+  if (!ReadShadingColorSpace(*shading, objs, &cs, &channels)) return false;
+  if (cs == "DeviceGray") *space = Space::kGray;
+  else if (cs == "DeviceRGB") *space = Space::kRGB;
+  else if (cs == "DeviceCMYK") *space = Space::kCMYK;
+  else return false;
+
+  if (fn_oids.size() != 1 && fn_oids.size() != channels) return false;
+  const int fn_channels = fn_oids.size() == 1 ? static_cast<int>(channels) : 1;
+  std::vector<double> result;
   for (const int fn_oid : fn_oids) {
-    Obj* fn = FindObj(objs, fn_oid);
-    if (fn == nullptr ||
-        (fn->dict.find("/FunctionType 2") == std::string::npos &&
-         fn->dict.find("/FunctionType2") == std::string::npos)) {
-      return false;
-    }
-    std::vector<double> f0, f1;
-    if (!ParseArray(fn->dict, "/C0", &f0) ||
-        !ParseArray(fn->dict, "/C1", &f1) || f0.empty() ||
-        f0.size() != f1.size()) {
-      return false;
-    }
-    for (size_t i = 0; i < f0.size(); ++i) {
-      if (f0[i] != f1[i]) {
-        return false;
-      }
-    }
-    if (fn_oids.size() == 1) {
-      c0 = std::move(f0);
-    } else {
-      if (f0.size() != 1) {
-        return false;  // multi-component function in an array is ambiguous
-      }
-      c0.push_back(f0[0]);
-    }
-    c1 = c0;
+    const Obj* fn = FindObj(objs, fn_oid);
+    double type = -1.0, n = 0.0;
+    std::vector<double> c0, c1, values;
+    if (fn == nullptr || !TopLevelDictNumber(fn->dict, "/FunctionType", &type) || type != 2.0 ||
+        !ParseType2FunctionDict(fn->dict, objs, fn_channels, &c0, &c1, &n) || c0 != c1 ||
+        !EvalFunctionByOid(fn_oid, objs, 0.0, fn_channels, &values)) return false;
+    result.insert(result.end(), values.begin(), values.end());
   }
-  if (shading->dict.find("/DeviceCMYK") != std::string::npos) {
-    if (c0.size() != 4) return false;
-    *space = Space::kCMYK;
-  } else if (shading->dict.find("/DeviceRGB") != std::string::npos ||
-             shading->dict.find("/DeviceGray") != std::string::npos) {
-    if (c0.size() == 1) {
-      c0 = {c0[0], c0[0], c0[0]};
-    }
-    if (c0.size() != 3) return false;
-    *space = Space::kRGB;
-  } else {
-    return false;
-  }
-  *color = std::move(c0);
+  *color = std::move(result);
   return true;
 }
 
@@ -5660,7 +5603,8 @@ bool ShadingUsesRgb(const Obj* page, std::vector<Obj>* objs,
   const int shading_oid = FindShadingOid(page, objs, name);
   const Obj* shading = (shading_oid >= 0) ? FindObj(objs, shading_oid) : nullptr;
   if (shading == nullptr) return false;
-  return shading->dict.find("/DeviceRGB") != std::string::npos;
+  std::string cs;
+  return ReadShadingColorSpace(*shading, objs, &cs) && cs == "DeviceRGB";
 }
 
 /// Bakes a constant alpha into a simple axial/radial shading's function stops,
@@ -5676,7 +5620,7 @@ bool ShadingUsesRgb(const Obj* page, std::vector<Obj>* objs,
 /// @returns       true when the shading was baked (vectorizable), false when it
 ///                is too complex or already baked with a different alpha.
 bool TryBakeShading(Obj* page, std::vector<Obj>* objs, const std::string& name,
-                    double alpha, std::map<int, double>* baked) {
+                    double alpha, std::map<int, std::pair<double, double>>* baked) {
   const int shading_oid = FindShadingOid(page, objs, name);
   Obj* shading = (shading_oid >= 0) ? FindObj(objs, shading_oid) : nullptr;
   if (alpha >= 1.0) {
@@ -5685,59 +5629,52 @@ bool TryBakeShading(Obj* page, std::vector<Obj>* objs, const std::string& name,
   if (shading == nullptr) {
     return false;
   }
-  const int shading_type_2 =
-      shading->dict.find("/ShadingType 2") != std::string::npos ? 1 : 0;
-  const int shading_type_3 =
-      shading->dict.find("/ShadingType 3") != std::string::npos ? 1 : 0;
-  if (!shading_type_2 && !shading_type_3) {
-    return false;  // freeform mesh or unsupported
-  }
-  if (shading->dict.find("/Function") == std::string::npos) {
-    return false;
-  }
+  double shading_type = -1.0;
+  if (!std::isfinite(alpha) || alpha < 0.0 ||
+      !TopLevelDictNumber(shading->dict, "/ShadingType", &shading_type) ||
+      (shading_type != 2.0 && shading_type != 3.0)) return false;
+  std::string cs;
+  size_t channels = 0;
+  if (!ReadShadingColorSpace(*shading, objs, &cs, &channels)) return false;
+  const double paper = cs == "DeviceGray" || cs == "DeviceRGB" ? 1.0 : 0.0;
   const std::vector<int> fn_oids = FindShadingFunctionOids(shading);
-  if (fn_oids.empty()) {
-    return false;
-  }
-  std::vector<std::pair<int, Obj*>> fns_to_bake;
+  if (fn_oids.empty() || (fn_oids.size() != 1 && fn_oids.size() != channels)) return false;
+  const int fn_channels = fn_oids.size() == 1 ? static_cast<int>(channels) : 1;
+  std::map<int, std::string> replacements;
   for (const int fn_oid : fn_oids) {
     Obj* fn = FindObj(objs, fn_oid);
-    if (fn == nullptr ||
-        (fn->dict.find("/FunctionType 2") == std::string::npos &&
-         fn->dict.find("/FunctionType2") == std::string::npos)) {
-      return false;  // only exponential-interpolation stops are baked
-    }
+    double type = -1.0, exponent = 0.0;
+    std::vector<double> c0, c1, range;
+    if (fn == nullptr || !TopLevelDictNumber(fn->dict, "/FunctionType", &type) || type != 2.0 ||
+        !ParseType2FunctionDict(fn->dict, objs, fn_channels, &c0, &c1, &exponent) ||
+        !ParseTopLevelNumberArray(fn->dict, "/Range", objs, 0, 0.0, &range) ||
+        (!range.empty() && range.size() != static_cast<size_t>(fn_channels) * 2)) return false;
     if (baked != nullptr) {
       const auto it = baked->find(fn_oid);
       if (it != baked->end()) {
-        if (it->second != alpha) {
-          return false;
-        }
-        continue;  // already baked with the same alpha
+        if (it->second != std::pair{alpha, paper}) return false;
+        continue;
       }
     }
-    fns_to_bake.emplace_back(fn_oid, fn);
+    std::string updated = fn->dict;
+    const auto bake_array = [&](std::string_view key, const std::vector<double>& values) {
+      if (values.empty()) return;
+      updated = StripDictEntry(std::move(updated), key);
+      const size_t close = updated.rfind(">>");
+      std::string array = " " + std::string(key) + " [";
+      for (const double value : values) array += Fmt(value * alpha + paper * (1.0 - alpha)) + " ";
+      array += "] ";
+      updated.insert(close, array);
+    };
+    if (!updated.ends_with(">>")) return false;
+    bake_array("/C0", c0);
+    bake_array("/C1", c1);
+    bake_array("/Range", range);
+    replacements.insert_or_assign(fn_oid, std::move(updated));
   }
-  const bool cmyk = shading->dict.find("/DeviceCMYK") != std::string::npos ||
-                    shading->dict.find("/Separation") != std::string::npos ||
-                    shading->dict.find("/DeviceN") != std::string::npos;
-  // Validate all functions first, then mutate, so a failure cannot leave a
-  // partially-baked shading behind.  BakeArray requires explicit C0/C1 arrays;
-  // a missing array must fail rather than silently skip alpha compositing.
-  for (const auto& [fn_oid, fn] : fns_to_bake) {
-    (void)fn_oid;
-    std::vector<double> c0, c1;
-    if (!ParseArray(fn->dict, "/C0", &c0) ||
-        !ParseArray(fn->dict, "/C1", &c1)) {
-      return false;
-    }
-  }
-  for (const auto& [fn_oid, fn] : fns_to_bake) {
-    BakeArray(&fn->dict, "/C0", alpha, cmyk);
-    BakeArray(&fn->dict, "/C1", alpha, cmyk);
-    if (baked != nullptr) {
-      (*baked)[fn_oid] = alpha;
-    }
+  for (auto& [oid, replacement] : replacements) {
+    FindObj(objs, oid)->dict = std::move(replacement);
+    if (baked != nullptr) (*baked)[oid] = {alpha, paper};
   }
   return true;
 }
@@ -5822,39 +5759,9 @@ bool ShadingBounds(Obj* page, std::vector<Obj>* objs, const std::string& name,
   if (shading == nullptr) {
     return false;
   }
-  auto parse_array = [](std::string_view dict, const char* key, double* vals,
-                        int n) -> bool {
-    const size_t pos = dict.find(key);
-    if (pos == std::string_view::npos) {
-      return false;
-    }
-    const size_t lb = dict.find('[', pos);
-    const size_t rb = dict.find(']', lb);
-    if (lb == std::string_view::npos || rb == std::string_view::npos) {
-      return false;
-    }
-    const char* p = dict.data() + lb + 1;
-    const char* end = dict.data() + rb;
-    int i = 0;
-    while (p < end && i < n) {
-      while (p < end && std::isspace(static_cast<unsigned char>(*p))) {
-        ++p;
-      }
-      if (p >= end) {
-        break;
-      }
-      char* e = nullptr;
-      vals[i++] = std::strtod(p, &e);
-      if (e == p) {
-        break;
-      }
-      p = e;
-    }
-    return i == n;
-  };
-
-  double bbox[4];
-  if (parse_array(shading->dict, "/BBox", bbox, 4)) {
+  std::vector<double> bbox, coords;
+  if (ParseTopLevelNumberArray(shading->dict, "/BBox", objs, 0, 0.0, &bbox) &&
+      bbox.size() == 4) {
     out->left = static_cast<float>(bbox[0]);
     out->bottom = static_cast<float>(bbox[1]);
     out->right = static_cast<float>(bbox[2]);
@@ -5864,8 +5771,10 @@ bool ShadingBounds(Obj* page, std::vector<Obj>* objs, const std::string& name,
     }
     return true;
   }
-  double coords[6];
-  if (parse_array(shading->dict, "/Coords", coords, 4)) {
+  double shading_type = -1;
+  if (!TopLevelDictNumber(shading->dict, "/ShadingType", &shading_type) ||
+      !ParseTopLevelNumberArray(shading->dict, "/Coords", objs, 0, 0.0, &coords)) return false;
+  if (shading_type == 2.0 && coords.size() == 4) {
     // ShadingType 2 (axial): [x0 y0 x1 y1].
     out->left = static_cast<float>(std::min(coords[0], coords[2]));
     out->bottom = static_cast<float>(std::min(coords[1], coords[3]));
@@ -5873,7 +5782,7 @@ bool ShadingBounds(Obj* page, std::vector<Obj>* objs, const std::string& name,
     out->top = static_cast<float>(std::max(coords[1], coords[3]));
     return true;
   }
-  if (parse_array(shading->dict, "/Coords", coords, 6)) {
+  if (shading_type == 3.0 && coords.size() == 6 && coords[2] >= 0 && coords[5] >= 0) {
     // ShadingType 3 (radial): [x0 y0 r0 x1 y1 r1].
     out->left = static_cast<float>(std::min(coords[0] - coords[2],
                                             coords[3] - coords[5]));
@@ -6597,8 +6506,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
 
   int catalog_oid = -1;
   for (const Obj& o : objs) {
-    if (o.dict.find("/Type/Catalog") != std::string::npos ||
-        o.dict.find("/Type /Catalog") != std::string::npos) {
+    if (DictKeyIsName(o.dict, "/Type", "Catalog")) {
       catalog_oid = o.oid;
       break;
     }
@@ -6609,29 +6517,30 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
 
   std::vector<int> page_oids;
   std::map<int, int> parent_of;
-  std::vector<int> stack;
-  if (Obj* cat = by_oid(catalog_oid)) {
-    stack.push_back(FindRef(cat->dict, "/Pages"));
-  }
+  std::unordered_set<int> visited_nodes;
+  const int root_pages = FindRef(by_oid(catalog_oid)->dict, "/Pages");
+  std::vector<std::pair<int, int>> stack{{root_pages, -1}};
   while (!stack.empty()) {
-    const int pages_oid = stack.back();
+    const auto [oid, parent] = stack.back();
     stack.pop_back();
-    Obj* pages = by_oid(pages_oid);
-    if (pages == nullptr) {
-      continue;
+    const Obj* node = by_oid(oid);
+    if (node == nullptr || !visited_nodes.insert(oid).second) {
+      FlattenReport invalid;
+      invalid.error = "Invalid or cyclic PDF page tree";
+      return invalid;
     }
-    for (const int kid : FindRefs(pages->dict, "/Kids")) {
-      Obj* kid_obj = by_oid(kid);
-      if (kid_obj == nullptr) {
-        continue;
+    if (parent >= 0) parent_of.emplace(oid, parent);
+    if (parent >= 0 && DictKeyIsName(node->dict, "/Type", "Page")) {
+      page_oids.push_back(oid);
+    } else if (DictKeyIsName(node->dict, "/Type", "Pages")) {
+      const std::vector<int> kids = FindRefs(node->dict, "/Kids");
+      for (auto it = kids.rbegin(); it != kids.rend(); ++it) {
+        stack.emplace_back(*it, oid);
       }
-      parent_of[kid] = pages_oid;
-      if (kid_obj->dict.find("/Type /Page") != std::string::npos ||
-          kid_obj->dict.find("/Type/Page") != std::string::npos) {
-        page_oids.push_back(kid);
-      } else {
-        stack.push_back(kid);
-      }
+    } else {
+      FlattenReport invalid;
+      invalid.error = "Invalid PDF page tree node type";
+      return invalid;
     }
   }
   if (page_oids.empty()) {
@@ -6656,7 +6565,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     }
   }
   ColorManager color_manager(effective_icc_path);
-  std::map<int, double> baked_functions;
+  std::map<int, std::pair<double, double>> baked_functions;
 
   // Helper: resolve a dictionary entry `/key` that may be inline `<<...>>` or
   // an indirect reference `N 0 R` to its dictionary text.
@@ -7153,7 +7062,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 const int loid = ParseRefToken(lv);
                 if (loid >= 0) {
                   if (Obj* lo = by_oid(loid)) {
-                    const std::string dec = DecodeStream(*lo);
+                    std::string dec;
+                    if (!DecodeStream(*lo, &dec)) {
+                      return fail_report("Cannot decode Indexed color-space lookup stream");
+                    }
                     info.indexed_lookup.assign(dec.begin(), dec.end());
                   }
                 }
@@ -7203,7 +7115,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           if (arr_oid >= 0) {
             if (Obj* aobj = by_oid(arr_oid)) {
               if (!aobj->dict.empty() && aobj->dict.front() == '[') {
-                content_oids = FindRefs("/Contents " + aobj->dict, "/Contents");
+                content_oids = ContainerRefs(aobj->dict);
               } else if (aobj->is_stream) {
                 content_oids.push_back(arr_oid);
               }
@@ -7269,7 +7181,11 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         continue;
       }
       content_objs.push_back(co);
-      const InterpResult ir = InterpretContent(DecodeStream(*co), name_to_state,
+      std::string decoded;
+      if (!DecodeStream(*co, &decoded)) {
+        return fail_report("Cannot decode page content stream");
+      }
+      const InterpResult ir = InterpretContent(decoded, name_to_state,
                                                name_to_cs, dpi, form_bounds);
       if (!ir.vectorizable) {
         vectorizable = false;
@@ -7644,8 +7560,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         }
       }
       for (auto& tr : text_runs) {
-        if (tr.space != Space::kDeviceN ||
-            (tr.tint_c1.empty() && tr.sep_fn_oid <= 0)) {
+        if (tr.space != Space::kDeviceN) {
           continue;
         }
         const double t = tr.color.empty() ? 0.0 : tr.color[0];
@@ -7656,14 +7571,16 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           tr.color = std::move(proc);
           tr.spot_name.clear();
           tr.cs_res_name.clear();
+        } else {
+          vectorizable = false;
         }
       }
     };
     if (spot_policy == SpotPolicy::kConvertToProcess) {
-      ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true);
+      if (!ConvertMixedSpots(&all_objects, &objs, /*force_all=*/true)) vectorizable = false;
       convert_spot_text_runs(/*force_all=*/true);
     } else if (!preserve_nchannel) {
-      ConvertMixedSpots(&all_objects, &objs, /*force_all=*/false);
+      if (!ConvertMixedSpots(&all_objects, &objs, /*force_all=*/false)) vectorizable = false;
       convert_spot_text_runs(/*force_all=*/false);
     }
 
@@ -7848,7 +7765,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       const std::vector<Region> regions =
           FlattenRegions(all_objects, /*preserve_spots=*/preserve_nchannel);
       if (!regions.empty()) {
-        bool plane_ok = true;
         std::string vec =
             preserve_nchannel
                 ? WriteVectorWithResources(regions, page_oid, &objs, name_to_cs,
@@ -7857,7 +7773,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         if (!page_error.empty()) return fail_report(page_error);
         page = by_oid(page_oid);
         refresh_content_objs();
-        if (has_path_fill && !text_runs.empty()) {
+        bool plane_ok = !vec.empty();
+        if (plane_ok && has_path_fill && !text_runs.empty()) {
           // Z-order guard (WU-10): emitting all text runs after WriteVector
           // is only valid when no later PaintObj overlaps any text run's bbox.
           // Also guard against single-channel non-separable blends (PF-03).
@@ -8381,6 +8298,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           page_rewritten = true;
           Obj* first = content_objs.front();
           SetContentStream(first, out_stream);
+          ResetPageResourcesToRasterImages(by_oid(page_oid), raster_op,
+                                           resolve_inherited_dict(page_oid, "/Resources"));
           for (size_t k = 1; k < content_objs.size(); ++k) {
             content_objs[k]->raw_stream.clear();
             content_objs[k]->filters.clear();
@@ -8398,9 +8317,22 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // Fallback: for text/stroke-only pages (no path fill to serve as a
     // non-white backdrop, no shading/image), bake the constant alpha into the
     // fill/stroke colours (over white).
-    if (has_shading_image || has_path_fill ||
-        (page_has_transparency && !vectorizable) ||
-        (page_has_transparency && rgb_blocked_for_x1a)) {
+    bool needs_raster = has_shading_image || has_path_fill ||
+                        (page_has_transparency && (!vectorizable || rgb_blocked_for_x1a));
+    std::vector<RewriteResult> results;
+    if (!needs_raster) {
+      // A content array shares one graphics state across streams.
+      needs_raster = content_objs.size() > 1;
+      if (content_objs.size() == 1) {
+        std::string decoded;
+        if (!DecodeStream(*content_objs.front(), &decoded)) {
+          return fail_report("Cannot decode page content stream for rewriting");
+        }
+        results.push_back(RewriteStream(decoded, name_to_state, name_to_cs));
+        needs_raster = results.front().unsupported;
+      }
+    }
+    if (needs_raster) {
       // Rasterize the whole page in DeviceCMYK (or DeviceN when preserving
       // spots) through native Ghostscript rasterization.
       if (!content_objs.empty()) {
@@ -8440,15 +8372,6 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       record_page();
       continue;  // no renderer, or raster failed: page_rewritten stays false
     }
-    std::vector<RewriteResult> results;
-    for (const int content_oid : content_oids) {
-      Obj* co = by_oid(content_oid);
-      if (co == nullptr || !co->is_stream) {
-        continue;
-      }
-      results.push_back(RewriteStream(DecodeStream(*co), name_to_state));
-    }
-
     size_t ri = 0;
     for (const int content_oid : content_oids) {
       Obj* co = by_oid(content_oid);

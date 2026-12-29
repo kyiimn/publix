@@ -200,8 +200,8 @@ const serializeContentOperations = (operations: readonly ContentOperation[]): Bu
 
 /** Per-resource-key rewrite descriptor applied to `cs`/`CS` + `scn`/`SCN` operators. */
 type ContentColorRewrite =
-  | { kind: 'to-process'; toCmyk: (tints: number[]) => [number, number, number, number] }
-  | { kind: 'devicen'; toOperands: (tints: number[]) => number[] };
+  | { kind: 'to-process'; signature: string; toCmyk: (tints: number[]) => [number, number, number, number] }
+  | { kind: 'devicen'; signature: string; toOperands: (tints: number[]) => number[] };
 
 /** Colour rewrite scope: decoded resource key → rewrite descriptor. */
 type ColorRewriteScope = Map<string, ContentColorRewrite>;
@@ -587,6 +587,8 @@ type RewriteState = {
   changed: boolean;
   visitedImageRefs: Set<string>;
   visitedStreamRefs: Set<string>;
+  inheritedStreams: Map<PDFRef, { source: PDFRawStream; variants: Map<string, PDFRef> }>;
+  resourceScopes: WeakMap<PDFDict, ColorRewriteScope>;
 };
 
 /**
@@ -688,7 +690,7 @@ const preScanResources = (
   }
   const xObjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
   if (xObjects !== undefined) {
-    for (const [, rawValue] of xObjects.entries()) {
+    for (const [key, rawValue] of xObjects.entries()) {
       const xObject = deref(state.doc, rawValue);
       if (!(xObject instanceof PDFRawStream)) continue;
       const subtype = xObject.dict.lookup(PDFName.of('Subtype'));
@@ -715,7 +717,7 @@ const preScanResources = (
   }
   const patterns = resources.lookupMaybe(PDFName.of('Pattern'), PDFDict);
   if (patterns !== undefined) {
-    for (const [, rawValue] of patterns.entries()) {
+    for (const [key, rawValue] of patterns.entries()) {
       const pattern = deref(state.doc, rawValue);
       if (pattern instanceof PDFRawStream) {
         if (rawValue instanceof PDFRef) {
@@ -982,7 +984,7 @@ const handleColorSpaceArray = async (
           tint * (cmyk.k / 255),
         ];
       };
-      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', toCmyk } };
+      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature: JSON.stringify(['Separation', canonical]), toCmyk } };
     }
     const ref = await canonicalSeparationRef(def, canonical, state);
     return { newValue: ref };
@@ -992,6 +994,7 @@ const handleColorSpaceArray = async (
   if (devicen !== null) {
     const rebuild = await computeDeviceNRebuild(devicen.names, state);
     if (rebuild === null) return null;
+    const signature = JSON.stringify(['DeviceN', devicen.names]);
     const spotCount = countSpots(rebuild.colorants);
     const isPureProcess = rebuild.hasProcess && spotCount === 0;
     if (isPureProcess) {
@@ -999,7 +1002,7 @@ const handleColorSpaceArray = async (
         const operands = rebuild.toOperands(tints);
         return [operands[0] ?? 0, operands[1] ?? 0, operands[2] ?? 0, operands[3] ?? 0];
       };
-      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', toCmyk } };
+      return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', signature, toCmyk } };
     }
     const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
     if (rebuild.isIdentityMapping && pdfValuesEqual(state.doc, array, deviceNArray)) {
@@ -1010,7 +1013,7 @@ const handleColorSpaceArray = async (
       newValue: ref,
       ...(rebuild.isIdentityMapping
         ? {}
-        : { rewrite: { kind: 'devicen', toOperands: rebuild.toOperands } }),
+        : { rewrite: { kind: 'devicen', signature, toOperands: rebuild.toOperands } }),
     };
   }
 
@@ -1043,6 +1046,7 @@ const handleResourceEntry = async (
   }
   colorSpaceDict.set(key, result.newValue);
   if (result.rewrite !== undefined) scope.set(key.decodeText(), result.rewrite);
+  else scope.delete(key.decodeText());
   state.changed = true;
 };
 
@@ -1340,6 +1344,50 @@ const processContentStreams = (state: RewriteState, contentsRaw: unknown, scope:
 /* Resource recursion                                                   */
 /* ------------------------------------------------------------------ */
 
+const processResourceStream = async (
+  state: RewriteState,
+  entries: PDFDict,
+  key: PDFName,
+  ref: PDFRef,
+  stream: PDFRawStream,
+  scope: ColorRewriteScope,
+): Promise<void> => {
+  const context = state.doc.context;
+  const childResources = stream.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
+  if (childResources !== undefined) {
+    const refKey = ref.toString();
+    if (state.visitedStreamRefs.has(refKey)) return;
+    state.visitedStreamRefs.add(refKey);
+    const childScope = await processResources(state, childResources);
+    processContentStream(state, ref, stream, childScope);
+    return;
+  }
+
+  const scopeKey = JSON.stringify([...scope.keys()].sort().map((name) => [name, scope.get(name)?.signature]));
+  const inherited = state.inheritedStreams.get(ref);
+  if (inherited === undefined) {
+    state.inheritedStreams.set(ref, {
+      source: PDFRawStream.of(stream.dict.clone(context), stream.getContents()),
+      variants: new Map([[scopeKey, ref]]),
+    });
+    processContentStream(state, ref, stream, scope);
+    return;
+  }
+
+  let variant = inherited.variants.get(scopeKey);
+  if (variant === undefined) {
+    const source = inherited.source;
+    const copy = PDFRawStream.of(source.dict.clone(context), source.getContents());
+    variant = context.register(copy);
+    inherited.variants.set(scopeKey, variant);
+    processContentStream(state, variant, copy, scope);
+  }
+  if (variant !== ref) {
+    entries.set(key, variant);
+    state.changed = true;
+  }
+};
+
 /**
  * Processes a `/Resources` dictionary: canonicalizes/rewrites its `/ColorSpace`
  * entries and recurses into Form XObjects, tiling/shading Patterns, and
@@ -1348,19 +1396,21 @@ const processContentStreams = (state: RewriteState, contentsRaw: unknown, scope:
  *
  * @param state - Active rewrite state.
  * @param resources - Resources dictionary to process.
- * @param inheritedScope - Scope to reuse when a child has no own `/Resources`.
  * @returns This resources dictionary's colour rewrite scope.
  * @throws {Error} On unsupported transformations or ICC failures.
  */
 const processResources = async (
   state: RewriteState,
   resources: PDFDict,
-  inheritedScope: ColorRewriteScope | undefined,
 ): Promise<ColorRewriteScope> => {
-  const scope: ColorRewriteScope = new Map(inheritedScope ?? []);
+  const existing = state.resourceScopes.get(resources);
+  if (existing !== undefined) return existing;
+  const scope: ColorRewriteScope = new Map();
+  state.resourceScopes.set(resources, scope);
 
-  const colorSpaces = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
-  if (colorSpaces !== undefined) {
+  const originalColorSpace = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
+  if (originalColorSpace !== undefined) {
+    const colorSpaces = originalColorSpace.clone(state.doc.context);
     for (const [key, rawValue] of colorSpaces.entries()) {
       const value = deref(state.doc, rawValue);
       if (value instanceof PDFArray) {
@@ -1371,11 +1421,15 @@ const processResources = async (
         scope.delete(key.decodeText());
       }
     }
+    if (colorSpaces.entries().some(([key, value]) => originalColorSpace.get(key) !== value)) {
+      resources.set(PDFName.of('ColorSpace'), colorSpaces);
+    }
   }
 
-  const xObjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
-  if (xObjects !== undefined) {
-    for (const [, rawValue] of xObjects.entries()) {
+  const originalXObject = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  if (originalXObject !== undefined) {
+    const xObjects = originalXObject.clone(state.doc.context);
+    for (const [key, rawValue] of xObjects.entries()) {
       const xObject = deref(state.doc, rawValue);
       if (!(xObject instanceof PDFRawStream)) continue;
       const subtype = xObject.dict.lookup(PDFName.of('Subtype'));
@@ -1383,38 +1437,24 @@ const processResources = async (
         if (rawValue instanceof PDFRef) await handleImageXObject(state, rawValue, xObject);
         continue;
       }
-      if (subtype === PDFName.of('Form')) {
-        if (rawValue instanceof PDFRef) {
-          const refKey = rawValue.toString();
-          if (state.visitedStreamRefs.has(refKey)) continue;
-          state.visitedStreamRefs.add(refKey);
-        }
-        const childResources = xObject.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
-        const childScope = childResources !== undefined
-          ? await processResources(state, childResources, undefined)
-          : scope;
-        if (rawValue instanceof PDFRef) {
-          processContentStream(state, rawValue, xObject, childScope);
-        }
+      if (subtype === PDFName.of('Form') && rawValue instanceof PDFRef) {
+        await processResourceStream(state, xObjects, key, rawValue, xObject, scope);
       }
+    }
+    if (xObjects.entries().some(([key, value]) => originalXObject.get(key) !== value)) {
+      resources.set(PDFName.of('XObject'), xObjects);
     }
   }
 
-  const patterns = resources.lookupMaybe(PDFName.of('Pattern'), PDFDict);
-  if (patterns !== undefined) {
-    for (const [, rawValue] of patterns.entries()) {
+  const originalPattern = resources.lookupMaybe(PDFName.of('Pattern'), PDFDict);
+  if (originalPattern !== undefined) {
+    const patterns = originalPattern.clone(state.doc.context);
+    for (const [key, rawValue] of patterns.entries()) {
       const pattern = deref(state.doc, rawValue);
       if (pattern instanceof PDFRawStream) {
         if (rawValue instanceof PDFRef) {
-          const refKey = rawValue.toString();
-          if (state.visitedStreamRefs.has(refKey)) continue;
-          state.visitedStreamRefs.add(refKey);
+          await processResourceStream(state, patterns, key, rawValue, pattern, scope);
         }
-        const childResources = pattern.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
-        const childScope = childResources !== undefined
-          ? await processResources(state, childResources, undefined)
-          : scope;
-        if (rawValue instanceof PDFRef) processContentStream(state, rawValue, pattern, childScope);
       } else if (pattern instanceof PDFDict) {
         const shading = deref(state.doc, pattern.get(PDFName.of('Shading')));
         if (shading instanceof PDFRawStream) {
@@ -1423,6 +1463,9 @@ const processResources = async (
           await handleShadingColorSpace(state, shading);
         }
       }
+    }
+    if (patterns.entries().some(([key, value]) => originalPattern.get(key) !== value)) {
+      resources.set(PDFName.of('Pattern'), patterns);
     }
   }
 
@@ -1508,6 +1551,8 @@ export const rewriteArtworkSpots = async (
       changed: false,
       visitedImageRefs: new Set<string>(),
       visitedStreamRefs: new Set<string>(),
+      inheritedStreams: new Map(),
+      resourceScopes: new WeakMap(),
     };
 
     const preScanStreams = new Set<string>();
@@ -1522,7 +1567,7 @@ export const rewriteArtworkSpots = async (
     for (const page of doc.getPages()) {
       const resources = page.node.Resources();
       if (resources === undefined) continue;
-      const scope = await processResources(state, resources, undefined);
+      const scope = await processResources(state, resources);
       processContentStreams(state, page.node.get(PDFName.of('Contents')), scope);
     }
 

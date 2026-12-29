@@ -1,4 +1,7 @@
 #include "../src/pdf_rewriter.cpp"
+#include "../src/native_cmyk_raster.cpp"
+
+#include <qpdf/QPDF.hh>
 
 #include <fstream>
 #include <iostream>
@@ -78,6 +81,342 @@ std::vector<uint8_t> BuildIccPdf(const std::vector<uint8_t>& icc,
 }  // namespace
 
 int main() {
+  {
+    for (const double gray : {-0.5, 1.5}) {
+      const std::vector<double> rgb(3, gray);
+      const auto clipped = BlendColor(rgb, rgb, Blend::kColor);
+      if (clipped != std::vector<double>(3, gray < 0.0 ? 0.0 : 1.0)) {
+        return fail("WU-P9-23: degenerate ClipColor produced an invalid channel");
+      }
+    }
+    ScopedTempDir tmp;
+    if (!tmp.valid()) return fail("WU-P9-23: temporary PAM fixture directory");
+    const auto path = tmp.path() + "/large.pam";
+    std::ofstream(path) << "P7\nWIDTH 100000\nHEIGHT 100000\nDEPTH 4\nMAXVAL 255\nENDHDR\n";
+    int width = 0, height = 0;
+    std::vector<uint8_t> pixels;
+    std::string error;
+    if (ParsePamCmyk(path, &width, &height, &pixels, &error) || !pixels.empty() ||
+        error.find("safe memory limit") == std::string::npos) {
+      return fail("WU-P9-23: oversized PAM reached allocation");
+    }
+  }
+  {
+    Obj curve;
+    curve.oid = 7;
+    curve.is_stream = true;
+    curve.dict = "<< /FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] >>";
+    curve.raw_stream = "{ dup mul 0 0 0 }";
+    ColorSpaceInfo info;
+    info.sep_fn_oid = curve.oid;
+    info.tint_c0 = {0, 0, 0, 0};
+    info.tint_c1 = {1, 0, 0, 0};
+    std::vector<Obj> objs{curve};
+    std::map<std::string, ColorSpaceInfo> inks{{"Spot", info}};
+    std::map<std::string, std::string> cache;
+    if (!RegisterDeviceNColorSpace(1, &objs, {"Spot"}, inks, &cache).empty() ||
+        objs.size() != 1 || !cache.empty()) {
+      return fail("WU-P9-22: calculator curve was replaced with endpoint interpolation");
+    }
+    std::vector<double> out;
+    if (!EvalSpotToProcess(7, Space::kCMYK, info.tint_c0, info.tint_c1, 1, 0.5, &objs, &out) ||
+        out != std::vector<double>{0.25, 0, 0, 0}) {
+      return fail("WU-P9-22: exact evaluation after DeviceN synthesis rejection");
+    }
+    objs.front().is_stream = false;
+    objs.front().dict = "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] /C1 [1 0 0 0] >>";
+    int oid = -1;
+    if (RegisterDeviceNColorSpace(1, &objs, {"Spot"}, inks, &cache, true, nullptr, &oid).empty() ||
+        oid < 0 || FindObj(&objs, oid)->dict.find("/Black /Spot") == std::string::npos) {
+      return fail("WU-P9-22: process and spot names lack a separator");
+    }
+  }
+  {
+    Obj page;
+    page.dict = "<< /Resources << /Shading << /Sh 2 0 R >> >> >>";
+    Obj shading;
+    shading.oid = 2;
+    shading.dict = "<< /ShadingType 3 /Coords [50 50 10 50 50 40] "
+                   "/ColorSpace 3 0 R /Function 4 0 R >>";
+    Obj cs;
+    cs.oid = 3;
+    cs.dict = "/DeviceRGB";
+    Obj fn;
+    fn.oid = 4;
+    fn.dict = "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0.5 1] /C1 [1 0.5 0] >>";
+    std::vector<Obj> objs{shading, cs, fn};
+    Rect bounds;
+    if (!ShadingBounds(&page, &objs, "Sh", &bounds) || bounds.left != 10 ||
+        bounds.bottom != 10 || bounds.right != 90 || bounds.top != 90) {
+      return fail("WU-P9-21: radial shading fell through the axial branch");
+    }
+    if (!TryBakeShading(&page, &objs, "Sh", 0.5, nullptr)) {
+      return fail("WU-P9-21: indirect RGB shading was not baked");
+    }
+    std::vector<double> color;
+    if (!EvalFunctionByOid(4, &objs, 0, 3, &color) || color != std::vector<double>{0.5, 0.75, 1}) {
+      return fail("WU-P9-21: indirect RGB shading used subtractive compositing");
+    }
+    objs[1].dict = "/DeviceGray";
+    objs[2].dict = "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0.25] /C1 [0.25] >>";
+    Space space = Space::kRGB;
+    if (!DetectConstantShading(&page, &objs, "Sh", &space, &color) ||
+        space != Space::kGray || color != std::vector<double>{0.25}) {
+      return fail("WU-P9-21: constant gray shading was promoted to RGB");
+    }
+  }
+  {
+    ExtGState transparency;
+    transparency.has_ca = transparency.has_CA = true;
+    transparency.ca = transparency.CA = 0.5;
+    const std::map<std::string, ExtGState> states{{"GS", transparency}};
+    ColorSpaceInfo inks;
+    inks.space = Space::kDeviceN;
+    inks.is_devicen = true;
+    inks.colorant_names = {"SpotA", "SpotB"};
+    ColorSpaceInfo indexed;
+    indexed.is_indexed = true;
+    const std::map<std::string, ColorSpaceInfo> spaces{{"Inks", inks}, {"Palette", indexed}};
+    const auto rewritten = RewriteStream(
+        "/GS gs /Inks cs 0.8 0.6 scn q /Inks CS 0.2 1 SCN Q "
+        "0.2 g 0.6 sc", states, spaces);
+    if (rewritten.unsupported || rewritten.content !=
+        "/GS gs /Inks cs 0.4 0.3 scn q /Inks CS 0.1 0.5 SCN Q 0.6 g 0.8 sc") {
+      return fail("WU-P9-20: multichannel, device or stroke alpha was baked incorrectly");
+    }
+    for (const auto& content : {"/GS gs /Palette cs 1 scn", "/GS gs /Inks CS 1 SCN",
+                                "/GS gs /Missing cs 0.5 scn"}) {
+      const auto unsupported = RewriteStream(content, states, spaces);
+      if (!unsupported.unsupported || !unsupported.content.empty()) {
+        return fail("WU-P9-20: unsupported colour operation was modified");
+      }
+    }
+  }
+  {
+    std::vector<double> out;
+    for (const auto& code : {"{ nan }", "{ inf }", "{ 1e300 index }", "{ 1 1e300 roll }",
+                             "{ 1e300 1e300 mul }", "{ { 0 } }"}) {
+      if (EvalType4Tint(code, 0.5, 1, &out)) return fail("WU-P9-19: invalid calculator operation");
+    }
+    Obj sampled;
+    sampled.oid = 1;
+    sampled.is_stream = true;
+    sampled.dict = "<< /FunctionType 0 /Domain [0 1] /Range [0 1] "
+                   "/Size [2] /BitsPerSample 8 /Order 3 >>";
+    sampled.raw_stream = std::string("\0\xff", 2);
+    if (EvalType0Tint(sampled, 0.5, 1, &out)) return fail("WU-P9-19: cubic sampling approximated");
+    sampled.dict = "<< /FunctionType 0 /Domain [0 1] /Range [0 1] "
+                   "/Size [2] /BitsPerSample 8 /Encode [1 0] >>";
+    if (!EvalType0Tint(sampled, 0.25, 1, &out) || out != std::vector<double>{0.75}) {
+      return fail("WU-P9-19: Type 0 Encode and linear interpolation");
+    }
+    sampled.filters = {"FlateDecode"};
+    if (EvalType0Tint(sampled, 0.5, 1, &out)) return fail("WU-P9-19: decoded corrupt sample data");
+    Obj stitched;
+    stitched.oid = 2;
+    stitched.dict = "<< /FunctionType 3 /Domain [1 0] /Range [0.2 0.8] "
+                    "/Bounds [0.5] /Encode [0 1 0 1] "
+                    "/Functions [<< /FunctionType 2 /Domain [0 1] /N 2 >> "
+                    "<< /FunctionType 2 /Domain [0 1] /N 1 >>] >>";
+    std::vector<Obj> objs{sampled, stitched};
+    if (!EvalFunctionByOid(2, &objs, 0.25, 1, &out) || out != std::vector<double>{0.25}) {
+      return fail("WU-P9-19: stitching inline functions or reversed domain failed");
+    }
+    if (EvalSpotToProcess(1, Space::kGray, {0}, {1}, 1.0, 0.5, &objs, &out)) {
+      return fail("WU-P9-19: malformed indirect function replaced with endpoint approximation");
+    }
+    if (!EvalSpotToProcess(-1, Space::kGray, {0}, {1}, 0.5, -0.1, nullptr, &out) ||
+        out != std::vector<double>{0.0}) {
+      return fail("WU-P9-19: negative tint raised to a fractional power");
+    }
+    objs[1].dict = "<< /Comment (/FunctionType 2) /Domain [0 1] /N 1 >>";
+    if (EvalFunctionByOid(2, &objs, 0.5, 1, &out)) return fail("WU-P9-19: substring function type");
+  }
+  {
+    Space space = Space::kGray;
+    std::vector<double> c0, c1;
+    double n = 0;
+    if (ParseSeparation("[/Separation /SpotA /DeviceN "
+                        "<< /FunctionType 2 /Domain [0 1] /N 1 "
+                        "/C0 [0 0 0 0] /C1 [1 0 0 0] >>]",
+                        nullptr, &space, &c0, &c1, &n) || space != Space::kGray) {
+      return fail("WU-P9-18: DeviceN misread as a CMYK alternate");
+    }
+  }
+  {
+    Obj function;
+    function.oid = 7;
+    function.dict = "<< /FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] >>";
+    function.raw_stream = "{ dup mul 0 0 0 }";
+    function.is_stream = true;
+    std::vector<Obj> objs{function};
+    ColorSpaceInfo spot;
+    spot.space = Space::kDeviceN;
+    spot.spot_name = "Ink";
+    if (!ParseSeparation("[/Separation /Ink /DeviceCMYK 7 0 R]", &objs,
+                         &spot.alt_space, &spot.tint_c0, &spot.tint_c1,
+                         &spot.tint_n, &spot.sep_fn_oid)) {
+      return fail("WU-P9-17: could not parse calculator tint function");
+    }
+    ExtGState transparent;
+    transparent.has_ca = true;
+    transparent.ca = 0.5;
+    auto result = InterpretContent("/CS1 CS 0.5 SCN 0 0 m 10 0 l S "
+                                   "/GS gs 0 0 0 1 k 0 0 10 10 re f",
+                                   {{"GS", transparent}}, {{"CS1", spot}}, 150);
+    if (!result.has_transparency || result.objects.size() != 2 ||
+        result.objects.front().cs_res_name != "CS1" ||
+        result.objects.front().sep_fn_oid != 7) {
+      return fail("WU-P9-17: missing stroke colour-space metadata");
+    }
+    ConvertMixedSpots(&result.objects, &objs, true);
+    if (result.objects.front().color != std::vector<double>{0.25, 0, 0, 0}) {
+      return fail("WU-P9-17: stroke calculator tint evaluated inexactly");
+    }
+  }
+  {
+    ColorSpaceInfo indexed;
+    indexed.space = Space::kCMYK;
+    indexed.is_indexed = true;
+    indexed.indexed_hival = 1;
+    indexed.indexed_lookup = {0, 0, 0, 0, 0, 0, 255, 0};
+    ColorSpaceInfo spot;
+    spot.space = Space::kDeviceN;
+    spot.spot_name = "Spot";
+    spot.sep_fn_oid = 17;
+    const auto result = InterpretContent(
+        "/Idx cs 1 scn 1 0 0 0 k 0 1 0 0 scn 0 0 10 10 re f "
+        "/Spot cs 0.5 scn 0 0 0 1 k 20 0 10 10 re f "
+        "/Idx CS 1 SCN 1 0 0 0 K 0 1 0 0 SCN 0 20 m 10 20 l S",
+        {}, {{"Idx", indexed}, {"Spot", spot}}, 150);
+    if (result.objects.size() != 3 ||
+        result.objects[0].color != std::vector<double>{0, 1, 0, 0} ||
+        result.objects[1].sep_fn_oid != -1 || !result.objects[1].spot_tints.empty() ||
+        result.objects[2].color != std::vector<double>{0, 1, 0, 0}) {
+      return fail("WU-P9-16: stale fill or stroke colour-space state");
+    }
+  }
+  {
+    const std::string dict = "<< /KidsExtra 99 0 R /Label (/Kids [98 0 R]) "
+                             "/Kids [5 0 R << /Nested [97 0 R] >> 6 2 R] "
+                             "/PagesTree 99 0 R /Pages 12 2 R "
+                             "/Resources << /Nested << /A 96 0 R >> /B 7 3 R >> >>";
+    if (FindRef(dict, "/Pages") != 12 || FindRefs(dict, "/Kids") != std::vector<int>{5, 6} ||
+        FindRefs(dict, "/Resources") != std::vector<int>{7} ||
+        ParseRefToken("2147483648 0 R") != -1) {
+      return fail("WU-P9-15: dictionary reference token boundaries");
+    }
+  }
+  {
+    size_t pos = 0, value = 0;
+    if (ReadUnsigned("9999999999999999999999999", &pos, &value)) {
+      return fail("WU-P9-14: unsigned token overflow");
+    }
+    const std::string xref = "%PDF-1.4\nxref\n0 1\n0000000000 65535 f \n"
+                             "trailer\n<< /Size 1 /Prev 9 >>\nstartxref\n9\n%%EOF\n";
+    if (!ParsePdf(xref).unsupported) return fail("WU-P9-14: cyclic xref");
+    const std::string overflowing = "xref\n2147483647 2\n0000000000 00000 n \n"
+                                    "0000000000 00000 n \ntrailer\n<< /Size 1 >>";
+    std::map<int, XRefEntry> entries;
+    size_t prev = 0;
+    if (ParseXrefSection(overflowing, 0, &entries, &prev)) {
+      return fail("WU-P9-14: xref object number overflow");
+    }
+  }
+  {
+    Obj stream;
+    stream.raw_stream = "GapQd0E=F,Kkp_oG6+f~>";
+    stream.filters = {"ASCII85Decode", "FlateDecode"};
+    std::string decoded;
+    if (!DecodeStream(stream, &decoded) || decoded != "0 0 0 1 k") {
+      return fail("WU-P9-13: filter decode order");
+    }
+    const auto ordered = std::vector<std::string>{"ASCII85Decode", "FlateDecode"};
+    if (!ParseFilters("<< /FilterExtra /LZWDecode /Filter [ /ASCII85Decode /Flate#44ecode ] >>",
+                      &stream.filters) || stream.filters != ordered ||
+        ParseFilters("<< /Filter 8 0 R >>", &stream.filters)) {
+      return fail("WU-P9-13: unsupported Filter dictionary syntax treated as raw data");
+    }
+    for (const auto& [filter, raw] : {
+             std::pair{"FlateDecode", "invalid compressed data"},
+             std::pair{"LZWDecode", "unsupported filter"},
+             std::pair{"ASCII85Decode", "!~>"},
+             std::pair{"ASCII85Decode", "uuuuu~>"},
+             std::pair{"ASCII85Decode", "!!!!!"}}) {
+      stream.filters = {filter};
+      stream.raw_stream = raw;
+      if (DecodeStream(stream, &decoded) || !decoded.empty()) {
+        return fail("WU-P9-13: invalid filter stream returned data");
+      }
+    }
+  }
+  {
+    std::vector<Obj> objs(7);
+    for (size_t i = 0; i < objs.size(); ++i) objs[i].oid = static_cast<int>(i + 1);
+    objs[0].dict = "<< /Type /Catalog /Pages 2 0 R >>";
+    objs[1].dict = "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 3 >>";
+    objs[2].dict = "<< /Type /Pages /Parent 2 0 R /Kids [5 0 R 6 0 R] /Count 2 >>";
+    objs[3].dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 30 30] >>";
+    objs[4].dict = "<< /Type /Page /Parent 3 0 R /MediaBox [0 0 10 10] >>";
+    objs[5].dict = "<< /Type /Pages /Parent 3 0 R /Kids [7 0 R] /Count 1 >>";
+    objs[6].dict = "<< /Type /Page /Parent 6 0 R /MediaBox [0 0 20 20] >>";
+    const auto flatten = [&]() {
+      const std::string pdf = SerializePdf(objs, 1, "", "");
+      return RewriteConstantFill(std::vector<uint8_t>(pdf.begin(), pdf.end()), FlattenOptions{});
+    };
+    const auto report = flatten();
+    if (!report.ok || report.pages_total != 3 || report.pages_flattened != 3) {
+      return fail("WU-P9-12: nested page tree omitted a leaf");
+    }
+    QPDF out;
+    out.processMemoryFile("nested pages", reinterpret_cast<const char*>(report.bytes.data()),
+                          report.bytes.size());
+    const auto& pages = out.getAllPages();
+    if (pages.size() != 3) return fail("WU-P9-12: wrong output page count");
+    for (size_t i = 0; i < pages.size(); ++i) {
+      auto page = pages[i];
+      if (page.getKey("/MediaBox").getArrayItem(2).getNumericValue() != 10 * (i + 1)) {
+        return fail("WU-P9-12: nested and sibling leaves were reordered");
+      }
+    }
+    objs[5].dict = "<< /Type /Pages /Parent 3 0 R /Kids [2 0 R] /Count 1 >>";
+    const auto invalid = flatten();
+    if (invalid.ok || invalid.error.find("cyclic PDF page tree") == std::string::npos) {
+      return fail("WU-P9-12: cyclic page tree was not rejected");
+    }
+  }
+  {
+    const auto flatten_image = [](const std::string& color_space) {
+      std::vector<Obj> objs(5);
+      for (size_t i = 0; i < objs.size(); ++i) objs[i].oid = static_cast<int>(i + 1);
+      objs[0].dict = "<< /Type /Catalog /Pages 2 0 R >>";
+      objs[1].dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>";
+      objs[2].dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] "
+                     "/Resources << /XObject << /Im 5 0 R >> >> /Contents 4 0 R >>";
+      objs[3].dict = "<< >>";
+      objs[3].is_stream = true;
+      objs[3].raw_stream = "q 10 0 0 10 0 0 cm /Im Do Q";
+      objs[4].dict = "<< /Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                     "/BitsPerComponent 8 /ColorSpace " + color_space + " >>";
+      objs[4].is_stream = true;
+      objs[4].raw_stream = std::string(color_space == "/DeviceCMYK" ? 4 :
+                                       color_space == "/DeviceRGB" ? 3 : 1, '\0');
+      const std::string pdf = SerializePdf(objs, 1, "", "");
+      return RewriteConstantFill(std::vector<uint8_t>(pdf.begin(), pdf.end()), FlattenOptions{});
+    };
+    for (const auto& cs : {"/DeviceRGB", "[/Indexed /DeviceRGB 0 <000000>]"}) {
+      const auto report = flatten_image(cs);
+      if (report.ok || report.error.find("DeviceRGB") == std::string::npos) {
+        return fail("WU-P9-11: opaque image RGB was not explicitly rejected");
+      }
+    }
+    for (const auto& cs : {"/DeviceGray", "/DeviceCMYK",
+                           "[/Separation /Spot /DeviceCMYK "
+                           "<< /FunctionType 2 /Domain [0 1] /N 1 "
+                           "/C0 [0 0 0 0] /C1 [1 0 0 0] >>]"}) {
+      if (!flatten_image(cs).ok) return fail("WU-P9-11: compliant opaque image failed");
+    }
+  }
   {
     const std::string malformed = "[ /DeviceN";
     std::vector<Obj> objs;

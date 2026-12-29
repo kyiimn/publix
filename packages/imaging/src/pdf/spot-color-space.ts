@@ -195,8 +195,8 @@ const formatPsNumber = (value: number): string => {
  * encodePdfSpotName('a(b)#c');          // 'a#28b#29#23c'
  * ```
  */
-export const encodePdfSpotName = (name: string): string => {
-  const bytes = Buffer.from(name, 'utf8');
+export const encodePdfSpotName = (name: string | Uint8Array): string => {
+  const bytes = typeof name === 'string' ? Buffer.from(name, 'utf8') : name;
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) {
     const byte = bytes[i] ?? 0;
@@ -539,6 +539,9 @@ export const createPdfColorSpaceFactory = (
     for (const colorant of def.colorants) {
       if (colorant.name.length === 0) {
         throw new Error('DeviceN colourant name must not be empty');
+      }
+      if (colorant.name === 'All' || colorant.name === 'None') {
+        throw new Error(`DeviceN colourant name "${colorant.name}" is reserved (ISO 32000-1 §8.6.6.5)`);
       }
       if (seen.has(colorant.name)) {
         throw new Error(`DeviceN colourant name "${colorant.name}" must not be duplicated`);

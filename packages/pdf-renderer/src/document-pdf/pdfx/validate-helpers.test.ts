@@ -1,3 +1,5 @@
+import { encodePdfSpotName } from '@publix/imaging';
+import { encodePdfName } from './stamp-helpers.js';
 import { mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,4 +66,9 @@ describe('validate-helpers — non-zero generation indirect references (WP-09)',
       await handle.close();
     }
   });
+});
+
+it('encodes Korean PDF names as the same UTF-8 bytes as spot names', () => {
+  expect(encodePdfName('금색')).toBe('#EA#B8#88#EC#83#89');
+  expect(encodePdfName('금색')).toBe(encodePdfSpotName('금색'));
 });

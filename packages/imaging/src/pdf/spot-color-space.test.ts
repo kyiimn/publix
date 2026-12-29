@@ -798,3 +798,12 @@ describe('WU-XP5-06 — PDF/X-1a signature/metadata gating and solidities normal
     })).toThrow('Conflicting');
   });
 });
+
+
+it.each(['All', 'None'])('rejects the reserved DeviceN colourant %s', async (name) => {
+  const doc = await PDFDocument.create();
+  const factory = createPdfColorSpaceFactory(doc);
+  expect(() => factory.getDeviceNArray({
+    colorants: [{ name, type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 255 } } }],
+  })).toThrow(/reserved/);
+});

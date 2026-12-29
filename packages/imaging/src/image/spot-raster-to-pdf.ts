@@ -152,6 +152,7 @@ const planeToSampleBytes = (
  * @param bitsPerComponent - Source bit depth.
  * @param alpha - Associated alpha channel (when unpremultiplying).
  * @param unpremultiply - True when the source carries associated alpha.
+ * @param flattenToPaper - Composite onto paper and quantize to 8 bits.
  * @returns Interleaved sample bytes (`pixelCount × planes × bytesPerSample`).
  * @throws This function does not throw.
  */
@@ -160,9 +161,10 @@ const buildInterleavedSamples = (
   bitsPerComponent: 1 | 8 | 16,
   alpha: Uint8Array | Uint16Array | undefined,
   unpremultiply: boolean,
+  flattenToPaper: boolean,
 ): Uint8Array => {
   const max = maxSample(bitsPerComponent);
-  const width = bytesPerSample(bitsPerComponent);
+  const width = flattenToPaper ? 1 : bytesPerSample(bitsPerComponent);
   const pixelCount = planes[0]?.length ?? 0;
   const out = new Uint8Array(pixelCount * planes.length * width);
   const view = new DataView(out.buffer);
@@ -171,8 +173,13 @@ const buildInterleavedSamples = (
     const a = alpha?.[px];
     for (const plane of planes) {
       let sample = plane[px] as number;
-      if (unpremultiply && a !== undefined) {
-        sample = unpremultiplySample(sample, a as number, max);
+      if (flattenToPaper) {
+        // Associated ink samples already contain the alpha factor. The upper
+        // bound is equivalent to clipping the straight sample before compositing.
+        const ink = a === undefined ? sample : unpremultiply ? Math.min(sample, a) : sample * a / max;
+        sample = Math.round(ink * 255 / max);
+      } else if (unpremultiply && a !== undefined) {
+        sample = unpremultiplySample(sample, a, max);
       }
       if (width === 2) view.setUint16(offset, sample, false);
       else out[offset] = sample;
@@ -193,6 +200,7 @@ const buildInterleavedSamples = (
  * @param bitsPerComponent - Source bit depth.
  * @param alpha - Associated alpha channel (when unpremultiplying).
  * @param unpremultiply - True when the source carries associated alpha.
+ * @param flattenToPaper - Composite onto paper and quantize to 8 bits.
  * @returns Interleaved ink sample bytes.
  * @throws This function does not throw.
  */
@@ -202,21 +210,25 @@ const buildDuotoneSamples = (
   bitsPerComponent: 1 | 8 | 16,
   alpha: Uint8Array | Uint16Array | undefined,
   unpremultiply: boolean,
+  flattenToPaper: boolean,
 ): Uint8Array => {
   const max = maxSample(bitsPerComponent);
-  const width = bytesPerSample(bitsPerComponent);
+  const width = flattenToPaper ? 1 : bytesPerSample(bitsPerComponent);
   const out = new Uint8Array(tone.length * inks.length * width);
   const view = new DataView(out.buffer);
   let offset = 0;
   for (let px = 0; px < tone.length; px += 1) {
     let toneSample = tone[px] as number;
-    if (unpremultiply && alpha !== undefined) {
-      toneSample = unpremultiplySample(toneSample, alpha[px] as number, max);
+    const a = alpha?.[px];
+    if (unpremultiply && a !== undefined) {
+      toneSample = flattenToPaper
+        ? (a > 0 ? Math.min(max, toneSample * max / a) : 0)
+        : unpremultiplySample(toneSample, a, max);
     }
     const density = toneSample / max;
     for (const ink of inks) {
       const tint = evaluateDuotoneCurve(ink.curve, density);
-      const sample = Math.round(tint * max);
+      const sample = Math.round(flattenToPaper ? tint * (a === undefined ? 1 : a / max) * 255 : tint * max);
       if (width === 2) view.setUint16(offset, sample, false);
       else out[offset] = sample;
       offset += width;
@@ -455,10 +467,16 @@ const embedRasterImage = async (
   raster: ParsedSpotRaster,
   resolved: readonly ResolvedInk[],
   pdfx4: Pdfx4ArtworkOptions | undefined,
+  profile: 'pdfx1a' | 'pdfx4',
 ): Promise<EmbeddedImage> => {
   const { bitsPerComponent: bpc, width, height } = raster;
   const alpha = selectAlpha(raster.alphaChannels);
   const unpremultiply = alpha?.associated === true;
+  const flattenToPaper = profile === 'pdfx1a';
+  const outBpc = flattenToPaper ? 8 : bpc;
+  if (flattenToPaper && unpremultiply && (raster.mode === 'rgb' || raster.mode === 'lab')) {
+    throw new Error('Associated alpha must be resolved before converting RGB or Lab spot raster planes to CMYK');
+  }
 
   let sampleBytes: Uint8Array;
   let colorSpace: PDFRef;
@@ -469,7 +487,7 @@ const embedRasterImage = async (
     if (tone === undefined || inks.length === 0) {
       throw new Error('Duotone raster has no tone plane or ink definitions');
     }
-    sampleBytes = buildDuotoneSamples(tone, inks, bpc, alpha?.data, unpremultiply);
+    sampleBytes = buildDuotoneSamples(tone, inks, bpc, alpha?.data, unpremultiply, flattenToPaper);
 
     if (inks.length === 1) {
       const ink = resolved[0];
@@ -516,7 +534,7 @@ const embedRasterImage = async (
       spotNames.push(spot.spotName);
     });
 
-    sampleBytes = buildInterleavedSamples(orderedPlanes, bpc, alpha?.data, unpremultiply);
+    sampleBytes = buildInterleavedSamples(orderedPlanes, bpc, alpha?.data, unpremultiply, flattenToPaper);
     const colorantOrder = hasProcess ? [...Array.from(PDF_PROCESS_COLORANT_NAMES), ...spotNames] : [...spotNames];
     colorSpace = buildDeviceNColorSpace(doc, factory, resolved, colorantOrder);
   }
@@ -527,11 +545,11 @@ const embedRasterImage = async (
     Width: width,
     Height: height,
     ColorSpace: colorSpace,
-    BitsPerComponent: bpc,
+    BitsPerComponent: outBpc,
   });
 
   let smaskRef: PDFRef | undefined;
-  if (alpha !== undefined) {
+  if (!flattenToPaper && alpha !== undefined) {
     const smaskStream = doc.context.flateStream(
       planeToSampleBytes(alpha.data, bpc),
       {
@@ -622,7 +640,7 @@ const emitSpotRasterPdf = async (
 
   const doc = await PDFDocument.create();
   const factory = createPdfColorSpaceFactory(doc, { profile });
-  const { imageRef } = await embedRasterImage(doc, factory, raster, resolved, options?.pdfx4);
+  const { imageRef } = await embedRasterImage(doc, factory, raster, resolved, options?.pdfx4, profile);
 
   const page = doc.addPage([widthPt, heightPt]);
   drawImageOnPage(doc, page, imageRef, widthPt, heightPt);

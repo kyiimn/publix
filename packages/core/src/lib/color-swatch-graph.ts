@@ -154,6 +154,12 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
   if (entry.colorType !== expected.colorType) return false;
   if (entry.colorModel !== expected.colorModel) return false;
   if ((entry.spotName ?? undefined) !== (expected.spotName ?? undefined)) return false;
+  if (entry.inkType !== expected.inkType || entry.solidity !== expected.solidity ||
+      entry.linkedExternal !== expected.linkedExternal) return false;
+  if (entry.lab !== expected.lab && (
+    !entry.lab || !expected.lab ||
+    entry.lab.l !== expected.lab.l || entry.lab.a !== expected.lab.a || entry.lab.b !== expected.lab.b
+  )) return false;
   const cmyk = entry.cmyk;
   if (typeof cmyk !== 'object' || cmyk === null) return false;
   return (
@@ -424,9 +430,9 @@ const validateMixedInkSwatch = (
         );
       }
     } else if (type === 'spot') {
-      hasSpotComponent = true;
       const target = getOwnSwatch(set, name);
       if (
+        SYSTEM_SWATCH_SPEC_BY_NAME.has(name) ||
         target === undefined ||
         isLegacyCmykColor(target) ||
         target.kind !== 'base' ||
@@ -440,6 +446,8 @@ const validateMixedInkSwatch = (
           `Spot component "${name}" must reference a non-system spot base swatch`,
           name,
         );
+      } else {
+        hasSpotComponent = true;
       }
     } else {
       pushIssue(
@@ -618,15 +626,21 @@ const isSpotEntry = (
   if (typeof entry !== 'object' || entry === null) return false;
   switch (entry.kind) {
     case 'base':
-      return entry.colorType === 'spot' && entry.systemRole !== 'registration';
+      return entry.colorType === 'spot' && entry.systemRole === undefined;
     case 'mixed-ink':
       return (
         Array.isArray(entry.components) &&
-        entry.components.some((component) => component.type === 'spot')
+        entry.components.some((component) => {
+          if (component?.type !== 'spot' || typeof component.name !== 'string') return false;
+          const name = component.name;
+          if (visited.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
+          const target = getOwnSwatch(set, name);
+          return target !== undefined && isSpotEntry(target, set, new Set([...visited, name]));
+        })
       );
     case 'tint': {
       const parentName = entry.parentName;
-      if (typeof parentName !== 'string' || visited.has(parentName)) return false;
+      if (typeof parentName !== 'string' || visited.has(parentName) || SYSTEM_SWATCH_SPEC_BY_NAME.has(parentName)) return false;
       visited.add(parentName);
       const parent = getOwnSwatch(set, parentName);
       return parent !== undefined && isSpotEntry(parent, set, visited);
@@ -655,6 +669,7 @@ const isSpotEntry = (
  * ```
  */
 export const isSpotSwatch = (name: string, set: CMYKColorSet): boolean => {
+  if (SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
   const entry = getOwnSwatch(set, name);
   if (entry === undefined) return false;
   return isSpotEntry(entry, set, new Set([name]));

@@ -83,7 +83,7 @@ describe('transformLabToCmykWithIcc', () => {
     expect(cmykByteToPercent(red.k)).toBeLessThanOrEqual(10);
   });
 
-  it('matches LittleCMS transicc CMYK bytes for chromatic Lab values (ImageMagick internal 257 scale)', async () => {
+  it('matches LittleCMS transicc CMYK bytes for chromatic Lab values', async () => {
     const cases: Array<{ input: LabColor; expected: CMYKColor }> = [
       { input: { l: 75.2901, a: -44.6983, b: 11.424 }, expected: { c: 161, m: 0, y: 130, k: 0 } },
       { input: { l: 50, a: 40, b: 30 }, expected: { c: 35, m: 188, y: 181, k: 45 } },
@@ -339,6 +339,28 @@ describe('transformLabPlanesToCmykWithIcc', () => {
     expect(values.every((value) => Number.isFinite(value) && value >= 0 && value <= 65535)).toBe(true);
   });
 
+  it('matches LittleCMS for signed chroma in 16-bit Lab planes', async () => {
+    const result = await transformLabPlanesToCmykWithIcc(
+      {
+        l: new Uint16Array([32768]),
+        a: new Uint16Array([21376]),
+        b: new Uint16Array([35648]),
+      },
+      1,
+      1,
+      ISOCOATED_ICC,
+      { intent: 'relative', blackPointCompensation: false },
+    );
+    // transicc -n -t1 -i '*Lab' yields CMYK percentages for the decoded Lab sample.
+    const reference = [87.2953, 7.3259, 71.6503, 18.6374];
+    const channels = [result.c, result.m, result.y, result.k];
+    channels.forEach((plane, index) => {
+      expect(plane).toBeInstanceOf(Uint16Array);
+      expect(Math.abs((plane[0] ?? NaN) - Math.round((reference[index] ?? NaN) * 65535 / 100)))
+        .toBeLessThanOrEqual(1);
+    });
+  });
+
   it('converts 8-bit Lab planes to Uint8Array CMYK output', async () => {
     const result = await transformLabPlanesToCmykWithIcc(
       {
@@ -388,6 +410,17 @@ describe('transformCmykToLabWithIcc', () => {
     expect(red.l).toBeCloseTo(49.8131, 2);
     expect(red.a).toBeCloseTo(71.0623, 2);
     expect(red.b).toBeCloseTo(50.8638, 2);
+  });
+
+  it('retains negative Lab chroma from a cyan ICC transform', async () => {
+    const [cyan] = await transformCmykToLabWithIcc(
+      [{ c: 255, m: 0, y: 0, k: 0 }],
+      ISOCOATED_ICC,
+      { intent: 'relative', blackPointCompensation: false },
+    );
+    expect(cyan?.l).toBeCloseTo(58.1679, 2);
+    expect(cyan?.a).toBeCloseTo(-38.6680, 2);
+    expect(cyan?.b).toBeCloseTo(-50.2891, 2);
   });
 
   it('deduplicates repeated uncached CMYK inputs within a batch and returns independent objects', async () => {

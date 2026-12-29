@@ -522,6 +522,19 @@ describe('validatePdfx4 — 최종 PDF/X-4 검증기', () => {
     ).toBe(true);
   });
 
+  it('reports the printer device class requirement for a monitor ICC profile', async () => {
+    const stamped = Buffer.from(await stampBytes(await makeBasePdfBytes({ withFont: true })));
+    const signature = stamped.indexOf('acsp');
+    const deviceClassOffset = signature - 24;
+    expect(stamped.toString('ascii', deviceClassOffset, deviceClassOffset + 4)).toBe('prtr');
+    stamped.write('mntr', deviceClassOffset, 'ascii');
+    const report = await validateBytes(stamped);
+    expect(report.violations).toContainEqual(expect.objectContaining({
+      ruleId: 'V-ICC',
+      message: expect.stringContaining('prtr device class with CMYK, GRAY, or RGB color space'),
+    }));
+  });
+
   it('잘린 OutputIntent ICC와 /N 불일치·DestOutputProfileRef를 거부한다', async () => {
     const stamped = await stampBytes(await makeBasePdfBytes({ withFont: true }));
     const text = Buffer.from(stamped).toString('latin1');
@@ -2007,7 +2020,6 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     const rgbIntent: Pdfx4OutputIntent = {
       outputConditionIdentifier: 'sRGB IEC61966-2.1',
       outputCondition: 'sRGB IEC61966-2.1',
-      registryName: 'http://www.color.org',
       info: 'sRGB IEC61966-2.1',
       colorSpace: 'RGB',
       iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
@@ -2149,7 +2161,6 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
     const rgbIntent: Pdfx4OutputIntent = {
       outputConditionIdentifier: 'sRGB IEC61966-2.1',
       outputCondition: 'sRGB IEC61966-2.1',
-      registryName: 'http://www.color.org',
       info: 'sRGB IEC61966-2.1',
       colorSpace: 'RGB',
       iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
@@ -2245,7 +2256,6 @@ describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
   const GRAY_INTENT: Pdfx4OutputIntent = {
     outputConditionIdentifier: 'WAN-IFRAnewspaper26v5_gr',
     outputCondition: 'WAN-IFRA Newspaper 26v5 Grayscale',
-    registryName: 'http://www.color.org',
     info: 'WAN-IFRA Newspaper 26v5 Grayscale',
     colorSpace: 'Gray',
     iccProfile: new Uint8Array(readFileSync(resolve(ICC_DIR, 'WAN-IFRAnewspaper26v5_gr.icc'))),
@@ -2253,7 +2263,6 @@ describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
   const RGB_INTENT: Pdfx4OutputIntent = {
     outputConditionIdentifier: 'sRGB IEC61966-2.1',
     outputCondition: 'sRGB IEC61966-2.1',
-    registryName: 'http://www.color.org',
     info: 'sRGB IEC61966-2.1',
     colorSpace: 'RGB',
     iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
@@ -2347,7 +2356,6 @@ describe('EX-07/EX-11: Gray·RGB OutputIntent 검증 매트릭스', () => {
   const GRAY_INTENT: Pdfx4OutputIntent = {
     outputConditionIdentifier: 'WAN-IFRAnewspaper26v5_gr',
     outputCondition: 'WAN-IFRA Newspaper 26v5 Grayscale',
-    registryName: 'http://www.color.org',
     info: 'WAN-IFRA Newspaper 26v5 Grayscale',
     colorSpace: 'Gray',
     iccProfile: new Uint8Array(readFileSync(resolve(ICC_DIR, 'WAN-IFRAnewspaper26v5_gr.icc'))),
@@ -2356,7 +2364,6 @@ describe('EX-07/EX-11: Gray·RGB OutputIntent 검증 매트릭스', () => {
   const RGB_INTENT: Pdfx4OutputIntent = {
     outputConditionIdentifier: 'sRGB IEC61966-2.1',
     outputCondition: 'sRGB IEC61966-2.1',
-    registryName: 'http://www.color.org',
     info: 'sRGB IEC61966-2.1',
     colorSpace: 'RGB',
     iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),

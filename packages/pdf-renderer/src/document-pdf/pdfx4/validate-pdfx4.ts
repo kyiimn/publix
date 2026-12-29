@@ -1187,7 +1187,7 @@ const validateOutputIntent = async (
     if (!info.isPdfx4OutputProfile) {
       violations.push({
         ruleId: 'V-ICC',
-        message: `DestOutputProfile must be a valid PDF/X-4 output profile (prtr/mntr/spac with CMYK, GRAY, or RGB; mntr/CMYK prohibited): got ${info.deviceClass}/${info.colorSpace}, version ${info.version}`,
+        message: `DestOutputProfile must be a valid PDF/X-4 output profile (prtr device class with CMYK, GRAY, or RGB color space; ISO 15930-7 §6.2.2): got ${info.deviceClass}/${info.colorSpace}, version ${info.version}`,
       });
     }
   } catch (error) {

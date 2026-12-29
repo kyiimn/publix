@@ -572,6 +572,7 @@ export const convertImageToPdf = async (
     if (spotMetadata !== null && (spotMetadata.spotChannels.length > 0 || spotMetadata.isDuotone)) {
       const converted = await convertSpotRasterToPdfToFile(rasterBytes, outputPath, {
         pdfx4,
+        ...(pdfx4.profile !== undefined ? { profile: pdfx4.profile } : {}),
         dpi: originalDpi,
       });
       if (converted) {
