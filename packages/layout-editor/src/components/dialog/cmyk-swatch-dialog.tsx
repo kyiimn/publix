@@ -422,8 +422,13 @@ export const CmykSwatchDialog = ({
             {/* 우측 CMYK 편집 폼 */}
             <div className="flex-1 space-y-3">
               {!hasSelection ? (
-                <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                  편집할 색상을 선택하거나 &apos;+ 새 색상&apos;을 클릭하세요.
+                <div className="h-full flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+                  {errorMsg && (
+                    <p className="text-xs text-destructive" data-testid="cmyk-swatch-error">
+                      {errorMsg}
+                    </p>
+                  )}
+                  <span>편집할 색상을 선택하거나 &apos;+ 새 색상&apos;을 클릭하세요.</span>
                 </div>
               ) : (
                 <>

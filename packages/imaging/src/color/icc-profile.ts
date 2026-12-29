@@ -519,6 +519,13 @@ export const getIccProfileId = (bytes: Uint8Array): string => {
   if (signature !== 'acsp') {
     throw new Error(`Invalid ICC profile signature "${signature}" (expected "acsp")`);
   }
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const declaredSize = view.getUint32(0, false);
+  if (declaredSize !== bytes.byteLength) {
+    throw new Error(
+      `ICC profile size mismatch: header declares ${declaredSize} bytes but buffer has ${bytes.byteLength} bytes`,
+    );
+  }
   const stored = bytes.subarray(ICC_PROFILE_ID_OFFSET, ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH);
   if (stored.some((byte) => byte !== 0)) {
     return Buffer.from(stored).toString('hex').toLowerCase();

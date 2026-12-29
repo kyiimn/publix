@@ -707,7 +707,10 @@ describe('Patch 15 WU-P15-22 & WU-P15-23: non-legacy swatches & cascading rename
     expect(options.find((o) => o.name === 'SpotCmyk')?.isSpot).toBe(true);
     expect(options.find((o) => o.name === 'SpotLab')?.swatchKind).toBe('lab');
     expect(options.find((o) => o.name === 'SpotTint')?.swatchKind).toBe('tint');
+    expect(options.find((o) => o.name === 'SpotTint')?.isSpot).toBe(true);
     expect(options.find((o) => o.name === 'Mixed')?.swatchKind).toBe('mixed-ink');
+    expect(options.find((o) => o.name === 'Mixed')?.isSpot).toBe(true);
+    expect(options.find((o) => o.name === 'LegacyRed')?.isSpot).toBeUndefined();
   });
 
   it('preserves non-legacy swatches when merging admin defaults (P1-C1)', () => {

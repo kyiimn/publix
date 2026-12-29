@@ -925,4 +925,15 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       'ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)',
     );
   });
+
+  it('rejects getIccProfileId when declared header size does not match buffer length (WU-P15.3-06 / F2-L3)', () => {
+    const buf = new Uint8Array(128);
+    const view = new DataView(buf.buffer);
+    view.setUint32(0, 5000, false);
+    buf[36] = 'a'.charCodeAt(0);
+    buf[37] = 'c'.charCodeAt(0);
+    buf[38] = 's'.charCodeAt(0);
+    buf[39] = 'p'.charCodeAt(0);
+    expect(() => getIccProfileId(buf)).toThrow(/size mismatch/);
+  });
 });

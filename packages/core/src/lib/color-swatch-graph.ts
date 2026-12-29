@@ -712,6 +712,14 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           'CMYK channels must be finite numbers in 0–255',
         );
       }
+      if (!hasOnlyAllowedKeys(entry, ALLOWED_CMYK_KEYS)) {
+        pushIssue(
+          issues,
+          'invalid-swatch-entry',
+          swatchName,
+          `Legacy CMYK swatch "${swatchName}" contains unexpected extra properties`,
+        );
+      }
       continue;
     }
 
@@ -932,6 +940,7 @@ export const validateMixedInkGroups = (
     }
 
     const seenInkKeys = new Set<string>();
+    const seenSpotNames = new Set<string>();
     let hasSpotInk = false;
     for (const ink of group.inks) {
       if (typeof ink !== 'object' || ink === null) {
@@ -949,9 +958,6 @@ export const validateMixedInkGroups = (
         );
       } else {
         seenInkKeys.add(inkKey);
-      }
-      if (ink.type === 'spot') {
-        hasSpotInk = true;
       }
       if (ink.type === 'process') {
         if (!PDF_PROCESS_COLORANT_NAMES.has(ink.name)) {
@@ -972,6 +978,21 @@ export const validateMixedInkGroups = (
             `Invalid spot ink reference "${ink.name}" in mixed ink group`,
             ink.name,
           );
+        } else {
+          hasSpotInk = true;
+          const target = swatches[ink.name] as BaseColorSwatch;
+          const resolvedSpotName = (target.spotName ?? ink.name).trim().toLowerCase();
+          if (seenSpotNames.has(resolvedSpotName)) {
+            pushIssue(
+              issues,
+              'duplicate-mixed-ink-spot-name',
+              groupName || groupId,
+              `Duplicate resolved spot colorant "${target.spotName ?? ink.name}" in mixed ink group`,
+              ink.name,
+            );
+          } else {
+            seenSpotNames.add(resolvedSpotName);
+          }
         }
       } else {
         pushIssue(
@@ -1035,6 +1056,7 @@ const isSpotEntry = (
         entry.colorType === 'spot' &&
         entry.systemRole === undefined &&
         trimmed.length > 0 &&
+        effectiveSpotName === trimmed &&
         !isReservedSpotNameInsensitive(trimmed)
       );
     }

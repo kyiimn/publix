@@ -724,3 +724,55 @@ describe('Patch 15.2 WU-P15.2-01~04: legacy NaN/unknown kind, base metadata, gro
     expect(isSpotSwatch('ValidSpot', set)).toBe(true);
   });
 });
+
+describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot missing-spot, padded isSpot, legacy extra keys', () => {
+  it('detects duplicate resolved spotName across distinct swatch keys in validateMixedInkGroups (F1-M1)', () => {
+    const swatches: CMYKColorSet = {
+      SpotA: makeSpotBase('PANTONE 185 C'),
+      SpotB: makeSpotBase('pantone 185 c'),
+    };
+    const issues = validateMixedInkGroups(
+      [{
+        id: 'g1',
+        name: 'DupSpot',
+        inks: [
+          { name: 'SpotA', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 },
+          { name: 'SpotB', type: 'spot', initialPct: 20, repeat: 0, incrementPct: 0 },
+        ],
+      }],
+      swatches,
+    );
+    expect(issues.map((i) => i.code)).toContain('duplicate-mixed-ink-spot-name');
+  });
+
+  it('emits both invalid-mixed-ink-group and missing-spot-in-mixed-ink when only invalid spot exists (F1-M2)', () => {
+    const issues = validateMixedInkGroups(
+      [{
+        id: 'g1',
+        name: 'BadOnly',
+        inks: [{ name: 'DoesNotExist', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 }],
+      }],
+      {},
+    );
+    const codes = issues.map((i) => i.code);
+    expect(codes).toContain('invalid-mixed-ink-group');
+    expect(codes).toContain('missing-spot-in-mixed-ink');
+  });
+
+  it('rejects leading/trailing whitespace in isSpotSwatch (F1-M3)', () => {
+    const set: CMYKColorSet = {
+      '  Brand  ': makeSpotBase('  Brand  '),
+      PaddedSpot: makeSpotBase(' PANTONE 185 C '),
+    };
+    expect(isSpotSwatch('  Brand  ', set)).toBe(false);
+    expect(isSpotSwatch('PaddedSpot', set)).toBe(false);
+  });
+
+  it('rejects extra properties on legacy CMYK swatches in validateSwatchGraph (F1-L2)', () => {
+    expect(
+      issueCodes({
+        Extra: { c: 0, m: 0, y: 0, k: 0, extra: 1 } as unknown as CMYKColor,
+      }),
+    ).toContain('invalid-swatch-entry');
+  });
+});

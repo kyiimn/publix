@@ -34,7 +34,13 @@ export const fontPolicySchema = z.object({
 const cmykChannelSchema = z.number().int().min(0).max(100);
 
 const colorOverrideItemSchema = z.object({
-  swatchKey: z.string().min(1).max(100),
+  swatchKey: z
+    .string()
+    .min(1)
+    .max(100)
+    .refine((val) => val.trim().length > 0 && val === val.trim(), {
+      message: 'swatchKey는 공백 전용이거나 앞뒤 공백을 포함할 수 없습니다.',
+    }),
   operation: titleColorOperationSchema,
   c: cmykChannelSchema.nullable().optional(),
   m: cmykChannelSchema.nullable().optional(),

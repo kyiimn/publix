@@ -217,5 +217,7 @@ describe('Patch 15.2 WU-P15.2-08: srgbToLabD50 & deltaE2000 finite/overflow guar
     expect(() => srgbToLabD50({ r: 0, g: Number.POSITIVE_INFINITY, b: 0 })).toThrow(RangeError);
     expect(() => deltaE2000({ l: Number.NaN, a: 0, b: 0 }, { l: 50, a: 0, b: 0 })).toThrow(RangeError);
     expect(deltaE2000({ l: 50, a: 1e50, b: 0 }, { l: 50, a: 1e50, b: 0 })).toBe(0);
+    expect(deltaE2000({ l: 50, a: 1e155, b: 0 }, { l: 50, a: 1e155, b: 0 })).toBe(0);
+    expect(deltaE2000({ l: 50, a: Number.MAX_VALUE, b: 0 }, { l: 50, a: Number.MAX_VALUE, b: 0 })).toBe(0);
   });
 });

@@ -385,7 +385,13 @@ export class TitleService {
     }
     const candidateSwatches: CMYKColorSet = Object.create(null) as CMYKColorSet;
     for (const item of dto.items) {
-      if (FORBIDDEN_SWATCH_KEYS.has(item.swatchKey) || isSystemSwatchName(item.swatchKey)) {
+      if (
+        typeof item.swatchKey !== "string" ||
+        item.swatchKey.trim().length === 0 ||
+        item.swatchKey !== item.swatchKey.trim() ||
+        FORBIDDEN_SWATCH_KEYS.has(item.swatchKey) ||
+        isSystemSwatchName(item.swatchKey)
+      ) {
         throw new HttpError(
           422,
           `유효하지 않거나 보호된 swatchKey입니다: "${item.swatchKey}"`,

@@ -946,4 +946,21 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     expect(() => factory.getSeparationRef({ spotName: 'A'.repeat(128), alternate: alt })).toThrow(/127-byte/);
     expect(() => factory.getSeparationRef({ spotName: '별'.repeat(15), alternate: alt })).toThrow(/127-byte/);
   });
+
+  it('rejects invalid solidity and inkType in getSeparationRef and getDeviceNArray (WU-P15.3-05 / F2-L2)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    for (const solidity of [Number.NaN, -1, 2.5]) {
+      expect(() => factory.getSeparationRef({ spotName: 'SpotS', alternate: alt, solidity })).toThrow(RangeError);
+      expect(() => factory.getDeviceNArray({
+        colorants: [{ name: 'SpotS', type: 'spot', alternate: alt, solidity }],
+      })).toThrow(RangeError);
+    }
+    expect(() => factory.getSeparationRef({
+      spotName: 'SpotI',
+      alternate: alt,
+      inkType: 'invalid' as 'normal',
+    })).toThrow(/inkType/);
+  });
 });

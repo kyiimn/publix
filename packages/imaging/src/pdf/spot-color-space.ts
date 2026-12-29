@@ -182,9 +182,33 @@ const LAB_RANGE = [-128, 127, -128, 127];
  * @returns PostScript-compatible decimal literal (`-0` normalized to `'0'`).
  * @throws This function does not throw.
  */
+const VALID_INK_TYPES: ReadonlySet<string> = new Set([
+  'normal',
+  'opaque',
+  'opaque-ignore',
+  'transparent',
+]);
+
+const validateSpotMetadata = (
+  solidity: number | undefined,
+  inkType: string | undefined,
+  context: string,
+): void => {
+  if (solidity !== undefined) {
+    if (typeof solidity !== 'number' || !Number.isFinite(solidity) || solidity < 0 || solidity > 1) {
+      throw new RangeError(`${context} solidity must be a finite number in 0–1, got ${String(solidity)}`);
+    }
+  }
+  if (inkType !== undefined && !VALID_INK_TYPES.has(inkType)) {
+    throw new Error(`${context} inkType "${inkType}" is invalid`);
+  }
+};
+
 const formatPsNumber = (value: number): string => {
   if (Object.is(value, -0) || value === 0) return '0';
-  if (Number.isInteger(value)) return String(value);
+  if (Number.isInteger(value)) {
+    return Math.abs(value) < 1e21 ? String(value) : BigInt(value).toString();
+  }
   let out = value.toFixed(PS_DECIMAL_PLACES);
   out = out.replace(/0+$/, '');
   if (out.endsWith('.')) out = out.slice(0, -1);
@@ -570,6 +594,7 @@ export const createPdfColorSpaceFactory = (
 
   const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
     validateSpotColorantName(def.spotName, 'Separation');
+    validateSpotMetadata(def.solidity, def.inkType, `Separation "${def.spotName}"`);
     if (profile === 'pdfx1a' && def.alternate.model === 'lab') {
       throw new Error(
         'PDF/X-1a Separation alternate space cannot be Lab; convert via ICC to DeviceCMYK first',
@@ -621,6 +646,7 @@ export const createPdfColorSpaceFactory = (
         continue;
       }
       const resolved = resolveSpotColorant(colorant);
+      validateSpotMetadata(colorant.solidity, colorant.inkType, `DeviceN colorant "${colorant.name}"`);
       validateAlternateCmyk(resolved.cmyk, `DeviceN colorant "${colorant.name}"`);
       if (resolved.alternate.model === 'lab') {
         validateAlternateLab(resolved.alternate.lab, `DeviceN colorant "${colorant.name}"`);

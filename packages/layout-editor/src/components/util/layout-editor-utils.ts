@@ -37,6 +37,7 @@ import {
 } from 'layout-element/react';
 import {
   isLegacyCmykColor,
+  isSpotSwatch,
   isSystemSwatchName,
 } from '@publix/core';
 import { rgbToCmyk } from '@publix/ui';
@@ -756,8 +757,7 @@ export const cmykColorSetToOptions = (
             : entry.colorType === 'spot'
               ? 'spot'
               : 'process';
-    const isSpot =
-      entry.kind === 'base' && entry.colorType === 'spot' && entry.systemRole !== 'registration';
+    const isSpot = isSpotSwatch(name, colors);
     return {
       name,
       cyan: preview.c,

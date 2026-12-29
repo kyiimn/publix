@@ -84,7 +84,6 @@ const GAMUT_EPSILON = 1e-4;
 
 const DEG_PER_RAD = 180 / Math.PI;
 const RAD_PER_DEG = Math.PI / 180;
-const CIEDE2000_POW_25_7 = 25 ** 7;
 
 /**
  * Multiplies a 3×3 matrix by a 3-element column vector.
@@ -372,12 +371,14 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
     }
   }
   const deltaHPrime =
-    2 * Math.sqrt(c1Prime * c2Prime) * Math.sin((deltaHPrimeDegrees * RAD_PER_DEG) / 2);
+    deltaHPrimeDegrees === 0
+      ? 0
+      : 2 * Math.sqrt(c1Prime) * Math.sqrt(c2Prime) * Math.sin((deltaHPrimeDegrees * RAD_PER_DEG) / 2);
 
   const lBarPrime = (a.l + b.l) / 2;
   const cBarPrime = (c1Prime + c2Prime) / 2;
   let hBarPrime: number;
-  if (c1Prime * c2Prime === 0) {
+  if (c1Prime === 0 || c2Prime === 0) {
     hBarPrime = h1Prime + h2Prime;
   } else if (Math.abs(h1Prime - h2Prime) <= 180) {
     hBarPrime = (h1Prime + h2Prime) / 2;
