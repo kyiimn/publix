@@ -369,9 +369,19 @@ const separationSignature = (
   _profile: PdfSpotProfile = 'pdfx4',
 ): string => {
   const alt = def.alternate;
-  return alt.model === 'cmyk'
-    ? `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`
-    : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
+  if (typeof alt !== 'object' || alt === null) {
+    return `__invalid_alternate__:${String(alt)}`;
+  }
+  if (alt.model === 'cmyk') {
+    if (typeof alt.cmyk !== 'object' || alt.cmyk === null) {
+      return `cmyk(__invalid__:${String(alt.cmyk)})`;
+    }
+    return `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`;
+  }
+  if (typeof alt.lab !== 'object' || alt.lab === null) {
+    return `lab(__invalid__:${String(alt.lab)})`;
+  }
+  return `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
 };
 
 /**
@@ -388,6 +398,9 @@ const validateAlternateCmyk = (
   cmyk: { c: number; m: number; y: number; k: number },
   context: string,
 ): void => {
+  if (typeof cmyk !== 'object' || cmyk === null) {
+    throw new Error(`${context} CMYK alternate must be a non-null object`);
+  }
   const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
   if (channels.some((v) => typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 255)) {
     throw new Error(
@@ -400,6 +413,9 @@ const validateAlternateLab = (
   lab: { l: number; a: number; b: number },
   context: string,
 ): void => {
+  if (typeof lab !== 'object' || lab === null) {
+    throw new Error(`${context} Lab alternate must be a non-null object`);
+  }
   if (
     typeof lab.l !== 'number' || !Number.isFinite(lab.l) || lab.l < 0 || lab.l > 100 ||
     typeof lab.a !== 'number' || !Number.isFinite(lab.a) || lab.a < -128 || lab.a > 127 ||
@@ -548,15 +564,16 @@ const serializeSignatureNumber = (v: unknown): number | string =>
  */
 const canonicalizeCmykTuple = (
   cmyk: CMYKColor | undefined,
-): [number | string, number | string, number | string, number | string] | null =>
-  cmyk === undefined
-    ? null
-    : [
-        serializeSignatureNumber(cmyk.c),
-        serializeSignatureNumber(cmyk.m),
-        serializeSignatureNumber(cmyk.y),
-        serializeSignatureNumber(cmyk.k),
-      ];
+): [number | string, number | string, number | string, number | string] | string | null => {
+  if (cmyk === undefined) return null;
+  if (typeof cmyk !== 'object' || cmyk === null) return `__invalid_cmyk__:${String(cmyk)}`;
+  return [
+    serializeSignatureNumber(cmyk.c),
+    serializeSignatureNumber(cmyk.m),
+    serializeSignatureNumber(cmyk.y),
+    serializeSignatureNumber(cmyk.k),
+  ];
+};
 
 /**
  * Canonical alternate-colour tuple independent of object property insertion order.
@@ -567,8 +584,15 @@ const canonicalizeCmykTuple = (
  */
 const canonicalizeAlternateTuple = (alternate: SpotAlternateSpec | undefined): unknown => {
   if (alternate === undefined) return null;
+  if (typeof alternate !== 'object' || alternate === null) {
+    return `__invalid_alternate__:${String(alternate)}`;
+  }
   if (alternate.model === "cmyk") {
-    return ["cmyk", ...(canonicalizeCmykTuple(alternate.cmyk) ?? [0, 0, 0, 0])];
+    const tuple = canonicalizeCmykTuple(alternate.cmyk);
+    return Array.isArray(tuple) ? ["cmyk", ...tuple] : ["cmyk", tuple ?? [0, 0, 0, 0]];
+  }
+  if (typeof alternate.lab !== "object" || alternate.lab === null) {
+    return ["lab", `__invalid_lab__:${String(alternate.lab)}`, canonicalizeCmykTuple(alternate.fallbackCmyk)];
   }
   return [
     "lab",

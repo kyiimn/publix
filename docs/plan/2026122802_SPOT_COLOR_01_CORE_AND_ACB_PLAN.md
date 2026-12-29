@@ -947,3 +947,21 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/imaging`: `tsc --noEmit` PASS, 대상 8개 테스트 파일 **8/8 files (249/249 tests) PASS**.
 * `@publix/core`: `tsc --noEmit` PASS, **14/14 files (134/134 tests) PASS**.
 * `@publix/imaging` 전체: **37/38 files (623 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
+
+---
+
+## Patch 23 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `335fe6bc`, `packages/layout-element` 서브모듈 `1db686bb`
+* **대상**: `@publix/core` (`color-swatch.ts`, `layout-engine-parity.d.ts`, `cross-package-ssot-parity.test.ts`), `packages/layout-element` (`color-resolver.ts`), `@publix/imaging` (`spot-color-space.ts`)
+
+### 적용 내역 (`P23-T01` ~ `P23-T05`)
+* `P23-T01` (`L-1`, `L-2`): `packages/core/src/lib/color-swatch.ts` — `isLegacyCmykColor`에 `!Array.isArray(entry)`만 추가(`validateSwatchGraph` `invalid-cmyk-range` 동작 보존), `hasValidCmyk`에 `isValidCmykByte` (`0–255`) 및 `!Array.isArray` 검증 추가, `sanitizeSwatchForSerialization` 레거시/Base CMYK `0–255` 범위 위반 시 `RangeError` 차단(에러 메시지에 `in 0–255` 명시).
+* `P23-T02` (`L-1`, `L-2`): `packages/layout-element/src/engine/color-resolver.ts` — `isLegacyCmykColor`, `hasValidCmyk`, `sanitizeSwatchForSerialization`을 `@publix/core`와 1:1 동일 규칙으로 동기화.
+* `P23-T03` (`L-1`, `L-2`): `packages/core/src/lib/cross-package-ssot-parity.test.ts` (+ `layout-engine-parity.d.ts`) — 배열형 레거시 CMYK 및 범위 밖 CMYK(`-1`, `256`, `300`) 교차 패리티 테스트 추가.
+* `P23-T04` (`L-3`): `packages/imaging/src/pdf/spot-color-space.ts` — `validateAlternateCmyk`, `validateAlternateLab`, `separationSignature`, `canonicalizeCmykTuple`, `canonicalizeAlternateTuple`에 `null`/비객체 가드 추가(raw `TypeError` 대신 도메인 `Error` 및 안전한 서명 직렬화).
+
+### 검증 결과 (`P23-T06`)
+* `@publix/core`: `tsc --noEmit` PASS, **14/14 files (136/136 tests) PASS** (`cross-package-ssot-parity.test.ts` 7/7 PASS).
+* `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **64/64 PASS**, 전체 **37/38 files (624 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
+* `packages/layout-element`: `tsc --noEmit` PASS, **131/131 files (1474/1474 tests) PASS**.

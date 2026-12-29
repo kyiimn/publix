@@ -1128,3 +1128,13 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` PASS, 대상 8개 테스트 파일 **8/8 files (249/249 tests) PASS**.
 * `@publix/imaging` 전체: **37/38 files (623 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
 
+---
+
+## Patch 23 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/pdf/spot-color-space.test.ts`
+* `P23-T04` (`L-3`): `validateAlternateCmyk`, `validateAlternateLab`, `separationSignature`, `canonicalizeCmykTuple`, `canonicalizeAlternateTuple`에 `null`/비객체 가드 추가(raw `TypeError` 대신 도메인 `Error` 및 안전한 서명 직렬화).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **64/64 PASS**, 전체 **37/38 files (624 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
+

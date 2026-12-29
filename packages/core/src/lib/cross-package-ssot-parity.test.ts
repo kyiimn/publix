@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   SYSTEM_SWATCH_REGISTRATION,
   createDefaultSystemSwatches,
+  isLegacyCmykColor,
   sanitizeSwatchForSerialization,
   type BaseColorSwatch,
   type CMYKColorSet,
@@ -15,6 +16,7 @@ import {
 import {
   ColorResolver,
   combineSubtractiveTintPercent,
+  isLegacyCmykColor as layoutIsLegacyCmykColor,
   normalizeSpotColorantName,
   sanitizeSwatchForSerialization as layoutSanitizeSwatchForSerialization,
 } from '@layout-engine/color-resolver.js';
@@ -263,6 +265,22 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       { kind: 'bogus' },
     ];
     for (const input of invalidInputs) {
+      expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+      expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+    }
+  });
+
+  it('maintains parity for array-shaped legacy CMYK and out-of-range CMYK rejection (P23-T03)', () => {
+    const arrayCmyk = Object.assign([], { c: 0, m: 0, y: 0, k: 0 }) as unknown as BaseColorSwatch;
+    expect(isLegacyCmykColor(arrayCmyk)).toBe(false);
+    expect(layoutIsLegacyCmykColor(arrayCmyk)).toBe(false);
+
+    const outOfRangeCmykInputs: unknown[] = [
+      { c: -1, m: 0, y: 0, k: 0 },
+      { c: 0, m: 256, y: 0, k: 0 },
+      { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 300, k: 0 } },
+    ];
+    for (const input of outOfRangeCmykInputs) {
       expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
       expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
     }

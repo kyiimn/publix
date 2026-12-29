@@ -1411,4 +1411,39 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/Lab alternate values must be finite/i);
   });
+
+  it('throws domain Error instead of raw TypeError for null/non-object alternates (P23-T04)', async () => {
+    const validCmyk = { c: 0, m: 100, y: 100, k: 0 };
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'NullLab',
+        alternate: { model: 'lab', lab: null as never },
+      }),
+    ).toThrow(/Lab alternate must be a non-null object/);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'NullCmyk',
+        alternate: { model: 'cmyk', cmyk: null as never },
+      }),
+    ).toThrow(/CMYK alternate must be a non-null object/);
+
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page, { profile: 'pdfx1a' });
+    reg.registerDeviceN({
+      colorants: [{ name: 'SpotX1aNull', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+    });
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{
+          name: 'SpotX1aNull',
+          type: 'spot',
+          alternate: { model: 'lab', lab: null as never },
+          cmyk: validCmyk,
+        }],
+      }),
+    ).toThrow(/Lab alternate must be a non-null object/);
+  });
 });

@@ -816,3 +816,12 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **대상 범위 확인**: Patch 22(`P22-T01` ~ `P22-T08`)는 `publix` 메인 저장소 `packages/imaging` 및 `docs/plan`에만 한정됨.
 * **`packages/layout-element` 서브모듈**: 변경 없음 (`1db686bb` 유지, Patch 21 `bf6cee1a`에 반영 완료).
+
+---
+
+## Patch 23 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `packages/layout-element` `1db686bb` (커밋/서브모듈 포인터 갱신은 사용자 명시 지시 시 수행)
+* `P23-T02` (`L-1`, `L-2`): `src/engine/color-resolver.ts` — `isLegacyCmykColor`에 `!Array.isArray(entry)` 추가, `hasValidCmyk`에 `isValidCmykByte` (`0–255`) 및 `!Array.isArray` 추가, `sanitizeSwatchForSerialization` 레거시/Base CMYK `0–255` 범위 위반 시 `RangeError` 차단.
+* `src/engine/color-resolver.test.ts`: 배열형 레거시 CMYK 및 범위 밖 CMYK(`-1`, `256`, `300`) 회귀 테스트 추가.
+* 검증 결과: `tsc --noEmit` PASS, **131/131 files (1474/1474 tests) PASS**.

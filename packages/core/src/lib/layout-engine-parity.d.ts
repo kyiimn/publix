@@ -15,6 +15,7 @@ declare module '@layout-engine/color-resolver.js' {
     existingTint: number,
     addedTint: number,
   ) => number;
+  export const isLegacyCmykColor: (entry: unknown) => boolean;
   export const normalizeSpotColorantName: (raw: string | undefined) => string | null;
   export const sanitizeSwatchForSerialization: (entry: unknown) => unknown;
 }
