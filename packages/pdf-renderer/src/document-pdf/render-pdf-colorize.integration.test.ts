@@ -119,6 +119,26 @@ const buildGrayTiff = (): Uint8Array => {
   ], samples);
 };
 
+/** 8×8 grayscale TIFF with an unassociated alpha channel (ExtraSamples=2). */
+const buildGrayAlphaTiff = (): Uint8Array => {
+  const samples: number[] = [];
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) samples.push(x < 4 ? 0 : 255, 128);
+  }
+  return buildTiff([
+    { tag: 256, type: 4, values: [8] },
+    { tag: 257, type: 4, values: [8] },
+    { tag: 258, type: 3, values: [8, 8] },
+    { tag: 259, type: 3, values: [1] },
+    { tag: 262, type: 3, values: [1] },
+    { tag: 277, type: 3, values: [2] },
+    { tag: 278, type: 4, values: [8] },
+    { tag: 284, type: 3, values: [1] },
+    { tag: 338, type: 3, values: [2] },
+    { tag: 317, type: 3, values: [1] },
+  ], samples);
+};
+
 /** 8×8 1-bit bitmap TIFF: left half black (1), right half white (0), WhiteIsZero. */
 const buildBitmapTiff = (): Uint8Array => {
   const packed: number[] = [];
@@ -531,6 +551,60 @@ describe.skipIf(!hasGs || !hasMagick || !hasFlatten)(
       }
       expect(deviceNAttrsChecked).toBeGreaterThan(0);
 
+      const report = await validatePdfx1a(result.finalPdfPath, { spotColorPolicy: 'preserve' });
+      expect(report.violations).toEqual([]);
+      expect(report.passed).toBe(true);
+    });
+
+    it('투명 알파가 있는 PDF/X-1a 착색 스니펫은 flatten 단계에서 /SMask가 제거된다', async () => {
+      const outputDir = await makeOutputDir('colorize-x1a-alpha-');
+      const tiffPath = join(outputDir, 'gray-alpha.tif');
+      await writeFile(tiffPath, buildGrayAlphaTiff());
+      const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+      const spotSpec: PrintColorSpec = {
+        kind: 'spot',
+        spotName: 'PANTONE 185 C',
+        tint: 100,
+        alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+      };
+      const image: PrintPostData<ImageData> = {
+        rect: { x: 0, y: 0, width: PAGE_SIZE_MM, height: PAGE_SIZE_MM },
+        colorizeColorSpec: spotSpec,
+        data: {
+          type: 'image',
+          id: 'gray-alpha-img',
+          dpi: 300,
+          url: '',
+          x: 0,
+          y: 0,
+          width: PAGE_SIZE_MM,
+          height: PAGE_SIZE_MM,
+        },
+      };
+      const result = await renderPdf({
+        outputDir,
+        fonts: [],
+        realImages: new Map([['gray-alpha-img', { absolutePath: tiffPath, skipPathExtraction: true }]]),
+        enableExternalArtworkSpots: true,
+        pdfx1a: {
+          outputIntent: intent,
+          documentTitle: 'colorize-x1a-alpha',
+          documentKey: 'colorize-x1a-alpha@1',
+          spotColorPolicy: 'preserve',
+          flatten: { dpi: 150, quality: 100 },
+        },
+        pages: (async function* () {
+          yield {
+            widthMm: PAGE_SIZE_MM,
+            heightMm: PAGE_SIZE_MM,
+            bleedMm: ZERO_BLEED,
+            postData: [image],
+          };
+        })(),
+      });
+      const bytes = await readFile(result.finalPdfPath);
+      expect(bytes.subarray(0, 8).toString('latin1')).toBe('%PDF-1.3');
+      expect(bytes.toString('latin1')).not.toContain('/SMask');
       const report = await validatePdfx1a(result.finalPdfPath, { spotColorPolicy: 'preserve' });
       expect(report.violations).toEqual([]);
       expect(report.passed).toBe(true);

@@ -655,7 +655,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
         if (def === undefined) {
           throw new Error(`Unknown spot colour "${spec.spotName}": no canonical separation definition exists`);
         }
-        const overprintFields = buildOverprintFields(spec.overprint, undefined);
+        const overprintFields = buildOverprintFields(spec.overprint, spec.overprintMode);
         if (processConvertedSpots.has(canonical)) {
           if (def.cmyk === undefined) {
             throw new Error(`Spot colour "${canonical}" converted to process requires resolved CMYK weights`);

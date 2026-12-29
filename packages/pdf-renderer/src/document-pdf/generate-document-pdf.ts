@@ -92,6 +92,9 @@ export type DocumentPdfResult = {
  * ```
  */
 export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<DocumentPdfResult> => {
+  if (input.pdfx !== undefined && input.pdfx1a !== undefined) {
+    throw new Error('Cannot specify both pdfx and pdfx1a options');
+  }
   const { pageData, provider } = input;
 
   const fonts: FontEntry[] = input.fonts ?? await provider.loadFonts();

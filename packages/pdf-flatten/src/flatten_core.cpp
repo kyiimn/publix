@@ -828,6 +828,12 @@ std::vector<Region> FlattenRegions(const std::vector<PaintObj> &objects,
     }
   }
   for (const PaintObj &o : *eff_objects) {
+    // ISO 32000-1 §11.7.4.2: overprint combined with a non-Normal blend mode
+    // has component-wise compatibility rules that cannot be reproduced by the
+    // simple per-channel vector compositor — fall back to Ghostscript raster.
+    if (o.overprint && o.blend != Blend::kNormal) {
+      return {};
+    }
     if (o.space == Space::kDeviceN && IsNonSeparableBlend(o.blend)) {
       return {}; // non-separable blend on a spot tint is undefined — rasterize
     }

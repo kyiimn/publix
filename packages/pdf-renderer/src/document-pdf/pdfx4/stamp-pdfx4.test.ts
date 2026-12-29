@@ -681,6 +681,7 @@ describe('stampPdfx4 — assertValidPdfx4OutputIntent', () => {
 
   it('prtr/CMYK가 아닌 ICC 프로파일은 거부한다', () => {
     expect(() => assertValidPdfx4OutputIntent(withIntent({ iccProfile: flipDeviceClass('mntr') }))).toThrow(/prtr\/CMYK/);
+    expect(() => assertValidPdfx4OutputIntent(withIntent({ iccProfile: flipDeviceClass('spac') }))).toThrow(/prtr\/CMYK/);
   });
 });
 

@@ -25,7 +25,7 @@ import type { ExternalOutputProfileRef, Pdfx4OutputIntent } from './types.js';
 import { DEFAULT_MAX_DECODED_STREAM_BYTES } from './pdf-stream-decode.js';
 import { formatClassicXrefEntry, FREE_XREF_ENTRY } from '../classic-xref-reader.js';
 import { makeMinimalIcc } from '../__test__/icc-fixture.js';
-import { getStandardSrgbIccProfile, inspectIccProfile } from '@publix/imaging';
+import { inspectIccProfile } from '@publix/imaging';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../../apps/cts/pdf-gen/icc');
@@ -2010,7 +2010,7 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
       registryName: 'http://www.color.org',
       info: 'sRGB IEC61966-2.1',
       colorSpace: 'RGB',
-      iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+      iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
       iccProfileName: 'sRGB_IEC61966-2-1.icc',
     };
     const palette = await stampBytesWithIntent(
@@ -2152,7 +2152,7 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
       registryName: 'http://www.color.org',
       info: 'sRGB IEC61966-2.1',
       colorSpace: 'RGB',
-      iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+      iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
       iccProfileName: 'sRGB_IEC61966-2-1.icc',
     };
     const cmapBytes = Buffer.alloc(12);
@@ -2256,7 +2256,7 @@ describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
     registryName: 'http://www.color.org',
     info: 'sRGB IEC61966-2.1',
     colorSpace: 'RGB',
-    iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+    iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
   };
 
   it('passes valid PDF/X-4p documents for CMYK, Gray, and RGB ProfileCS', async () => {
@@ -2359,7 +2359,7 @@ describe('EX-07/EX-11: Gray·RGB OutputIntent 검증 매트릭스', () => {
     registryName: 'http://www.color.org',
     info: 'sRGB IEC61966-2.1',
     colorSpace: 'RGB',
-    iccProfile: new Uint8Array(getStandardSrgbIccProfile()),
+    iccProfile: new Uint8Array(makeMinimalIcc('prtr', 'RGB ')),
     iccProfileName: 'sRGB_IEC61966-2-1.icc',
   };
 

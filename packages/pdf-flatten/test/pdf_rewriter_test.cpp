@@ -683,6 +683,173 @@ int main() {
     }
   }
 
+  {
+    // WU-P8-18: PDF/X-1a inline-image colour space validation.
+    std::string err;
+    if (ValidateContentStreamInlineImages(
+            "BI /W 1 /H 1 /CS /RGB /BPC 8 ID \xff\x01\x02 EI", &err)) {
+      return fail("WU-P8-18: inline image /RGB was accepted");
+    }
+    if (err.find("inline image") == std::string::npos) {
+      return fail("WU-P8-18: inline image /RGB error was unclear");
+    }
+    if (!ValidateContentStreamInlineImages(
+            "BI /W 1 /H 1 /CS /CMYK /BPC 8 ID \x01\x02\x03\xff EI", &err)) {
+      return fail("WU-P8-18: inline image /CMYK was rejected");
+    }
+    if (!ValidateContentStreamInlineImages(
+            "BI /W 1 /H 1 /CS [/I /G 1 <00FF>] /BPC 8 ID \x01 EI", &err)) {
+      return fail("WU-P8-18: indexed inline image with /G base was rejected");
+    }
+    if (ValidateContentStreamInlineImages(
+            "BI /W 1 /H 1 /CS [/Indexed /RGB 1 <00FF>] /BPC 8 ID \x01 EI",
+            &err)) {
+      return fail("WU-P8-18: indexed inline image with /RGB base was accepted");
+    }
+    if (ValidateContentStreamInlineImages(
+            "BI /W 1 /H 1 /CS /DeviceRGB /BPC 8 ID \x01 EI", &err)) {
+      return fail("WU-P8-18: inline image /DeviceRGB was accepted");
+    }
+  }
+
+  {
+    // WU-P8-20: inline Indexed base normalization substitutes the normalized
+    // base and does not double-normalize the resulting Separation.
+    Obj fn;
+    fn.oid = 8;
+    fn.gen = 0;
+    fn.dict =
+        "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0] /C1 [1 0 0] >>";
+    std::vector<Obj> objs{fn};
+    ColorManager color_mgr("");
+    std::string out, err;
+    const std::string indexed =
+        "[/Indexed [/Separation /SpotRgb /DeviceRGB 8 0 R] 1 <00FF>]";
+    if (!NormalizeInlineColorSpaces(indexed, &objs, &color_mgr, &out, &err)) {
+      return fail("WU-P8-20: inline Indexed RGB base normalization failed");
+    }
+    if (out.find("/DeviceCMYK") == std::string::npos) {
+      return fail("WU-P8-20: inline Indexed base was not converted to DeviceCMYK");
+    }
+    if (objs.size() != 2) {
+      return fail("WU-P8-20: inline Indexed base was normalized more than once");
+    }
+  }
+
+  {
+    // WU-P8-21: ParseSeparation resolves an indirect alternate space object.
+    Obj alt;
+    alt.oid = 12;
+    alt.gen = 0;
+    alt.dict = "/DeviceCMYK";
+    Obj fn;
+    fn.oid = 13;
+    fn.gen = 0;
+    fn.dict =
+        "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] /C1 [1 0 0 0] >>";
+    std::vector<Obj> objs{alt, fn};
+    Space alt_space = Space::kRGB;
+    std::vector<double> c0, c1;
+    double n = 0.0;
+    int fn_oid = -1;
+    if (!ParseSeparation("[/Separation /SpotInd 12 0 R 13 0 R]", &objs,
+                         &alt_space, &c0, &c1, &n, &fn_oid)) {
+      return fail("WU-P8-21: indirect Separation alternate was not parsed");
+    }
+    if (alt_space != Space::kCMYK || c0.size() != 4 || c1.size() != 4 ||
+        fn_oid != 13) {
+      return fail("WU-P8-21: indirect Separation alternate result was wrong");
+    }
+  }
+
+  {
+    // WU-P8-23: overprint + non-Normal blend must fall back (empty regions).
+    PaintObj o;
+    o.subpaths = {{{0, 0}, {10, 0}, {10, 10}, {0, 10}}};
+    o.space = Space::kCMYK;
+    o.color = {0, 1, 1, 0};
+    o.cmyk = {0, 1, 1, 0};
+    o.overprint = true;
+    o.blend = Blend::kMultiply;
+    if (!FlattenRegions({o}, true).empty()) {
+      return fail("WU-P8-23: overprint+non-Normal blend was not rejected");
+    }
+  }
+
+  {
+    // WU-P8-24: Type-2 defaults (/C0=0,/C1=1) and /Range clamping; Type-4
+    // /Domain input clamping and /Range output clamping.
+    Obj fn_default;
+    fn_default.oid = 20;
+    fn_default.gen = 0;
+    fn_default.dict = "<< /FunctionType 2 /Domain [0 1] /N 1 >>";
+    Obj fn_range;
+    fn_range.oid = 21;
+    fn_range.gen = 0;
+    fn_range.dict =
+        "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] /C1 [2 2 2 2] "
+        "/Range [0 0.25 0 0.25 0 0.25 0 0.25] >>";
+    Obj fn4;
+    fn4.oid = 22;
+    fn4.gen = 0;
+    fn4.is_stream = true;
+    fn4.dict = "<< /FunctionType 4 /Domain [0 0.5] /Range [0 0.25] >>";
+    fn4.raw_stream = "{ dup 0.5 mul }";
+    std::vector<Obj> objs{fn_default, fn_range, fn4};
+    std::vector<double> out;
+    if (!EvalFunctionByOid(20, &objs, 0.25, 4, &out) || out.size() != 4 ||
+        std::fabs(out[0] - 0.25) > 1e-9 || std::fabs(out[3] - 0.25) > 1e-9) {
+      return fail("WU-P8-24: Type-2 default /C0//C1 evaluation failed");
+    }
+    if (!EvalFunctionByOid(21, &objs, 1.0, 4, &out) || out.size() != 4 ||
+        std::fabs(out[0] - 0.25) > 1e-9) {
+      return fail("WU-P8-24: Type-2 /Range clamping failed");
+    }
+    if (!EvalFunctionByOid(22, &objs, 1.0, 1, &out) || out.size() != 1 ||
+        std::fabs(out[0] - 0.25) > 1e-9) {
+      return fail("WU-P8-24: Type-4 /Domain//Range clamping failed");
+    }
+  }
+
+  {
+    // WU-P8-25: stroke-only /OP true /op false reports has_overprint.
+    std::map<std::string, ExtGState> states;
+    ExtGState gs;
+    gs.has_op = true;
+    gs.op = false;
+    gs.has_OP = true;
+    gs.OP = true;
+    states["GS1"] = gs;
+    const InterpResult r = InterpretContent(
+        "/GS1 gs 0 0 m 10 10 l S", states, {}, 72.0f);
+    if (!r.has_overprint) {
+      return fail("WU-P8-25: stroke-only overprint did not set has_overprint");
+    }
+  }
+
+  {
+    // WU-P8-25/WU-P8-26: tiffsep plate dimension mismatch fails closed and
+    // `out().tif` (empty spot name) is rejected.
+    std::string spot_name;
+    if (ParseSpotPlateTiffFilename("out().tif", &spot_name)) {
+      return fail("WU-P8-26: empty spot plate filename was accepted");
+    }
+    if (!ParseSpotPlateTiffFilename("out(PANTONE 185 C).tif", &spot_name) ||
+        spot_name != "PANTONE 185 C") {
+      return fail("WU-P8-26: valid spot plate filename was rejected");
+    }
+    std::string dim_error;
+    if (ValidateTiffsepPlateDimensions(2, 2, 1, 1, &dim_error)) {
+      return fail("WU-P8-25: mismatched tiffsep spot plate dimensions accepted");
+    }
+    if (dim_error.find("mismatched") == std::string::npos) {
+      return fail("WU-P8-25: dimension mismatch error was unclear");
+    }
+    if (!ValidateTiffsepPlateDimensions(4, 4, 4, 4, &dim_error)) {
+      return fail("WU-P8-25: matching tiffsep plate dimensions rejected");
+    }
+  }
+
   std::cout << "pdf_rewriter_test: PASS\n";
   return 0;
 }

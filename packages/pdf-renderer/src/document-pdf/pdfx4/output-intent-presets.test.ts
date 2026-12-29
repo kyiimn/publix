@@ -92,7 +92,7 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     expect(grayInfo.md5Hex).toBe('9221a968c1e23ee3430d28ccab4aa866');
     const rgbInfo = inspectIccProfile(srgb.iccProfile);
     expect(rgbInfo).toMatchObject({
-      profileClass: 'mntr',
+      profileClass: 'prtr',
       colorSpace: 'RGB ',
       channels: 3,
       isPdfx4OutputProfile: true,

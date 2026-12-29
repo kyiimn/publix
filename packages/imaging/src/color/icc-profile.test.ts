@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { getIccColorSpaceChannelCount, getIccProfileId, hasIccTag, inspectIccProfile } from './icc-profile.js';
+import {
+  getIccColorSpaceChannelCount,
+  getIccProfileId,
+  hasIccTag,
+  inspectIccProfile,
+  isPdfx4OutputIntentProfileClass,
+} from './icc-profile.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -840,5 +846,59 @@ describe('hasIccTag — 4-byte alignment', () => {
     };
     expect(hasIccTag(makeProfile(145), 'A2B1')).toBe(false);
     expect(hasIccTag(makeProfile(144), 'A2B1')).toBe(true);
+  });
+
+  it('accepts only prtr for PDF/X-4 DestOutputProfile and rejects mntr/spac profiles', () => {
+    expect(isPdfx4OutputIntentProfileClass('prtr')).toBe(true);
+    expect(isPdfx4OutputIntentProfileClass('mntr')).toBe(false);
+    expect(isPdfx4OutputIntentProfileClass('spac')).toBe(false);
+    expect(isPdfx4OutputIntentProfileClass('scnr')).toBe(false);
+    expect(isPdfx4OutputIntentProfileClass('link')).toBe(false);
+
+    const mntrRgb = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'rXYZ', typeSig: 'XYZ ' },
+        { sig: 'gXYZ', typeSig: 'XYZ ' },
+        { sig: 'bXYZ', typeSig: 'XYZ ' },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+        { sig: 'bTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(inspectIccProfile(mntrRgb).isPdfx4OutputProfile).toBe(false);
+
+    const spacCmyk = buildSyntheticIcc({
+      deviceClass: 'spac',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft2' },
+        { sig: 'B2A0', typeSig: 'mft2' },
+      ],
+    });
+    expect(inspectIccProfile(spacCmyk).isPdfx4OutputProfile).toBe(false);
+
+    const prtrRgb = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'RGB ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft2' },
+        { sig: 'B2A0', typeSig: 'mft2' },
+      ],
+    });
+    expect(inspectIccProfile(prtrRgb).isPdfx4OutputProfile).toBe(true);
   });
 });

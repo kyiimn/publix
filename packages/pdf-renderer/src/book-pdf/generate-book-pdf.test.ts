@@ -1206,3 +1206,17 @@ describe('generateBookPdf — Ink Manager merge before extraction', () => {
     expect(fs.readFileSync(result.pdfPath).toString('latin1')).toContain('/OPM 0');
   });
 });
+
+describe('generateBookPdf — pdfx/pdfx1a mutual exclusivity (WU-P8-16)', () => {
+  it('rejects specifying both pdfx and pdfx1a before loading the book', async () => {
+    const input = {
+      dataSource: {},
+      resourceProvider: {},
+      pdfx: {},
+      pdfx1a: {},
+    } as unknown as Parameters<typeof generateBookPdf>[0];
+    await expect(generateBookPdf(input)).rejects.toThrow(
+      'Cannot specify both pdfx and pdfx1a options',
+    );
+  });
+});

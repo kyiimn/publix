@@ -263,6 +263,30 @@ std::string EffectiveIccPath(const std::string& icc_path) {
 
 }  // namespace
 
+bool ParseSpotPlateTiffFilename(const std::string& filename,
+                                std::string* spot_name) {
+  if (filename.rfind("out(", 0) != 0 || filename.size() < 10 ||
+      filename.substr(filename.size() - 5) != ").tif") {
+    return false;
+  }
+  if (spot_name != nullptr) {
+    *spot_name = filename.substr(4, filename.size() - 9);
+  }
+  return true;
+}
+
+bool ValidateTiffsepPlateDimensions(int plate_width, int plate_height,
+                                    int base_width, int base_height,
+                                    std::string* error_out) {
+  if (plate_width != base_width || plate_height != base_height) {
+    if (error_out != nullptr) {
+      *error_out = "mismatched tiffsep spot plate dimensions";
+    }
+    return false;
+  }
+  return true;
+}
+
 NativeRasterResult RenderNativeCmykPam(const std::vector<uint8_t>& pdf_bytes,
                                        int page_index, float dpi,
                                        const double* bbox,
@@ -374,11 +398,8 @@ NativeRasterResult RenderNativeSpotTiffSep(
   std::vector<std::string> spot_files;
   for (const auto& entry : fs::directory_iterator(tmp.path())) {
     const std::string fn = entry.path().filename().string();
-    if (fn.rfind("out(", 0) != 0 || fn.size() < 9 ||
-        fn.substr(fn.size() - 5) != ").tif") {
-      continue;
-    }
-    const std::string sname = fn.substr(4, fn.size() - 9);
+    std::string sname;
+    if (!ParseSpotPlateTiffFilename(fn, &sname)) continue;
     if (sname == "Cyan" || sname == "Magenta" || sname == "Yellow" ||
         sname == "Black" || sname == "All" || sname == "None") {
       continue;
@@ -392,7 +413,9 @@ NativeRasterResult RenderNativeSpotTiffSep(
     std::vector<uint8_t> sp;
     const std::string ppath = tmp.path() + "/out(" + sname + ").tif";
     if (!ReadTiffGray8(ppath, &pw, &ph, &sp, &res.error)) return res;
-    if (pw != w || ph != h) continue;
+    if (!ValidateTiffsepPlateDimensions(pw, ph, w, h, &res.error)) {
+      return res;
+    }
     bool has_ink = false;
     for (uint8_t v : sp) {
       if (v != 0) {

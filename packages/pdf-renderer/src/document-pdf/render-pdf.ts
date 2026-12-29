@@ -576,6 +576,9 @@ const resolvedOverprintMode = (color: ResolvedPdfColor | undefined): 0 | 1 | und
     : undefined;
 };
 
+/** 레거시 CMYK color가 생략된 별색 전용 선/테두리 그리기용 폴백 (resolvedColor가 우선한다). */
+const FALLBACK_BLACK_CMYK: { c: number; m: number; y: number; k: number } = { c: 0, m: 0, y: 0, k: 255 };
+
 /**
  * Returns `true` when a resolved colour is a plain process CMYK with no
  * overprint, so it can reuse the legacy CMYK drawing path byte-identically.
@@ -747,37 +750,53 @@ const drawTextFrameChars = (
 
       const emitRawStyledGlyph = (gx: number, gy: number): void => {
         const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
-        const overprintMode = resolvedOverprintMode(rawFill) ?? resolvedOverprintMode(rawOutline);
         const fillOp = resolvedOverprint(rawFill);
-        const strokeOp = hasOutline ? resolvedOverprint(rawOutline) : (isBold ? fillOp : false);
-        const gsOverprint = buildOverprintGraphicsStateOperator(page, {
-          ...(fillOp ? { fillOverprint: true } : {}),
-          ...(strokeOp ? { strokeOverprint: true } : {}),
-          ...(overprintMode !== undefined ? { overprintMode } : {}),
-        });
+        const fillMode = resolvedOverprintMode(rawFill);
 
         page.pushOperators(pushGraphicsState());
-        if (gsOverprint !== null) page.pushOperators(gsOverprint);
         try {
           if (hasOutline) {
             // Fill `none` with an outline draws only the outline pass; outline
             // `none` draws only the fill pass — never emit a pass with a stale
-            // colour left over from the other pass.
+            // colour left over from the other pass. Each pass gets its own
+            // ExtGState so outline/fill /OPM values cannot overwrite each other.
             const outlineNone = rawOutline.kind === 'none';
             const fillNone = rawFill.kind === 'none';
             if (!outlineNone) {
-              const outlineOps = emitStrokeColorOps(page, rawOutline, colorRegistry, { targetColorSpace });
-              page.pushOperators(setLineWidth(outlinePt));
-              if (outlineOps !== null) page.pushOperators(...outlineOps);
-              page.pushOperators(setTextRenderingMode(TextRenderingMode.Outline));
-              drawRawGlyph(gx, gy);
+              const outlineOp = resolvedOverprint(rawOutline);
+              const outlineMode = resolvedOverprintMode(rawOutline);
+              const outlineGs = buildOverprintGraphicsStateOperator(page, {
+                ...(outlineOp ? { strokeOverprint: true } : {}),
+                ...(outlineMode !== undefined ? { overprintMode: outlineMode } : {}),
+              });
+              page.pushOperators(pushGraphicsState());
+              try {
+                if (outlineGs !== null) page.pushOperators(outlineGs);
+                const outlineOps = emitStrokeColorOps(page, rawOutline, colorRegistry, { targetColorSpace });
+                page.pushOperators(setLineWidth(outlinePt));
+                if (outlineOps !== null) page.pushOperators(...outlineOps);
+                page.pushOperators(setTextRenderingMode(TextRenderingMode.Outline));
+                drawRawGlyph(gx, gy);
+              } finally {
+                page.pushOperators(popGraphicsState());
+              }
             }
             if (!fillNone) {
+              const fillGs = buildOverprintGraphicsStateOperator(page, {
+                ...(fillOp ? { fillOverprint: true } : {}),
+                ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
+              });
+              if (fillGs !== null) page.pushOperators(fillGs);
               if (fillOps !== null) page.pushOperators(...fillOps);
               page.pushOperators(setTextRenderingMode(TextRenderingMode.Fill));
               drawRawGlyph(gx, gy);
             }
           } else if (isBold) {
+            const gsOverprint = buildOverprintGraphicsStateOperator(page, {
+              ...(fillOp ? { fillOverprint: true, strokeOverprint: true } : {}),
+              ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
+            });
+            if (gsOverprint !== null) page.pushOperators(gsOverprint);
             const strokeOps = emitStrokeColorOps(page, rawFill, colorRegistry, { targetColorSpace });
             page.pushOperators(setLineWidth(strokePt));
             if (fillOps !== null) page.pushOperators(...fillOps);
@@ -785,6 +804,11 @@ const drawTextFrameChars = (
             page.pushOperators(setTextRenderingMode(TextRenderingMode.FillAndOutline));
             drawRawGlyph(gx, gy);
           } else {
+            const fillGs = buildOverprintGraphicsStateOperator(page, {
+              ...(fillOp ? { fillOverprint: true } : {}),
+              ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
+            });
+            if (fillGs !== null) page.pushOperators(fillGs);
             if (fillOps !== null) page.pushOperators(...fillOps);
             drawRawGlyph(gx, gy);
           }
@@ -1529,12 +1553,12 @@ const drawBorderTextItems = async (
       const { data, rect, color, rotation, opacity, clipRect, colorSpec } = postItem as PrintPostData<FrameData>;
       const resolvedColor = resolve(colorSpec);
       if (data.shape === 'line') {
-        if (color !== undefined && resolvedColor?.kind !== 'none') {
+        if ((color !== undefined || resolvedColor !== undefined) && resolvedColor?.kind !== 'none') {
           const resolved = resolveLineStyle(data.lineStyle);
           withItemClip(page, clipRect, () => {
             drawLine(page, {
               rect,
-              color,
+              color: color ?? FALLBACK_BLACK_CMYK,
               strokeWidth: resolved.strokeWidth,
               strokeStyle: resolved.strokeStyle,
               lineCap: resolved.lineCap,
@@ -1551,7 +1575,7 @@ const drawBorderTextItems = async (
         }
         continue;
       }
-      const hasBorder = color !== undefined
+      const hasBorder = (color !== undefined || resolvedColor !== undefined)
         && (data.borderTopWidth || data.borderBottomWidth || data.borderLeftWidth || data.borderRightWidth);
       if (hasBorder && resolvedColor?.kind !== 'none') {
         const width = {
@@ -1564,7 +1588,7 @@ const drawBorderTextItems = async (
           if (data.shape === 'ellipse') {
             // 타원 테두리는 균일 두께 단일 스트로크 — drawBorder가 4면 최댓값으로 균일화한다.
             drawBorder(page, {
-              color,
+              color: color ?? FALLBACK_BLACK_CMYK,
               rect,
               ...(rotation !== undefined && { rotation }),
               ...(opacity !== undefined && { opacity }),
@@ -1578,7 +1602,7 @@ const drawBorderTextItems = async (
           } else {
             const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
             drawBorder(page, {
-              color,
+              color: color ?? FALLBACK_BLACK_CMYK,
               rect,
               ...(rotation !== undefined && { rotation }),
               ...(opacity !== undefined && { opacity }),

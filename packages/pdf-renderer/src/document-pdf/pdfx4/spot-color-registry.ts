@@ -20,6 +20,10 @@ export type SpotColorRegistryState = {
   deviceNs: Map<string, { alternateSpaceKey: string; tintTransformKey: string; location: string }>;
   printingOrderKey?: string;
   printingOrderLocation?: string;
+  /** Directed PrintingOrder constraints: earlier ink → later ink. */
+  printingOrderEdges: Map<string, Set<string>>;
+  /** First-seen location for each PrintingOrder ink (diagnostic provenance). */
+  printingOrderLocations: Map<string, string>;
   solidities: Map<string, { solidityKey: string; location: string }>;
   warnings: Array<{ name: string; message: string; location: string }>;
   /** Monotonic counter guaranteeing anonymous unreadable streams never compare equal. */
@@ -35,6 +39,8 @@ export type SpotColorRegistryState = {
 export const createSpotColorRegistry = (): SpotColorRegistryState => ({
   separations: new Map(),
   deviceNs: new Map(),
+  printingOrderEdges: new Map(),
+  printingOrderLocations: new Map(),
   solidities: new Map(),
   warnings: [],
   unavailableStreamCounter: 0,
@@ -267,6 +273,36 @@ export const registerSpotColorSeparation = (
   return violations;
 };
 
+/**
+ * Returns true when `to` is reachable from `from` in the PrintingOrder graph.
+ *
+ * @param edges - Directed earlier-ink → later-ink adjacency map.
+ * @param from - Start ink name.
+ * @param to - Target ink name.
+ * @returns True when a directed path exists (cycle if reversed edge added).
+ * @throws This function does not throw.
+ */
+const canReachPrintingOrder = (
+  edges: ReadonlyMap<string, ReadonlySet<string>>,
+  from: string,
+  to: string,
+): boolean => {
+  if (from === to) return true;
+  const stack: string[] = [from];
+  const visited = new Set<string>([from]);
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) break;
+    for (const next of edges.get(current) ?? []) {
+      if (next === to) return true;
+      if (visited.has(next)) continue;
+      visited.add(next);
+      stack.push(next);
+    }
+  }
+  return false;
+};
+
 /** Input for {@link checkDeviceNColorSpace}. */
 export type DeviceNCheckInput = {
   names: string[];
@@ -496,9 +532,15 @@ export const checkDeviceNColorSpace = (
       } else if (altCsNode.kind === 'array' && altCsNode.items.length >= 2) {
         const tag = altCsNode.items[0];
         const param = altCsNode.items[1];
-        if (tag?.kind === 'name' && tag.value === 'ICCBased' && param?.kind === 'stream') {
-          const nNode = param.entries.get('N');
-          if (nNode?.kind === 'number') altChannels = nNode.value;
+        if (tag?.kind === 'name') {
+          if (tag.value === 'ICCBased' && param?.kind === 'stream') {
+            const nNode = param.entries.get('N');
+            if (nNode?.kind === 'number') altChannels = nNode.value;
+          } else if (tag.value === 'CalGray') {
+            altChannels = 1;
+          } else if (tag.value === 'CalRGB' || tag.value === 'Lab') {
+            altChannels = 3;
+          }
         }
       }
       if (
@@ -819,16 +861,42 @@ export const checkDeviceNColorSpace = (
               objectRef: input.location,
             });
           } else {
-            const orderKey = normalizeRuleNode(printingOrder, new Set(), state);
             if (state.printingOrderKey === undefined) {
-              state.printingOrderKey = orderKey;
+              state.printingOrderKey = normalizeRuleNode(printingOrder, new Set(), state);
               state.printingOrderLocation = input.location;
-            } else if (state.printingOrderKey !== orderKey) {
-              violations.push({
-                ruleId: 'R-CS-DEVICEN',
-                message: `DeviceN PrintingOrder conflicts with earlier definition at ${state.printingOrderLocation ?? 'unknown'}`,
-                objectRef: input.location,
-              });
+            }
+            for (const ink of orderNames) {
+              if (!state.printingOrderLocations.has(ink)) {
+                state.printingOrderLocations.set(ink, input.location);
+              }
+            }
+            for (let i = 0; i < orderNames.length; i += 1) {
+              const earlier = orderNames[i];
+              if (earlier === undefined) continue;
+              for (let j = i + 1; j < orderNames.length; j += 1) {
+                const later = orderNames[j];
+                if (later === undefined || earlier === later) continue;
+                const edges = state.printingOrderEdges.get(earlier);
+                if (edges?.has(later) === true) continue;
+                if (canReachPrintingOrder(state.printingOrderEdges, later, earlier)) {
+                  const priorLocation =
+                    state.printingOrderLocations.get(later)
+                    ?? state.printingOrderLocations.get(earlier)
+                    ?? state.printingOrderLocation
+                    ?? 'unknown';
+                  violations.push({
+                    ruleId: 'R-CS-DEVICEN',
+                    message: `DeviceN PrintingOrder conflicts with earlier ordering at ${priorLocation}: ${earlier} -> ${later}`,
+                    objectRef: input.location,
+                  });
+                  continue;
+                }
+                if (edges === undefined) {
+                  state.printingOrderEdges.set(earlier, new Set([later]));
+                } else {
+                  edges.add(later);
+                }
+              }
             }
           }
         }

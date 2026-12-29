@@ -1408,6 +1408,11 @@ const detectColorizeSource = async (
  * with `/Decode` tint scaling and optional `/SMask`, drawn with raw operators so
  * the colour space is never rewritten.
  *
+ * PDF/X-1a contract: a snippet containing transparent alpha emits an `/SMask`;
+ * that `/SMask` must be flattened and removed by the subsequent `flattenPdf`
+ * stage. A `pdfx1a` colourized alpha snippet is not a standalone PDF/X-1a
+ * deliverable and must not be emitted without flattening.
+ *
  * @param inputPath - Absolute path to the source image.
  * @param input - {@link SnippetInput} page/display geometry (mm).
  * @param colorizeColorSpec - Resolved `PrintColorSpec` for the colourisation.

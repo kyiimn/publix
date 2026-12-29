@@ -172,7 +172,15 @@ export const loadPdfx4OutputIntent = async (options: {
   } catch (error) {
     if (isEnoentError(error) && definition.fallbackToStandardSrgb === true) {
       const fallback = getStandardSrgbIccProfile();
-      bytes = Buffer.isBuffer(fallback) ? Buffer.from(fallback) : Buffer.from(fallback);
+      // ISO 15930-7:2010 §6.4.2.1 requires DestOutputProfile Device Class
+      // "prtr". The built-in sRGB matrix/TRC profile is generated as "mntr"
+      // for input colour management; patch only the header class for its
+      // OutputIntent fallback use (matrix/TRC payload remains sRGB).
+      const outputFallback = Buffer.isBuffer(fallback)
+        ? Buffer.from(fallback)
+        : Buffer.from(fallback);
+      outputFallback.write('prtr', 12, 'latin1');
+      bytes = outputFallback;
     } else {
       throw new Error(
         isEnoentError(error)

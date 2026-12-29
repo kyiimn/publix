@@ -422,6 +422,26 @@ const pdfValuesEqual = (doc: PDFDocument, left: unknown, right: unknown): boolea
     }
     return true;
   }
+  if (left instanceof PDFRawStream && right instanceof PDFRawStream) {
+    if (!pdfValuesEqual(doc, left.dict, right.dict)) return false;
+    try {
+      const lb = decodePdfRawStreamBounded(left);
+      const rb = decodePdfRawStreamBounded(right);
+      if (lb.length !== rb.length) return false;
+      for (let i = 0; i < lb.length; i += 1) {
+        if (lb[i] !== rb[i]) return false;
+      }
+      return true;
+    } catch {
+      const lb = left.contents;
+      const rb = right.contents;
+      if (lb.length !== rb.length) return false;
+      for (let i = 0; i < lb.length; i += 1) {
+        if (lb[i] !== rb[i]) return false;
+      }
+      return true;
+    }
+  }
   return false;
 };
 
@@ -988,8 +1008,16 @@ const handleColorSpaceArray = async (
       return { newValue: PDFName.of('DeviceCMYK'), rewrite: { kind: 'to-process', toCmyk } };
     }
     const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
+    if (rebuild.isIdentityMapping && pdfValuesEqual(state.doc, array, deviceNArray)) {
+      return null;
+    }
     const ref = state.doc.context.register(deviceNArray);
-    return { newValue: ref, rewrite: { kind: 'devicen', toOperands: rebuild.toOperands } };
+    return {
+      newValue: ref,
+      ...(rebuild.isIdentityMapping
+        ? {}
+        : { rewrite: { kind: 'devicen', toOperands: rebuild.toOperands } }),
+    };
   }
 
   return null;
@@ -1119,6 +1147,10 @@ const handleShadingColorSpace = async (
       );
     }
     const ref = await canonicalSeparationRef(def, canonical, state);
+    const canonicalArray = deref(state.doc, ref);
+    if (canonicalArray instanceof PDFArray && pdfValuesEqual(state.doc, cs, canonicalArray)) {
+      return;
+    }
     shadingDict.set(PDFName.of('ColorSpace'), ref);
     state.changed = true;
     return;
@@ -1137,6 +1169,7 @@ const handleShadingColorSpace = async (
       throw new Error('artworkSpotRewriter: Shading DeviceN channel-count change is not supported');
     }
     const deviceNArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
+    if (pdfValuesEqual(state.doc, cs, deviceNArray)) return;
     shadingDict.set(PDFName.of('ColorSpace'), state.doc.context.register(deviceNArray));
     state.changed = true;
   }
@@ -1338,6 +1371,10 @@ const processResources = async (
       const value = deref(state.doc, rawValue);
       if (value instanceof PDFArray) {
         await handleResourceEntry(state, colorSpaces, key, value, scope);
+      } else {
+        // A direct/non-array override in this scope (e.g. /CS1 /DeviceCMYK) must
+        // clear any inherited rewrite for the same resource key.
+        scope.delete(key.decodeText());
       }
     }
   }
@@ -1360,7 +1397,7 @@ const processResources = async (
         }
         const childResources = xObject.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
         const childScope = childResources !== undefined
-          ? await processResources(state, childResources, scope)
+          ? await processResources(state, childResources, undefined)
           : scope;
         if (rawValue instanceof PDFRef) {
           processContentStream(state, rawValue, xObject, childScope);
@@ -1381,7 +1418,7 @@ const processResources = async (
         }
         const childResources = pattern.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
         const childScope = childResources !== undefined
-          ? await processResources(state, childResources, scope)
+          ? await processResources(state, childResources, undefined)
           : scope;
         if (rawValue instanceof PDFRef) processContentStream(state, rawValue, pattern, childScope);
       } else if (pattern instanceof PDFDict) {

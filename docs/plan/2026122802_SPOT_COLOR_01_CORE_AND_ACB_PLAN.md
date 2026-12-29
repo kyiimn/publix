@@ -445,4 +445,30 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/ui` | `cd packages/ui && pnpm test` / `npx tsc --noEmit` | ✅ **3 files / 16 tests PASS**, tsc exit 0 |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 7.14 Patch 8 2차 교차 검증 결함 해소 로그 — 2026122905 (WU-P8-01~10, 14)
 
+> **기준 커밋:** Patch 8 시작 메인 `14bca906` / 서브모듈 `11cc85a` → Layout 서브모듈 `a8ac520`. 37건 진성 결함 중 Core/Imaging/UI/Layout 관련 항목을 근본 해소했다.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8-01 (E-H1) | ✅ 완료 | `color-references.ts`의 `collectAffectedMixedInkKeys`·`collectSwatchInternalReferences`·`normalizeColorSetEntries`에서 `entry === undefined` 스와치 엔트리를 skip해 `replaceColorInDocumentData`/`mergeColorsInDocumentData` 크래시 차단. `color-references.test.ts` undefined 엔트리 회귀 추가. |
+| WU-P8-02 (E-H2) | ✅ 완료 | `color-resolver.ts` `get()`/`getCSSColor()`를 `_resolveCmyk`/`_resolveRgb` 재귀 해석으로 추출해 다단계 Tint 체인(예: 50%→50%=25%)·Tint of Mixed Ink·순환 tint를 해석. `color-resolver.test.ts`에 25% CMYK/HEX·MixedInk Tint·순환 종료 테스트 추가. |
+| WU-P8-03 (E-M1, E-L5) | ✅ 완료 | `color-references.ts` `NON_SPOT_INK_KEYS`·`isProtectedSwatchName`에 `PDF_RESERVED_SPOT_NAMES`(All/None) 포함. `color-references.test.ts` 예약명 보호 및 inkManager 이관 차단 테스트 추가. |
+| WU-P8-04 (E-M2) | ✅ 완료 | `cleanupMixedInkGroupsAfterReplacement` 추가: 프로세스 원색 치환 시 `type:"spot"`→`"process"` 재분류·동일 이름 중복 병합, 복합 CMYK 프로세스 스와치 치환 시 spot 잉크 제거, 유효 spot가 없는 `mixedInkGroup` 제거. `color-references.test.ts` 회귀 추가 및 기존 단일 spot 그룹 제거 기대값 갱신. |
+| WU-P8-05 (E-M3) | ✅ 완료 | `_resolveEntry`가 명시적 `undefined` 스와치 항목을 시스템 스와치 폴백으로 통과시켜 `[Black]`/`[Registration]` 가림 해소. `color-resolver.test.ts` 테스트 추가. |
+| WU-P8-06 (E-M4) | ✅ 완료 | `_resolveSpotBaseAndTint` 추가로 Mixed Ink의 Tint 체인 spot 성분도 최종 Base의 `spotName`·`alternate`·`solidity`·누적 tint를 보존. `color-resolver.test.ts` 테스트 추가. |
+| WU-P8-07 (E-M5, E-L2) | ✅ 완료 | `document-normalize.ts` `normalizeInkManager`가 금지/자기 alias를 제외하고 `breakInkAliasCycles` 후 빈 엔트리를 제거. `overprint`/`strokeOverprint` 비불리언 값을 스타일·columnRule·border·lineStyle·note rule에서 정리. 신규 `document-normalize-ink.test.ts` 3 tests 추가. |
+| WU-P8-08 (E-M6, E-M7) | ✅ 완료 | `paragraph-print.ts`·`text-frame-engine.ts`(+ 동일 폴백을 쓰는 `canvas.element.ts`·`column.element.ts`·`text-edit-controller.ts`·`note-text-controller.ts`)에서 명시적 outline/underline/breakline 색상이 있으면 본문 `colorTint`/`colorOverprint` 폴백을 차단하고 `effectiveTextStyle.outlineColor`를 화면 CSS/캐시 키에 복구. `firstFinite`/`firstDefinedBoolean`을 `paragraph-text-utils.ts` 공유 헬퍼로 통합. `spot-color-engine.test.ts`에 명시 색상/상속 회귀 추가. |
+| WU-P8-09 (E-L1, E-L3) | ✅ 완료 | `image-engine.ts` 빈 `colorizeColor`를 `colorizeColorSpec` 미생성으로 가드. `PrintColorSpec` spot 변형(core·layout 양쪽)에 `overprintMode?: 0 \| 1` 추가, `color-resolver.ts`가 `overprint === true`일 때 `inkManager.defaultOverprintMode ?? 1`을 방출, `resolve-ink-plan.ts` spot 분기가 `spec.overprintMode`를 전달. 테스트 추가 및 기존 spot overprint 기대값 갱신. |
+| WU-P8-10 (E-L4) | ✅ 완료 | `book-sync.ts` `buildValidColorNames`가 `INVALID_ALIAS_TARGETS` 색상 키를 제외하고, `planInkManager`는 `mergedInks` 키 존재 여부와 무관하게 금지 aliasTo를 제거하도록 가드 순서 수정(외부 placedSpotInks 보존 목적 주석 명시). `book-sync.test.ts` 2 tests 추가. |
+| WU-P8-14 (P-M3) | ✅ 완료 | `imaging/src/color/icc-profile.ts`의 PDF/X-4 OutputIntent class를 `prtr` 전용으로 강화(prtr RGB matrix/TRC 허용)하고 `stamp-pdfx4.ts`의 `mntr` 예외 제거. sRGB 프리셋 파일 부재 폴백은 표준 sRGB matrix/TRC 바이트의 Device Class만 `prtr`로 패치해 ISO 15930-7 §6.4.2.1 준수를 유지. `icc-profile.test.ts`·`stamp-pdfx4.test.ts`·`validate-pdfx4.test.ts`·`output-intent-presets.test.ts` 갱신 및 mntr/spac 거부 테스트 추가. |
+
+#### 7.14.1 검증 결과 (Core/Imaging/DTP DTO)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/core` | `cd packages/core && npx tsc --noEmit` / `pnpm test` | ✅ **13 files / 94 tests PASS**, tsc exit 0 |
+| `@publix/imaging` | `cd packages/imaging && npx tsc --noEmit` / `pnpm test` | ✅ tsc exit 0; `icc-profile.test.ts` **42 tests PASS**; 전체 34 files / 511 tests 중 **504 passed · 7 failed** — 실패 7건 전부 미변경 `icc-transform.test.ts`의 기존 ImageMagick ICC 환경 의존 failure |
+| `@publix/dtp-dto` | `cd packages/dtp/dto && npx tsc --noEmit` / `pnpm test` | ✅ **16 files / 138 tests PASS**, tsc exit 0 |
+| CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
+| `layout-element/dist` | `git ls-files packages/layout-element/dist` / 로컬 ignored `dist/` | ✅ 추적 0건; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 Patch 8에서 생성·수정·커밋하지 않음(기존 잔존물). 클린 체크아웃/아카이브에는 부재 |

@@ -36,6 +36,17 @@ NativeRasterResult RenderNativeCmykPam(const std::vector<uint8_t>& pdf_bytes,
                                        const double* bbox,
                                        const std::string& icc_path);
 
+/// Parses a tiffsep spot plate filename `out(<SpotName>).tif`.
+/// Rejects the empty-name `out().tif` form and unrelated files.
+bool ParseSpotPlateTiffFilename(const std::string& filename,
+                                std::string* spot_name);
+
+/// Validates that a tiffsep plate matches the base page dimensions.
+/// On mismatch sets `error_out` and returns false (fail-closed).
+bool ValidateTiffsepPlateDimensions(int plate_width, int plate_height,
+                                    int base_width, int base_height,
+                                    std::string* error_out);
+
 /// Renders one page (or optional page-space crop box `[x0, y0, x1, y1]`) of
 /// `pdf_bytes` to interleaved CMYK + active spot plates using Ghostscript
 /// `tiffsep` + `libtiff`.

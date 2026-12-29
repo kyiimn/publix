@@ -131,3 +131,17 @@ describe('generateDocumentPdf — Ink Manager merge before extraction', () => {
     expect(text).toContain('/OPM 0');
   });
 });
+
+describe('generateDocumentPdf — pdfx/pdfx1a mutual exclusivity (WU-P8-16)', () => {
+  it('rejects specifying both pdfx and pdfx1a before loading resources', async () => {
+    const input = {
+      pageData: makeK100TextDoc(),
+      provider: OVERPRINT_PROVIDER,
+      pdfx: {},
+      pdfx1a: {},
+    } as unknown as Parameters<typeof generateDocumentPdf>[0];
+    await expect(generateDocumentPdf(input)).rejects.toThrow(
+      'Cannot specify both pdfx and pdfx1a options',
+    );
+  });
+});

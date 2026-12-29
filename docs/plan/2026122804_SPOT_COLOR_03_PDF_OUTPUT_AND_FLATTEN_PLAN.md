@@ -586,4 +586,38 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | temp ICC 누수 | `ls /tmp/pdf-flatten-icc-*` | ✅ 누수 0건 |
 | CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` / `git diff --name-only -- apps/cts packages/cts` | ✅ 출력 0줄 |
 
+### 6.13 Patch 8 2차 교차 검증 결함 해소 로그 — 2026122905 (WU-P8-11~26)
 
+> **기준 커밋:** Patch 8 시작 메인 `14bca906` / 서브모듈 `11cc85a` → Layout 서브모듈 `a8ac520`. PDF renderer/imaging/C++ flattener의 진성 결함 20여 항목을 근본 해소했다.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8-11 (P-H1) | ✅ 완료 | `artwork-spot-rewriter.ts` `processResources`: 비배열 `/ColorSpace` 엔트리에서 상속 scope 키 삭제, 자체 `/Resources`를 정의한 자식 Form/Pattern에 부모 scope 미상속(`undefined`). Form/Pattern 격리 회귀 테스트 추가·기존 무Resources 상속 테스트 유지. |
+| WU-P8-12 (P-M1, P-L1) | ✅ 완료 | `render-pdf.ts` 별색 전용 line/테두리(`color` 생략, `colorSpec`만 존재) 허용 및 `FALLBACK_BLACK_CMYK` 전달. 텍스트 fill/outline을 각각 별도 ExtGState로 분리해 OPM 1/0 혼재 시 상호 덮어쓰기 방지. `render-pdf-spot-color.test.ts` 2 tests 추가. |
+| WU-P8-13 (P-M2) | ✅ 완료 | `pdfx4/spot-color-registry.ts` `PrintingOrder`를 방향 그래프(`printingOrderEdges`/`printingOrderLocations`)로 검증하여 부분 순서 허용·역방향/3잉크 이행 모순 1건 보고. `spot-color-registry.test.ts` 4 tests 추가. |
+| WU-P8-14 (P-M3) | ✅ 완료 | `icc-profile.ts` `isPdfx4OutputIntentProfileClass` prtr 전용화(prtr RGB matrix/TRC 허용), `stamp-pdfx4.ts` mntr 예외 제거, `output-intent-presets.ts` sRGB 폴백 DeviceClass prtr 패치. `icc-profile.test.ts`·`stamp-pdfx4.test.ts`·`validate-pdfx4.test.ts`·`output-intent-presets.test.ts` 갱신. |
+| WU-P8-15 (P-M4) | ✅ 완료 | `spot-color-registry.ts` `altChannels`에 CalGray(1)/CalRGB·Lab(3) 추가, tintTransform `/Range` 길이 검증. `spot-color-registry.test.ts`에 4개 거부·6개/2개 통과 테스트 추가. |
+| WU-P8-16 (P-L2..L5) | ✅ 완료 | `artwork-spot-rewriter.ts` DeviceN identity mapping 시 content rewrite 생략·기존 canonical 배열 equality(`PDFRawStream` 지원)로 불필요 changed 차단, Shading Separation/DeviceN canonical equality 추가. `generate-document-pdf.ts`·`generate-book-pdf.ts`에 `pdfx`/`pdfx1a` 상호배타 가드. `image-to-pdf-snippet.ts`에 PDF/X-1a `/SMask` flatten 계약 JSDoc 명시 및 alpha TIFF 통합 테스트 추가. |
+| WU-P8-17 (F-H1) | ✅ 완료 | `pdf_rewriter.cpp` `TextRun`에 `overprint`/`overprint_mode` 추가, `Tr` 렌더링 모드 추적·flush 시 overprint 캡처(스트로크 모드 `stroke_overprint` 고려), partial-raster text 재방출 시 `PF_OP0`/`PF_OP1` ExtGState 지연 등록·방출. audit 체크 35 추가. |
+| WU-P8-18 (F-H2) | ✅ 완료 | `ValidateContentStreamInlineImages` 추가: `BI..ID..EI` 토큰 스캔, `/CS`·`/ColorSpace` 금지 색공간(`/RGB`,`/DeviceRGB`,`/Lab`,Cal*,ICCBased, 금지 base Indexed) fail-closed, `EI` 경계 스킵. 페이지 Contents·Form·Pattern 스트림에서 호출. C++ 단위 테스트 + audit 체크 36 추가. |
+| WU-P8-19 (F-H3) | ✅ 완료 | `/Indexed [/DeviceN ...]` base를 `Space::kDeviceN`으로 분류. audit 체크 37로 RGB 오분류(래스터화) 차단 검증. |
+| WU-P8-20 (F-M1) | ✅ 완료 | `NormalizeInlineColorSpaces`에 `visited_oids` 추가, 인라인 `/Indexed` base 정규화 결과 치환 후 즉시 소비(이중 정규화 방지), 간접 base 정규화 결과를 `Objs`에 반영. C++ 단위 테스트 추가. |
+| WU-P8-21 (F-M2) | ✅ 완료 | `ParseSeparation` 간접 alternate 참조를 8단계 추적해 DeviceCMYK/Gray/RGB 해석. C++ 단위 테스트 추가. |
+| WU-P8-22 (F-M3, F-M8) | ✅ 완료 | `group_has_iso_or_knockout`이 `/S /Transparency` + `/I`,`/K`,`/CS` 검사, PatternType 2 `/ExtGState` 투명도 검사, 페이지 `/Annots /AP` `/N`,`/R`,`/D` Form XObject 투명도 검사 추가. audit 체크 38 E2E 3종 추가. |
+| WU-P8-23 (F-M4) | ✅ 완료 | `flatten_core.cpp` `FlattenRegions`에서 `overprint && blend != kNormal` 객체 존재 시 `{}` 반환(래스터 폴백). C++ 단위 테스트 추가. |
+| WU-P8-24 (F-M5, F-L2) | ✅ 완료 | `EvalFunctionByOid` Type 2가 `ParseType2FunctionDict`로 `/C0`/`/C1` 기본값을 지원하고 `/Range` 클램핑; Type 4가 `/Domain` 입력 클램핑·`/Range` 출력 클램핑을 적용. C++ 단위 테스트 추가. |
+| WU-P8-25 (F-M6, F-M7) | ✅ 완료 | 스트로크 emit의 `has_overprint` 검사를 `g.stroke_overprint`로 수정. `native_cmyk_raster.cpp` tiffsep spot plate 치수 불일치 시 fail-closed(`ValidateTiffsepPlateDimensions`). C++ 단위 테스트 추가. |
+| WU-P8-26 (F-L1, F-L3) | ✅ 완료 | non-nchannel `Space::kDeviceN` 벡터 출력에서 `resname_by_spot` 리소스 키 사용(`/CS_SPOT cs`); `ParseSpotPlateTiffFilename`로 빈 `out().tif` 거부. C++ 단위 테스트 + audit 체크 39 추가. |
+
+#### 6.13.1 검증 결과 (PDF Renderer / Flatten)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/pdf-renderer` 테스트 | `cd packages/pdf-renderer && pnpm test` | ✅ **77 files / 965 passed · 1 skipped** (신규: `artwork-spot-rewriter` +3, `resolve-ink-plan` +1, `spot-color-registry` +4, `render-pdf-spot-color` +2, `render-pdf-colorize.integration` +1, `output-intent-presets`/`validate-pdfx4`/`stamp-pdfx4` 갱신) |
+| `@publix/pdf-renderer` typecheck | `cd packages/pdf-renderer && npx tsc --noEmit` | ⚠️ **미검증(차단)** — 이전 단계 잔존 ignored `packages/layout-element/dist`의 stale 타입으로 84 errors(`PrintColorSpec`·`DocumentData.inkManager`·`PrintPostDataChar.outlineColorSpec` 등이 dist에 없음). 모든 오류는 dist 타입 누락에서 기인하며, alias 소스 기준 실행 테스트는 전부 통과. 계획 불변식에 따라 `dist/`는 빌드하지 않음 |
+| C++ 빌드·단위 테스트 | `cmake --build packages/pdf-flatten/build` / `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **13/13 passed** |
+| `audit_fixes_regression.py` | `python3 test/audit_fixes_regression.py build/flatten-pdf icc/ISOcoated_v2_eci.icc` | ✅ **39/39 checks PASS** (신규 35~39: WU-P8-17/18/19/22/26) |
+| `pdfx1a_regression.py` | `bash packages/pdf-flatten/test/run-tests.sh` 내 실행 | ✅ `WU-13 PDF/X-1a 20-SCENARIO REGRESSION: ALL PASSED` |
+| `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
+| CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
+| `dist/` 상태 | `git ls-files packages/layout-element/dist` | ✅ 추적 0건; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음(기존 잔존물), 클린 체크아웃에는 부재 |

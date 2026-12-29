@@ -1620,12 +1620,26 @@ bool ParseArray(const std::string& dict, const std::string& key,
 /// @returns true when the spot can be converted to its alternate process space.
 std::string DecodeStream(const Obj& o);
 
+bool ParseDoubleStrict(std::string_view tok, double* out);
+Obj* FindObj(std::vector<Obj>* objs, int oid);
+bool ParseType2FunctionDict(std::string_view fn_dict, std::vector<Obj>* objs,
+                            int n_out, std::vector<double>* c0,
+                            std::vector<double>* c1, double* n);
+
 /// Evaluates a tiny subset of PDF Type 4 PostScript calculator functions
 /// (ISO 32000-1 §7.10.5) for a single tint input `t` in [0, 1].
 bool EvalType4Tint(std::string_view code, double t, int n_out,
-                   std::vector<double>* out) {
+                   std::vector<double>* out,
+                   const std::vector<double>* domain = nullptr,
+                   const std::vector<double>* range = nullptr) {
   std::vector<double> st;
-  st.push_back(t);
+  double input = t;
+  if (domain != nullptr && domain->size() >= 2 && (*domain)[1] != (*domain)[0]) {
+    input = std::clamp(t, (*domain)[0], (*domain)[1]);
+  } else if (domain != nullptr && domain->size() >= 2) {
+    input = (*domain)[0];
+  }
+  st.push_back(input);
   size_t i = 0;
   auto pop = [&](double* v) -> bool {
     if (st.empty()) return false;
@@ -1716,8 +1730,15 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
   }
   if (static_cast<int>(st.size()) < n_out) return false;
   out->assign(st.end() - n_out, st.end());
-  for (double& v : *out) {
-    v = std::clamp(v, 0.0, 1.0);
+  if (range != nullptr &&
+      range->size() >= static_cast<size_t>(n_out) * 2) {
+    for (int i = 0; i < n_out; ++i) {
+      (*out)[i] = std::clamp((*out)[i], (*range)[i * 2], (*range)[i * 2 + 1]);
+    }
+  } else {
+    for (double& v : *out) {
+      v = std::clamp(v, 0.0, 1.0);
+    }
   }
   return true;
 }
@@ -1812,25 +1833,67 @@ bool EvalFunctionByOid(int fn_oid, std::vector<Obj>* objs, double t, int n_out,
       ftype = 4.0;
     }
   }
+  auto parse_function_array = [&](const char* key,
+                                  std::vector<double>* dst) -> bool {
+    size_t vs = 0, ve = 0;
+    if (!FindTopLevelDictValue(fn->dict, key, &vs, &ve)) return false;
+    std::string val = fn->dict.substr(vs, ve - vs);
+    for (int depth = 0; depth < 8; ++depth) {
+      const size_t p0 = SkipPdfSpacesAndComments(val, 0);
+      if (p0 >= val.size() ||
+          !std::isdigit(static_cast<unsigned char>(val[p0]))) {
+        break;
+      }
+      const int oid = ParseRefToken(std::string_view(val).substr(p0));
+      if (oid < 0 || objs == nullptr) return false;
+      const Obj* target = FindObj(objs, oid);
+      if (target == nullptr) return false;
+      val = target->dict;
+    }
+    const size_t p = SkipPdfSpacesAndComments(val, 0);
+    if (p >= val.size() || val[p] != '[') return false;
+    const size_t end = SkipPdfValue(val, p);
+    if (end <= p + 1 || val[end - 1] != ']') return false;
+    dst->clear();
+    size_t cur = p + 1;
+    while (cur < end - 1) {
+      cur = SkipPdfSpacesAndComments(val, cur);
+      if (cur >= end - 1) break;
+      const size_t te = SkipPdfValue(val, cur);
+      if (te <= cur) return false;
+      double num = 0.0;
+      if (!ParseDoubleStrict(std::string_view(val).substr(cur, te - cur),
+                             &num)) {
+        return false;
+      }
+      dst->push_back(num);
+      cur = te;
+    }
+    return !dst->empty();
+  };
   if (ftype == 2.0) {
-    std::vector<double> v0, v1, dom;
-    if (!ParseArray(fn->dict, "/C0", &v0) || !ParseArray(fn->dict, "/C1", &v1)) {
+    std::vector<double> v0, v1;
+    double nn = 1.0;
+    if (!ParseType2FunctionDict(fn->dict, objs, n_out, &v0, &v1, &nn)) {
       return false;
     }
-    if (!ParseArray(fn->dict, "/Domain", &dom) || dom.size() < 2) {
+    std::vector<double> dom;
+    if (!parse_function_array("/Domain", &dom) || dom.size() < 2) {
       dom = {0.0, 1.0};
     }
-    double nn = 1.0;
-    DictNumber(fn->dict, "/N", &nn);
     const double u =
         (dom[1] == dom[0]) ? 0.0 : (std::clamp(t, dom[0], dom[1]) - dom[0]) / (dom[1] - dom[0]);
     const double un = std::pow(u, nn);
-    const size_t m = std::max(v0.size(), v1.size());
-    out->resize(m);
-    for (size_t i = 0; i < m; ++i) {
-      const double a = i < v0.size() ? v0[i] : 0.0;
-      const double b = i < v1.size() ? v1[i] : 0.0;
-      (*out)[i] = a + (b - a) * un;
+    std::vector<double> range;
+    const bool has_range = parse_function_array("/Range", &range) &&
+                           range.size() >= v0.size() * 2;
+    out->resize(v0.size());
+    for (size_t i = 0; i < v0.size(); ++i) {
+      double value = v0[i] + (v1[i] - v0[i]) * un;
+      if (has_range) {
+        value = std::clamp(value, range[i * 2], range[i * 2 + 1]);
+      }
+      (*out)[i] = value;
     }
     return true;
   }
@@ -1865,7 +1928,14 @@ bool EvalFunctionByOid(int fn_oid, std::vector<Obj>* objs, double t, int n_out,
   }
   if (ftype == 4.0) {
     const std::string code = DecodeStream(*fn);
-    return EvalType4Tint(code, t, n_out, out);
+    std::vector<double> dom, range;
+    if (!parse_function_array("/Domain", &dom) || dom.size() < 2) {
+      dom = {0.0, 1.0};
+    }
+    const bool has_range = parse_function_array("/Range", &range) &&
+                           range.size() >= static_cast<size_t>(n_out) * 2;
+    return EvalType4Tint(code, t, n_out, out, &dom,
+                         has_range ? &range : nullptr);
   }
   return false;
 }
@@ -2361,11 +2431,23 @@ bool ParseSeparation(const std::string& dict, std::vector<Obj>* objs,
                      int* out_fn_oid = nullptr) {
   SeparationElements el;
   if (!ParseSeparationElements(dict, &el)) return false;
-  const std::string_view alt_slice(dict.data() + el.alt_start,
-                                   el.alt_end - el.alt_start);
+  std::string alt_text(dict.data() + el.alt_start,
+                       el.alt_end - el.alt_start);
+  for (int depth = 0; depth < 8; ++depth) {
+    const size_t p = SkipPdfSpacesAndComments(alt_text, 0);
+    if (p >= alt_text.size() ||
+        !std::isdigit(static_cast<unsigned char>(alt_text[p]))) {
+      break;
+    }
+    const int oid = ParseRefToken(std::string_view(alt_text).substr(p));
+    if (oid < 0 || objs == nullptr) return false;
+    Obj* target = FindObj(objs, oid);
+    if (target == nullptr) return false;
+    alt_text = target->dict;
+  }
   size_t ap = 0;
   std::string aname;
-  if (!ReadColorSpaceNameToken(alt_slice, &ap, &aname)) return false;
+  if (!ReadColorSpaceNameToken(alt_text, &ap, &aname)) return false;
   Space parsed_alt = Space::kCMYK;
   int n_out = 4;
   if (aname == "DeviceCMYK" || aname == "DeviceN") {
@@ -2617,6 +2699,8 @@ struct InterpResult {
     std::vector<double> color;
     double alpha = 1.0;
     Blend blend = Blend::kNormal;
+    bool overprint = false;
+    int overprint_mode = 0;
     std::string cs_res_name;  // resource key (e.g. "CS1") for DeviceN emission
     std::vector<ClipLayer> clips;
     Space alt_space = Space::kCMYK;
@@ -2672,6 +2756,7 @@ InterpResult InterpretContent(
     bool overprint = false;
     bool stroke_overprint = false;
     int overprint_mode = 0;
+    int text_rendering_mode = 0;
     // Stroke state (PDF §8.4.3): width, caps 0/1/2, join 0/1/2, miter limit,
     // dash pattern/phase and stroking colour (independent of the filling one).
     double line_width = 1.0;
@@ -2874,7 +2959,7 @@ InterpResult InterpretContent(
       if (g.stroke_space == Space::kDeviceN) {
         r.has_spot = true;
       }
-      if (g.overprint) {
+      if (g.stroke_overprint) {
         r.has_overprint = true;
       }
       if (g.stroke_alpha < 1.0 || g.blend != Blend::kNormal) {
@@ -2934,6 +3019,14 @@ InterpResult InterpretContent(
     tr.space = g.space;
     tr.color = g.color;
     tr.alpha = g.alpha;
+    tr.overprint =
+        g.overprint ||
+        ((g.text_rendering_mode == 1 || g.text_rendering_mode == 2) &&
+         g.stroke_overprint);
+    tr.overprint_mode = g.overprint_mode;
+    if (tr.overprint) {
+      r.has_overprint = true;
+    }
     if (g.alpha < 1.0 || g.blend != Blend::kNormal) {
       r.has_transparency = true;
     }
@@ -3301,6 +3394,10 @@ InterpResult InterpretContent(
         g.font_name = operands[operands.size() - 2].substr(1);
       }
       g.font_size = std::strtod(operands.back().c_str(), nullptr);
+    } else if (tok == "Tr" && !operands.empty() &&
+               IsNumber(operands.back())) {
+      g.text_rendering_mode =
+          static_cast<int>(std::strtod(operands.back().c_str(), nullptr));
     } else if (tok == "TL" && !operands.empty() && IsNumber(operands.back())) {
       g.leading = num(0);
     } else if (tok == "Td" && operands.size() >= 2) {
@@ -4170,8 +4267,11 @@ bool NormalizeSeparationArrayString(const std::string& arr,
 bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
                                 const ColorManager* color_mgr,
                                 std::string* out, std::string* error_out,
-                                int depth = 0) {
+                                int depth = 0,
+                                std::set<int>* visited_oids = nullptr) {
   constexpr int kMaxColorSpaceNesting = 16;
+  std::set<int> local_visited;
+  if (visited_oids == nullptr) visited_oids = &local_visited;
   if (depth > kMaxColorSpaceNesting) {
     if (error_out != nullptr) {
       *error_out = "Color-space reference nesting too deep in PDF/X-1a";
@@ -4243,12 +4343,26 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
               SkipPdfSpacesAndComments(arr, header_pos);
           if (base_pos < arr.size() && arr[base_pos] == '[') {
             const size_t base_end = SkipPdfValue(arr, base_pos);
+            if (base_end <= base_pos) {
+              out->append(arr);
+              i = end;
+              continue;
+            }
             std::string base_out;
             if (!NormalizeInlineColorSpaces(
                     arr.substr(base_pos, base_end - base_pos), objs, color_mgr,
-                    &base_out, error_out, depth + 1)) {
+                    &base_out, error_out, depth + 1, visited_oids)) {
               return false;
             }
+            std::string reconstructed(arr);
+            const std::string base_segment(
+                arr.substr(base_pos, base_end - base_pos));
+            if (base_out != base_segment) {
+              reconstructed.replace(base_pos, base_end - base_pos, base_out);
+            }
+            out->append(reconstructed);
+            i = end;
+            continue;
           } else {
             std::string base_name;
             size_t tmp_pos = base_pos;
@@ -4264,14 +4378,25 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
             } else {
               const int base_oid = ParseRefToken(arr.substr(base_pos));
               if (base_oid >= 0 && objs != nullptr) {
+                if (!visited_oids->insert(base_oid).second) {
+                  if (error_out != nullptr) {
+                    *error_out =
+                        "Color-space reference nesting too deep in PDF/X-1a";
+                  }
+                  return false;
+                }
                 if (Obj* base_obj = FindObj(objs, base_oid)) {
                   std::string resolved_out;
-                  if (!NormalizeInlineColorSpaces(base_obj->dict, objs,
-                                                  color_mgr, &resolved_out,
-                                                  error_out, depth + 1)) {
+                  if (!NormalizeInlineColorSpaces(
+                          base_obj->dict, objs, color_mgr, &resolved_out,
+                          error_out, depth + 1, visited_oids)) {
                     return false;
                   }
+                  if (resolved_out != base_obj->dict) {
+                    base_obj->dict = std::move(resolved_out);
+                  }
                 }
+                visited_oids->erase(base_oid);
               }
             }
           }
@@ -4307,7 +4432,8 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
         if (!attrs_item.empty()) {
           std::string attrs_out;
           if (!NormalizeInlineColorSpaces(attrs_item, objs, color_mgr,
-                                          &attrs_out, error_out, depth + 1)) {
+                                          &attrs_out, error_out, depth + 1,
+                                          visited_oids)) {
             return false;
           }
           if (attrs_out != attrs_item) {
@@ -4345,6 +4471,251 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
   return true;
 }
 
+/// Checks whether a PDF/X-1a inline-image colour-space name is allowed.
+bool IsPdfx1aInlineImageColorSpaceAllowed(const std::string& name,
+                                          std::string* error_out) {
+  if (name == "G" || name == "DeviceGray" || name == "CMYK" ||
+      name == "DeviceCMYK") {
+    return true;
+  }
+  if (error_out != nullptr) {
+    *error_out = "PDF/X-1a forbids inline image color space /" + name +
+                 " (ISO 15930-1:2001 §6.3.1)";
+  }
+  return false;
+}
+
+/// Validates the /CS or /ColorSpace value of an inline image dictionary.
+bool ValidateInlineImageColorSpaceValue(std::string_view value,
+                                        std::string* error_out) {
+  size_t p = SkipPdfSpacesAndComments(value, 0);
+  if (p >= value.size()) {
+    if (error_out != nullptr) {
+      *error_out = "PDF/X-1a inline image color space value is missing";
+    }
+    return false;
+  }
+  auto read_name = [&](size_t* pos, std::string* out) -> bool {
+    *pos = SkipPdfSpacesAndComments(value, *pos);
+    if (*pos >= value.size() || value[*pos] != '/') return false;
+    const size_t ns = *pos + 1;
+    size_t ne = ns;
+    while (ne < value.size() &&
+           !IsPdfBoundary(static_cast<unsigned char>(value[ne]))) {
+      ++ne;
+    }
+    if (ne == ns) return false;
+    *out = UnescapePdfName(value.substr(ns, ne - ns));
+    *pos = ne;
+    return true;
+  };
+  if (value[p] == '/') {
+    std::string name;
+    if (!read_name(&p, &name)) {
+      if (error_out != nullptr) {
+        *error_out = "PDF/X-1a malformed inline image color space";
+      }
+      return false;
+    }
+    if (name == "I" || name == "Indexed") {
+      if (error_out != nullptr) {
+        *error_out = "PDF/X-1a forbids inline image /Indexed without an "
+                     "allowed base color space";
+      }
+      return false;
+    }
+    return IsPdfx1aInlineImageColorSpaceAllowed(name, error_out);
+  }
+  if (value[p] == '[') {
+    const size_t end = SkipPdfValue(value, p);
+    if (end <= p + 1 || value[end - 1] != ']') {
+      if (error_out != nullptr) {
+        *error_out = "PDF/X-1a malformed inline image color space array";
+      }
+      return false;
+    }
+    size_t q = p + 1;
+    std::string first;
+    if (!read_name(&q, &first)) {
+      if (error_out != nullptr) {
+        *error_out = "PDF/X-1a forbids inline image array color space";
+      }
+      return false;
+    }
+    if (first == "I" || first == "Indexed") {
+      std::string base;
+      if (!read_name(&q, &base)) {
+        if (error_out != nullptr) {
+          *error_out = "PDF/X-1a forbids inline image /Indexed without an "
+                       "allowed base color space";
+        }
+        return false;
+      }
+      if (base == "I" || base == "Indexed") {
+        if (error_out != nullptr) {
+          *error_out = "PDF/X-1a forbids inline image /Indexed base color "
+                       "space /" + base;
+        }
+        return false;
+      }
+      return IsPdfx1aInlineImageColorSpaceAllowed(base, error_out);
+    }
+    return IsPdfx1aInlineImageColorSpaceAllowed(first, error_out);
+  }
+  if (error_out != nullptr) {
+    *error_out = "PDF/X-1a forbids inline image color space";
+  }
+  return false;
+}
+
+/// Validates inline images (`BI ... ID ... EI`) in a decoded content stream
+/// and rejects colour spaces forbidden by PDF/X-1a (ISO 15930-1:2001 §6.3.1).
+///
+/// @param stream    Decoded PDF content stream.
+/// @param error_out Receives an explicit failure reason.
+/// @returns True when all inline images use allowed colour spaces.
+bool ValidateContentStreamInlineImages(std::string_view stream,
+                                       std::string* error_out) {
+  size_t i = 0;
+  auto skip_ws_and_comments = [&](size_t* pos) {
+    while (*pos < stream.size()) {
+      if (IsPdfSpace(static_cast<unsigned char>(stream[*pos]))) {
+        ++(*pos);
+      } else if (stream[*pos] == '%') {
+        while (*pos < stream.size() && stream[*pos] != '\r' &&
+               stream[*pos] != '\n') {
+          ++(*pos);
+        }
+      } else {
+        break;
+      }
+    }
+  };
+  auto read_token = [&](size_t* pos) -> std::string {
+    const size_t s = *pos;
+    while (*pos < stream.size() &&
+           !IsPdfBoundary(static_cast<unsigned char>(stream[*pos])) &&
+           !IsPdfSpace(static_cast<unsigned char>(stream[*pos]))) {
+      ++(*pos);
+    }
+    return std::string(stream.substr(s, *pos - s));
+  };
+  auto read_name_token = [&](size_t* pos) -> std::string {
+    if (*pos >= stream.size() || stream[*pos] != '/') return {};
+    const size_t ns = *pos + 1;
+    size_t ne = ns;
+    while (ne < stream.size() &&
+           !IsPdfBoundary(static_cast<unsigned char>(stream[ne])) &&
+           !IsPdfSpace(static_cast<unsigned char>(stream[ne]))) {
+      ++ne;
+    }
+    *pos = ne;
+    return UnescapePdfName(stream.substr(ns, ne - ns));
+  };
+  while (i < stream.size()) {
+    skip_ws_and_comments(&i);
+    if (i >= stream.size()) break;
+    const char c = stream[i];
+    if (c == '(' || c == '<' || c == '[') {
+      const size_t end = SkipPdfValue(stream, i);
+      i = (end > i) ? end : i + 1;
+      continue;
+    }
+    if (c == '/') {
+      read_name_token(&i);
+      continue;
+    }
+    const std::string token = read_token(&i);
+    if (token == "BI") {
+      size_t p = i;
+      bool saw_id = false;
+      bool has_cs = false;
+      std::string cs_value;
+      while (p < stream.size()) {
+        skip_ws_and_comments(&p);
+        if (p >= stream.size()) break;
+        if (stream[p] == '/') {
+          const std::string key = read_name_token(&p);
+          skip_ws_and_comments(&p);
+          if (p >= stream.size()) break;
+          if (key == "CS" || key == "ColorSpace") {
+            const size_t vs = p;
+            if (stream[p] == '/' ) {
+              read_name_token(&p);
+            } else {
+              const size_t ve = SkipPdfValue(stream, p);
+              if (ve > p) p = ve;
+            }
+            cs_value.assign(stream.substr(vs, p - vs));
+            has_cs = true;
+            continue;
+          }
+          if (stream[p] == '(' || stream[p] == '<' || stream[p] == '[') {
+            const size_t ve = SkipPdfValue(stream, p);
+            if (ve > p) p = ve;
+          } else if (stream[p] == '/') {
+            read_name_token(&p);
+          } else {
+            read_token(&p);
+          }
+          continue;
+        }
+        const std::string dict_token = read_token(&p);
+        if (dict_token == "ID") {
+          saw_id = true;
+          break;
+        }
+        if (dict_token.empty()) ++p;
+      }
+      if (!saw_id) {
+        if (error_out != nullptr) {
+          *error_out = "PDF/X-1a malformed inline image (missing ID)";
+        }
+        return false;
+      }
+      if (has_cs && !ValidateInlineImageColorSpaceValue(cs_value, error_out)) {
+        return false;
+      }
+      if (p < stream.size() &&
+          IsPdfSpace(static_cast<unsigned char>(stream[p]))) {
+        const char first_ws = stream[p];
+        ++p;
+        if (first_ws == '\r' && p < stream.size() && stream[p] == '\n') {
+          ++p;
+        }
+      }
+      bool found_ei = false;
+      while (p < stream.size()) {
+        if (IsPdfSpace(static_cast<unsigned char>(stream[p]))) {
+          size_t q = p;
+          while (q < stream.size() &&
+                 IsPdfSpace(static_cast<unsigned char>(stream[q]))) {
+            ++q;
+          }
+          if (q + 1 < stream.size() && stream[q] == 'E' &&
+              stream[q + 1] == 'I' &&
+              (q + 2 == stream.size() ||
+               IsPdfSpace(static_cast<unsigned char>(stream[q + 2])) ||
+               IsPdfBoundary(static_cast<unsigned char>(stream[q + 2])))) {
+            p = q + 2;
+            found_ei = true;
+            break;
+          }
+        }
+        ++p;
+      }
+      if (!found_ei) {
+        if (error_out != nullptr) {
+          *error_out = "PDF/X-1a unterminated inline image (missing EI)";
+        }
+        return false;
+      }
+      i = p;
+    }
+  }
+  return true;
+}
+
 /// Normalizes every DeviceN/Separation color-space object and inline color-space
 /// array in the document.
 ///
@@ -4364,6 +4735,56 @@ bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
       return false;
     }
     if (normalized != dict) (*objs)[i].dict = std::move(normalized);
+  }
+  // Collect page /Contents streams plus reachable Form XObject and tiling
+  // Pattern content streams, then validate any inline images in their decoded
+  // content (ISO 15930-1:2001 §6.3.1).
+  std::set<int> content_stream_oids;
+  for (const Obj& o : *objs) {
+    size_t cvs = 0, cve = 0;
+    if (FindTopLevelDictValue(o.dict, "/Contents", &cvs, &cve)) {
+      const std::string_view cval =
+          std::string_view(o.dict).substr(cvs, cve - cvs);
+      if (!cval.empty() && cval.front() == '[') {
+        for (const int oid : FindRefs(o.dict, "/Contents")) {
+          content_stream_oids.insert(oid);
+        }
+      } else {
+        const int oid = ParseRefToken(cval);
+        if (oid >= 0) {
+          if (Obj* co = FindObj(objs, oid)) {
+            if (!co->dict.empty() && co->dict.front() == '[') {
+              for (const int ref_oid : FindRefs("/Contents " + co->dict,
+                                                "/Contents")) {
+                content_stream_oids.insert(ref_oid);
+              }
+            } else {
+              content_stream_oids.insert(oid);
+            }
+          }
+        }
+      }
+    }
+    if (o.is_stream) {
+      std::string subtype;
+      if (TopLevelDictName(o.dict, "/Subtype", &subtype) &&
+          subtype == "Form") {
+        content_stream_oids.insert(o.oid);
+      }
+      double pattern_type = 0.0;
+      if (TopLevelDictNumber(o.dict, "/PatternType", &pattern_type) &&
+          pattern_type == 1.0) {
+        content_stream_oids.insert(o.oid);
+      }
+    }
+  }
+  for (const int oid : content_stream_oids) {
+    Obj* co = FindObj(objs, oid);
+    if (co == nullptr || !co->is_stream) continue;
+    const std::string decoded = DecodeStream(*co);
+    if (!ValidateContentStreamInlineImages(decoded, error_out)) {
+      return false;
+    }
   }
   return true;
 }
@@ -4434,7 +4855,10 @@ std::string WriteVectorWithResources(
     } else if (r.space == Space::kGray) {
       out += Fmt(r.color.empty() ? 0.0 : r.color[0]) + " g\n";
     } else if (r.space == Space::kDeviceN) {
-      out += "/" + r.spot_name + " cs\n";
+      const auto rn_it = resname_by_spot.find(r.spot_name);
+      const std::string rname =
+          rn_it != resname_by_spot.end() ? rn_it->second : r.spot_name;
+      out += "/" + rname + " cs\n";
       out += Fmt(r.color.empty() ? 0.0 : r.color[0]) + " scn\n";
     } else {
       out += Fmt(r.color[0]) + " " + Fmt(r.color[1]) + " " + Fmt(r.color[2]) +
@@ -6116,9 +6540,17 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
   auto group_has_iso_or_knockout = [&](std::string_view owner_dict) -> bool {
     const std::string_view grp = resolve_dict(owner_dict, "/Group");
     if (grp.empty()) return false;
+    if (!DictKeyIsName(grp, "/S", "Transparency")) return false;
     bool iso = false, ko = false;
-    return (TopLevelDictBool(grp, "/I", &iso) && iso) ||
-           (TopLevelDictBool(grp, "/K", &ko) && ko);
+    if ((TopLevelDictBool(grp, "/I", &iso) && iso) ||
+        (TopLevelDictBool(grp, "/K", &ko) && ko)) {
+      return true;
+    }
+    size_t cs_vs = 0, cs_ve = 0;
+    if (FindTopLevelDictValue(grp, "/CS", &cs_vs, &cs_ve)) {
+      return true;
+    }
+    return false;
   };
 
   // Helper: collect all ExtGState entries (both indirect OIDs and inline dicts)
@@ -6271,6 +6703,31 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         size_t g_vs = 0, g_ve = 0;
         if (FindTopLevelDictValue(po->dict, "/Group", &g_vs, &g_ve)) {
           return true;
+        }
+        double pattern_type = 0.0;
+        if (TopLevelDictNumber(po->dict, "/PatternType", &pattern_type) &&
+            pattern_type == 2.0) {
+          size_t gs_vs = 0, gs_ve = 0;
+          if (FindTopLevelDictValue(po->dict, "/ExtGState", &gs_vs,
+                                    &gs_ve)) {
+            const std::string_view gs_val =
+                std::string_view(po->dict).substr(gs_vs, gs_ve - gs_vs);
+            ExtGState gs;
+            bool have_gs = false;
+            if (gs_val.size() >= 2 && gs_val[0] == '<' && gs_val[1] == '<') {
+              gs = ReadExtGState(gs_val);
+              have_gs = true;
+            } else {
+              const int gs_oid = ParseRefToken(gs_val);
+              if (gs_oid >= 0) {
+                if (Obj* go = by_oid(gs_oid)) {
+                  gs = ReadExtGState(go->dict);
+                  have_gs = true;
+                }
+              }
+            }
+            if (have_gs && ExtGStateIsActive(gs)) return true;
+          }
         }
         const std::string_view pres = resolve_resources(po->dict);
         if (!pres.empty()) {
@@ -6491,6 +6948,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               }
               ParseSeparation(base_desc, &objs, &info.alt_space, &info.tint_c0,
                               &info.tint_c1, &info.tint_n, &info.sep_fn_oid);
+            } else if (base_name == "DeviceN") {
+              info.space = Space::kDeviceN;
             } else if (base_name == "DeviceCMYK") {
               info.space = Space::kCMYK;
             } else if (base_name == "DeviceGray") {
@@ -6733,6 +7192,155 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         if (res_xobj_has_transp(pres, &visited)) {
           vectorizable = false;
           page_has_transparency = true;
+        }
+      }
+    }
+
+    // Annotation appearance streams (`/Annots` → `/AP` `/N`/`/R`/`/D`) may
+    // carry transparency groups, active ExtGStates, or nested transparent
+    // XObjects. Inspect reachable Form XObjects and route to the rasterizer.
+    {
+      auto ap_form_has_transp = [&](Obj* form_obj) -> bool {
+        if (form_obj == nullptr) return false;
+        if (group_has_iso_or_knockout(form_obj->dict)) return true;
+        const std::string_view fres = resolve_resources(form_obj->dict);
+        if (fres.empty()) return false;
+        std::map<std::string, int> f_refs;
+        std::map<std::string, ExtGState> f_inls;
+        collect_extgstates(fres, &f_refs, &f_inls);
+        for (const auto& [name, gs_oid] : f_refs) {
+          (void)name;
+          if (Obj* go = by_oid(gs_oid)) {
+            if (ExtGStateIsActive(ReadExtGState(go->dict))) return true;
+          }
+        }
+        for (const auto& [name, gs] : f_inls) {
+          (void)name;
+          if (ExtGStateIsActive(gs)) return true;
+        }
+        std::set<int> visited;
+        return res_xobj_has_transp(fres, &visited);
+      };
+      std::set<int> ap_visited;
+      std::function<bool(std::string_view, int)> inspect_ap_value;
+      inspect_ap_value = [&](std::string_view val, int depth) -> bool {
+        if (depth > 8) return false;
+        const size_t p = SkipPdfSpacesAndComments(val, 0);
+        if (p >= val.size()) return false;
+        if (val[p] == '<') {
+          if (p + 1 < val.size() && val[p + 1] == '<') {
+            const size_t end = SkipPdfValue(val, p);
+            if (end <= p) return false;
+            const std::string_view body = val.substr(p + 2, end - p - 4);
+            size_t pos = 0;
+            while (pos < body.size()) {
+              pos = SkipPdfSpacesAndComments(body, pos);
+              if (pos >= body.size() || body[pos] != '/') break;
+              size_t ne = pos + 1;
+              while (ne < body.size() &&
+                     !IsPdfBoundary(static_cast<unsigned char>(body[ne]))) {
+                ++ne;
+              }
+              const size_t vs = SkipPdfSpacesAndComments(body, ne);
+              if (vs >= body.size()) break;
+              const size_t ve = SkipPdfValue(body, vs);
+              if (ve <= vs) break;
+              if (inspect_ap_value(body.substr(vs, ve - vs), depth + 1)) {
+                return true;
+              }
+              pos = ve;
+            }
+            return false;
+          }
+          return false;
+        }
+        const int oid = ParseRefToken(val.substr(p));
+        if (oid < 0) return false;
+        if (!ap_visited.insert(oid).second) return false;
+        Obj* obj = by_oid(oid);
+        if (obj == nullptr) return false;
+        if (DictKeyIsName(obj->dict, "/Subtype", "Form")) {
+          return ap_form_has_transp(obj);
+        }
+        if (!obj->dict.empty() && obj->dict.front() == '<') {
+          return inspect_ap_value(obj->dict, depth + 1);
+        }
+        return false;
+      };
+      size_t a_vs = 0, a_ve = 0;
+      if (FindTopLevelDictValue(page->dict, "/Annots", &a_vs, &a_ve)) {
+        const std::string_view aval =
+            std::string_view(page->dict).substr(a_vs, a_ve - a_vs);
+        std::vector<std::string_view> annots;
+        auto collect_annot_array = [&](std::string_view arr) {
+          const size_t end = SkipPdfValue(arr, 0);
+          size_t pos = 1;
+          while (pos < end && arr[pos] != ']') {
+            pos = SkipPdfSpacesAndComments(arr, pos);
+            if (pos >= end || arr[pos] == ']') break;
+            const size_t ae = SkipPdfValue(arr, pos);
+            if (ae <= pos) break;
+            annots.push_back(arr.substr(pos, ae - pos));
+            pos = ae;
+          }
+        };
+        const size_t ap0 = SkipPdfSpacesAndComments(aval, 0);
+        if (ap0 < aval.size() && aval[ap0] == '[') {
+          collect_annot_array(aval.substr(ap0));
+        } else {
+          const int a_oid = ParseRefToken(aval.substr(ap0));
+          if (a_oid >= 0) {
+            if (Obj* ao = by_oid(a_oid)) {
+              const size_t ao0 = SkipPdfSpacesAndComments(ao->dict, 0);
+              if (ao0 < ao->dict.size() && ao->dict[ao0] == '[') {
+                collect_annot_array(std::string_view(ao->dict).substr(ao0));
+              }
+            }
+          }
+        }
+        for (const std::string_view annot : annots) {
+          const size_t an0 = SkipPdfSpacesAndComments(annot, 0);
+          std::string_view annot_dict = annot;
+          if (an0 < annot.size() && annot[an0] != '<') {
+            const int an_oid = ParseRefToken(annot.substr(an0));
+            if (an_oid < 0) continue;
+            if (!ap_visited.insert(an_oid).second) continue;
+            Obj* ao = by_oid(an_oid);
+            if (ao == nullptr) continue;
+            annot_dict = ao->dict;
+          } else {
+            const int an_oid = -1;
+            (void)an_oid;
+          }
+          size_t ap_vs = 0, ap_ve = 0;
+          if (!FindTopLevelDictValue(annot_dict, "/AP", &ap_vs, &ap_ve)) {
+            continue;
+          }
+          const std::string_view ap_val = annot_dict.substr(
+              ap_vs, ap_ve - ap_vs);
+          const size_t ap0 = SkipPdfSpacesAndComments(ap_val, 0);
+          std::string_view ap_dict = ap_val.substr(ap0);
+          if (ap0 < ap_val.size() && ap_val[ap0] != '<') {
+            const int ap_oid = ParseRefToken(ap_val.substr(ap0));
+            if (ap_oid < 0) continue;
+            Obj* apo = by_oid(ap_oid);
+            if (apo == nullptr) continue;
+            ap_dict = apo->dict;
+          }
+          bool found = false;
+          for (const char* key : {"/N", "/R", "/D"}) {
+            size_t vvs = 0, vve = 0;
+            if (!FindTopLevelDictValue(ap_dict, key, &vvs, &vve)) continue;
+            if (inspect_ap_value(ap_dict.substr(vvs, vve - vvs), 0)) {
+              found = true;
+              break;
+            }
+          }
+          if (found) {
+            vectorizable = false;
+            page_has_transparency = true;
+            break;
+          }
         }
       }
     }
@@ -7536,6 +8144,20 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               out_stream += "q ";
               if (!tr.clips.empty()) {
                 out_stream += EmitClipLayers(tr.clips);
+              }
+              if (tr.overprint) {
+                const bool opm1 = tr.overprint_mode == 1;
+                std::string& gs_name = opm1 ? op_gs1_name : op_gs0_name;
+                if (gs_name.empty()) {
+                  gs_name = AddPageExtGStateEntry(
+                      page_oid, &objs, opm1 ? "PF_OP1" : "PF_OP0",
+                      opm1
+                          ? "<< /Type /ExtGState /op true /OP true /OPM 1 >>"
+                          : "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
+                }
+                if (!gs_name.empty()) {
+                  out_stream += "/" + gs_name + " gs ";
+                }
               }
               out_stream += EmitColor(tr.space, tr.color, tr_sp_ref) +
                             " BT /" + tr.font_name + " " + Fmt(tr.font_size) +

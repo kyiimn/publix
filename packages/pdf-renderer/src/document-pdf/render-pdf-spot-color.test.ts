@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { PDFArray, PDFDict, PDFDocument, PDFName, PDFRef } from 'pdf-lib';
+import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRef } from 'pdf-lib';
 import type { BaseColorSwatch, MixedInkColorSwatch } from '@publix/core';
 import type { DocumentData, FrameData, PrintColorSpec, PrintPostData, TableCellData, TableData, TextFrameData } from 'layout-element/engine';
 import { generateDocumentPdf } from './generate-document-pdf.js';
@@ -551,5 +551,123 @@ describe('generateDocumentPdf — 60페이지 다중 청크 별색 출력', () =
         process.env.PDF_RENDER_CHUNK_PAGES = previous;
       }
     }
+  });
+});
+
+describe('renderPdf — spot-only line/border and outline/fill OPM isolation (WU-P8-12)', () => {
+  it('draws spot-only line and frame border when legacy color is omitted', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('spot-only-line-border-');
+    const lineSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotLine',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 20, y: 90, k: 5 } },
+    };
+    const borderSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotBorder',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 60, y: 80, k: 10 } },
+    };
+    const linePost: PrintPostData<FrameData> = {
+      rect: { x: 5, y: 5, width: 40, height: 1 },
+      colorSpec: lineSpec,
+      data: { type: 'frame', id: 'line-spot', left: 5, top: 5, width: 40, height: 1, shape: 'line' },
+    };
+    const borderPost: PrintPostData<FrameData> = {
+      rect: { x: 50, y: 5, width: 30, height: 30 },
+      colorSpec: borderSpec,
+      data: {
+        type: 'frame',
+        id: 'border-spot',
+        left: 50,
+        top: 5,
+        width: 30,
+        height: 30,
+        borderTopWidth: 1,
+        borderRightWidth: 1,
+        borderBottomWidth: 1,
+        borderLeftWidth: 1,
+        borderStyle: 'solid',
+      },
+    };
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pdfx: { outputIntent: intent, documentTitle: 'spot-line-border', spotColorPolicy: 'preserve' },
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData: [linePost, borderPost] };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const content = readPageContentText(pdf, 0);
+    expect(content).toContain('SCN');
+    const names = collectSeparationNames(pdf);
+    expect(names).toContain('SpotLine');
+    expect(names).toContain('SpotBorder');
+    const report = await validatePdfx4(result.finalPdfPath, { spotColorPolicy: 'preserve' });
+    expect(report.violations).toEqual([]);
+    expect(report.passed).toBe(true);
+  });
+
+  it('emits separate ExtGState entries for fill OPM 1 and outline OPM 0', async () => {
+    const outputDir = await makeOutputDir('spot-outline-opm-split-');
+    const fillSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotFill',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 20, y: 90, k: 5 } },
+      overprint: true,
+      overprintMode: 1,
+    };
+    const outlineSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotOutline',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 60, y: 80, k: 10 } },
+      overprint: true,
+      overprintMode: 0,
+    };
+    const postData: PrintPostData<TextFrameData>[] = [{
+      rect: { x: 0, y: 0, width: 100, height: 50 },
+      data: { type: 'text-frame', id: 'tf-outline-opm' },
+      chars: [
+        makeTextChar('가', 10, {
+          color: { c: 0, m: 20, y: 90, k: 5 },
+          colorSpec: fillSpec,
+          outline: 0.1,
+          outlineColor: { c: 0, m: 60, y: 80, k: 10 },
+          outlineColorSpec: outlineSpec,
+        }),
+      ],
+    }];
+    const result = await renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pages: (async function* () {
+        yield { widthMm: 100, heightMm: 50, bleedMm: ZERO_BLEED, postData };
+      })(),
+    });
+    const pdf = await PDFDocument.load(await readFile(result.finalPdfPath));
+    const extGState = pageExtGStateDict(pdf, 0);
+    expect(extGState).toBeInstanceOf(PDFDict);
+    const states: Array<{ op?: boolean; OP?: boolean; OPM?: number }> = [];
+    for (const [, value] of extGState?.entries() ?? []) {
+      const dict = value instanceof PDFDict ? value : pdf.context.lookup(value);
+      if (!(dict instanceof PDFDict)) continue;
+      const op = dict.lookup(PDFName.of('op'));
+      const OP = dict.lookup(PDFName.of('OP'));
+      const OPM = dict.lookup(PDFName.of('OPM'));
+      states.push({
+        ...(op instanceof PDFBool ? { op: op.asBoolean() } : {}),
+        ...(OP instanceof PDFBool ? { OP: OP.asBoolean() } : {}),
+        ...(OPM instanceof PDFNumber ? { OPM: OPM.asNumber() } : {}),
+      });
+    }
+    expect(states).toContainEqual({ op: true, OPM: 1 });
+    expect(states).toContainEqual({ OP: true, OPM: 0 });
   });
 });

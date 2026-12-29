@@ -156,10 +156,7 @@ export const assertValidPdfx4OutputIntent = (
     throw new Error('OutputIntent info is required when registryName is absent');
   }
   const info = inspectIccProfile(outputIntent.iccProfile);
-  if (
-    !isPdfx4OutputIntentProfileClass(info.deviceClass)
-    || (info.deviceClass === 'mntr' && info.colorSpace === 'CMYK')
-  ) {
+  if (!isPdfx4OutputIntentProfileClass(info.deviceClass)) {
     const expected = outputIntent.colorSpace
       ?? outputIntentColorSpaceFromIcc(info.colorSpace)
       ?? 'CMYK';

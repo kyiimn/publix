@@ -202,6 +202,9 @@ const buildCrossRefEntries = (
 export const generateBookPdf = async (
   input: GenerateBookPdfInput,
 ): Promise<GenerateBookPdfResult> => {
+  if (input.pdfx !== undefined && input.pdfx1a !== undefined) {
+    throw new Error('Cannot specify both pdfx and pdfx1a options');
+  }
   const { dataSource, resourceProvider } = input;
 
   const rawBook = await dataSource.loadBook();

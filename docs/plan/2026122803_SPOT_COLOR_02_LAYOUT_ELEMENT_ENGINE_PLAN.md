@@ -422,5 +422,30 @@ node scripts/verify-canvas-parity.mjs
 | 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **123 files / 1,365 tests PASS** (`spot-color-dom.test.ts` 9 tests) |
 | 서브모듈 커밋 | `11cc85a` (`fix(spot-color): normalize image colorizeTint setter via shared helper`) | ✅ 완료·push, 서브모듈 워킹트리 clean |
 
+### 6.11.3 Patch 8 2차 교차 검증 결함 해소 로그 — 2026122905 (WU-P8-01~10)
 
+> **기준 커밋:** Patch 8 시작 메인 `14bca906` / 서브모듈 `11cc85a` → 서브모듈 `a8ac520` (`fix(spot-color): resolve Patch 8 layout color and text edge cases`).
 
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8-01 | ✅ 완료 | `color-references.ts` 3개 스와치 순회 함수에서 `undefined` 엔트리 skip; `color-references.test.ts` replace/merge/내부 참조/정규화 무예외 테스트 추가. |
+| WU-P8-02 | ✅ 완료 | `color-resolver.ts` `_resolveCmyk`·`_resolveRgb` 재귀 Tint 체인/순환 종료/혼합색 Tint 해석; `color-resolver.test.ts`에 25% CMYK·HEX, Tint of Mixed, CycleA/B 테스트 추가. |
+| WU-P8-03 | ✅ 완료 | `NON_SPOT_INK_KEYS`·`isProtectedSwatchName`에 `PDF_RESERVED_SPOT_NAMES` 포함; 예약명 치환/병합/이름변경·삭제 차단 테스트 추가. |
+| WU-P8-04 | ✅ 완료 | `cleanupMixedInkGroupsAfterReplacement`로 프로세스 치환 후 Mixed Ink Group의 spot 잉크 재분류·제거·중복 병합 및 빈 그룹 삭제; 회귀 테스트 추가. |
+| WU-P8-05 | ✅ 완료 | `_resolveEntry` 명시적 `undefined` 항목을 시스템 스와치 폴백으로 통과; `color-resolver.test.ts` 테스트 추가. |
+| WU-P8-06 | ✅ 완료 | `_resolveSpotBaseAndTint`로 Mixed Ink 내 Tint 체인 spot 성분의 `spotName`/`alternate`/`solidity`/누적 tint 보존; 테스트 추가. |
+| WU-P8-07 | ✅ 완료 | `document-normalize.ts` `normalizeInkManager` alias 자기참조/금지 대상/순환 정리·빈 override 제거, `overprint`/`strokeOverprint` 비불리언 정리 통일; `document-normalize-ink.test.ts` 추가. |
+| WU-P8-08 | ✅ 완료 | `paragraph-print.ts`·`text-frame-engine.ts`의 명시적 outline/underline/breakline 색상 tint·overprint 폴백 차단 및 `effectiveTextStyle.outlineColor` 복구; 화면/편집 소비자(`canvas.element.ts`·`column.element.ts`·`text-edit-controller.ts`·`note-text-controller.ts`)도 동일 규칙 적용. `paragraph-text-utils.ts`에 `firstFinite`/`firstDefinedBoolean` 공유 헬퍼 통합. `spot-color-engine.test.ts` 회귀 추가. |
+| WU-P8-09 | ✅ 완료 | `image-engine.ts` 빈 `colorizeColor` 가드, `types/style/color.type.ts` spot `PrintColorSpec.overprintMode` 추가, `color-resolver.ts` overprintMode 방출; core 타입 및 pdf-renderer resolve-ink-plan과 동기화. 테스트 추가. |
+| WU-P8-10 | ✅ 완료 | `book-sync.ts` `buildValidColorNames` 예약명 제외 및 `planInkManager` `INVALID_ALIAS_TARGETS` 무조건 제거; `book-sync.test.ts` 회귀 2건 추가. |
+
+#### 6.11.3.1 검증 결과 (Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && npx tsc --noEmit` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **124 files / 1,379 tests PASS** (신규 `document-normalize-ink.test.ts` 3 tests 포함; 최초 실행에서 `line-edit.test.ts` teardown 타이머 unhandled error 1회 발생 후 재실행 전체 PASS) |
+| 서브모듈 커밋 | `a8ac520` (`fix(spot-color): resolve Patch 8 layout color and text edge cases`) | ✅ 커밋 완료, 워킹트리 clean |
+| CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
+| `dist/` | `git ls-files packages/layout-element/dist` | ✅ 추적 0건; 로컬 ignored `dist/`는 기존(2026-12-28) 잔존물이며 본 패치에서 생성·수정·커밋하지 않음 |

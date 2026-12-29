@@ -16,6 +16,7 @@ import {
   evaluateInlineImage,
   isRgbRuleNode,
   type RuleNode,
+  type RuleViolation,
 } from './rules.js';
 import { makeMinimalIcc } from '../__test__/icc-fixture.js';
 
@@ -724,5 +725,115 @@ describe('spot-color-registry — 특별색 일관성·DeviceN', () => {
       alternateSpace: name('DeviceCMYK'),
       location: 'st-bad',
     }).some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/Subtype'))).toBe(true);
+  });
+});
+
+describe('spot-color-registry — PrintingOrder direction graph consistency (WU-P8-13)', () => {
+  const processNames = new Set(['Cyan', 'Magenta', 'Yellow', 'Black']);
+  const orderNode = (...names: string[]): RuleNode => {
+    const spots = names.filter((ink) => !processNames.has(ink));
+    return dict({
+      ...(spots.length > 0 && {
+        Colorants: dict(Object.fromEntries(spots.map((ink) => [
+          ink,
+          { kind: 'array', items: [name('Separation'), name(ink), name('DeviceCMYK'), fn(1)] } as RuleNode,
+        ]))),
+      }),
+      Process: dict({ ColorSpace: name('DeviceCMYK') }),
+      MixingHints: dict({
+        PrintingOrder: { kind: 'array', items: names.map(name) },
+      }),
+    });
+  };
+  const checkOrder = (
+    state: ReturnType<typeof createSpotColorRegistry>,
+    order: string[],
+    location: string,
+  ) => checkDeviceNColorSpace(state, {
+    names: order,
+    attributes: orderNode(...order),
+    alternateSpace: name('DeviceCMYK'),
+    location,
+  });
+
+  it('accepts compatible partial orders with shared process/spot inks', () => {
+    const state = createSpotColorRegistry();
+    expect(checkOrder(state, ['Cyan', 'SpotA'], 'o1').filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    expect(checkOrder(state, ['Cyan', 'SpotB'], 'o2').filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    expect(state.printingOrderEdges.get('Cyan')?.has('SpotA')).toBe(true);
+    expect(state.printingOrderEdges.get('Cyan')?.has('SpotB')).toBe(true);
+  });
+
+  it('accepts a sub-order consistent with an earlier total order', () => {
+    const state = createSpotColorRegistry();
+    expect(
+      checkOrder(state, ['Cyan', 'SpotA', 'SpotB'], 'o1').filter((v) => v.ruleId === 'R-CS-DEVICEN'),
+    ).toEqual([]);
+    expect(
+      checkOrder(state, ['SpotA', 'SpotB'], 'o2').filter((v) => v.ruleId === 'R-CS-DEVICEN'),
+    ).toEqual([]);
+  });
+
+  it('rejects a reversed pair and a transitive 3-ink contradiction with one violation', () => {
+    const pairState = createSpotColorRegistry();
+    expect(checkOrder(pairState, ['SpotA', 'SpotB'], 'p1').filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    const reversed = checkOrder(pairState, ['SpotB', 'SpotA'], 'p2').filter((v) => v.ruleId === 'R-CS-DEVICEN');
+    expect(reversed).toHaveLength(1);
+    expect(reversed[0]?.message).toContain('PrintingOrder');
+
+    const cycleState = createSpotColorRegistry();
+    expect(checkOrder(cycleState, ['SpotA', 'SpotB'], 'c1').filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    expect(checkOrder(cycleState, ['SpotB', 'SpotC'], 'c2').filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    const contradiction = checkOrder(cycleState, ['SpotC', 'SpotA'], 'c3')
+      .filter((v) => v.ruleId === 'R-CS-DEVICEN');
+    expect(contradiction).toHaveLength(1);
+    expect(contradiction[0]?.message).toContain('PrintingOrder');
+  });
+});
+
+describe('spot-color-registry — CalGray/CalRGB/Lab alternate Range length (WU-P8-15)', () => {
+  const rangeArray = (count: number): RuleNode => ({
+    kind: 'array',
+    items: Array.from({ length: count }, (_, index) => num(index % 2)),
+  });
+  const checkAltRange = (altTag: string, rangeLength: number): RuleViolation[] => {
+    const state = createSpotColorRegistry();
+    const altSpace: RuleNode = {
+      kind: 'array',
+      items: [
+        name(altTag),
+        dict({
+          WhitePoint: { kind: 'array', items: [num(0.9505), num(1), num(1.089)] },
+        }),
+      ],
+    };
+    return checkDeviceNColorSpace(state, {
+      names: ['SpotA'],
+      attributes: dict({
+        Colorants: dict({
+          SpotA: { kind: 'array', items: [name('Separation'), name('SpotA'), name('DeviceCMYK'), fn(1)] },
+        }),
+      }),
+      alternateSpace: altSpace,
+      tintTransform: dict({
+        FunctionType: num(4),
+        Domain: { kind: 'array', items: [num(0), num(1)] },
+        Range: rangeArray(rangeLength),
+      }),
+      location: `alt-${altTag}-${rangeLength}`,
+    });
+  };
+
+  it('reports R-CS-DEVICEN when Lab/CalRGB Range has fewer than 6 elements', () => {
+    for (const tag of ['Lab', 'CalRGB']) {
+      const invalid = checkAltRange(tag, 4);
+      expect(invalid.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/Range length'))).toBe(true);
+      const valid = checkAltRange(tag, 6);
+      expect(valid.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    }
+    const calGrayInvalid = checkAltRange('CalGray', 4);
+    expect(calGrayInvalid.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/Range length'))).toBe(true);
+    const calGrayValid = checkAltRange('CalGray', 2);
+    expect(calGrayValid.filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
   });
 });

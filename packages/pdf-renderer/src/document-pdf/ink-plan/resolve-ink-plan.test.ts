@@ -558,6 +558,24 @@ describe('resolveInkPlan — resolveSpec', () => {
     });
   });
 
+  it('forwards an explicit spot overprintMode instead of the ink manager default', async () => {
+    const plan = await makePlan();
+    expect(
+      plan.resolveSpec({
+        kind: 'spot',
+        spotName: 'Gold',
+        tint: 100,
+        alternate: cmykAlt(CMYK_A),
+        overprint: true,
+        overprintMode: 0,
+      }),
+    ).toMatchObject({
+      kind: 'separation',
+      overprint: true,
+      overprintMode: 0,
+    });
+  });
+
   it('clamps non-finite registration tints to 0', async () => {
     const plan = await makePlan();
     expect(plan.resolveSpec({ kind: 'registration', tint: Number.NaN })).toEqual({

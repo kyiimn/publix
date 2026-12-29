@@ -31,15 +31,13 @@ export type IccProfileInfo = {
   md5Hex: string;
   /** True when this profile is a valid PDF/X-4 CMYK output profile. */
   isPdfx4CmykOutputProfile: boolean;
-  /** True when class is prtr/mntr/spac and colour space is CMYK/GRAY/RGB. */
+  /** True when class is prtr and colour space is CMYK/GRAY/RGB (ISO 15930-7 §6.4.2.1). */
   isPdfx4OutputProfile: boolean;
 };
 
-/** ICC device class signatures accepted for PDF/X-4 OutputIntent profiles. */
+/** ICC device class signatures accepted for PDF/X-4 OutputIntent profiles (ISO 15930-7 §6.4.2.1). */
 const PDFX4_OUTPUT_PROFILE_CLASSES: ReadonlySet<string> = new Set([
   'prtr',
-  'mntr',
-  'spac',
 ]);
 const PDFX4_OUTPUT_PROFILE_COLOR_SPACES: ReadonlySet<string> = new Set([
   'CMYK',
@@ -49,10 +47,10 @@ const PDFX4_OUTPUT_PROFILE_COLOR_SPACES: ReadonlySet<string> = new Set([
 
 /**
  * Checks whether an ICC device class signature is permitted for a PDF/X-4
- * OutputIntent profile (ISO 15930-7 §6.4.1: `prtr`, `mntr`, or `spac`).
+ * DestOutputProfile (ISO 15930-7:2010 §6.4.2.1: `prtr` only).
  *
  * @param deviceClass - Four-character ICC profile class signature.
- * @returns True for `prtr`, `mntr`, and `spac`; false for `scnr`, `link`, etc.
+ * @returns True only for `prtr`; false for `mntr`, `spac`, `scnr`, `link`, etc.
  * @throws This function does not throw.
  */
 export const isPdfx4OutputIntentProfileClass = (deviceClass: string): boolean =>
@@ -403,11 +401,15 @@ export const inspectIccProfile = (
         throw new Error('ICC gray output profile is missing required tag kTRC');
       }
     } else {
-      if (!hasAnyTag(A2B_TAGS)) {
-        throw new Error('ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)');
-      }
-      if (!hasAnyTag(B2A_TAGS)) {
-        throw new Error('ICC output profile has no B2A transform tag (B2A0/B2A1/B2A2)');
+      const hasMatrix = colorSpace === 'RGB ' &&
+        RGB_MATRIX_TAGS.every((tag) => tags.has(tag));
+      if (!hasMatrix) {
+        if (!hasAnyTag(A2B_TAGS)) {
+          throw new Error('ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)');
+        }
+        if (!hasAnyTag(B2A_TAGS)) {
+          throw new Error('ICC output profile has no B2A transform tag (B2A0/B2A1/B2A2)');
+        }
       }
     }
   } else if (deviceClass === 'mntr' || deviceClass === 'scnr') {
@@ -446,8 +448,7 @@ export const inspectIccProfile = (
   }
 
   const isPdfx4OutputProfile = PDFX4_OUTPUT_PROFILE_CLASSES.has(deviceClass)
-    && PDFX4_OUTPUT_PROFILE_COLOR_SPACES.has(colorSpace)
-    && !(deviceClass === 'mntr' && colorSpace === 'CMYK');
+    && PDFX4_OUTPUT_PROFILE_COLOR_SPACES.has(colorSpace);
   return {
     size: declaredSize,
     deviceClass,
