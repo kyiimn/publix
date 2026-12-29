@@ -917,6 +917,33 @@ int main() {
   }
 
   {
+    ColorSpaceInfo device_n;
+    device_n.space = Space::kDeviceN;
+    device_n.spot_name = "SpotA";
+    const std::map<std::string, ColorSpaceInfo> spaces{{"CS1", device_n}};
+    const InterpResult r = InterpretContent(
+        "/CS1 cs 0.5 scn /CS1 CS 0.75 SCN "
+        "1 0 0 rg 0 0.5 1 RG "
+        "BT /F1 12 Tf 10 20 Td 1 Tr (A) Tj ET "
+        "BT /F1 12 Tf 10 30 Td (B) Tj ET",
+        {}, spaces, 72.0f);
+    if (r.text_runs.size() != 2) {
+      return fail("color-state reset: expected two text runs");
+    }
+    const InterpResult::TextRun& stroke_tr = r.text_runs[0];
+    if (stroke_tr.space != Space::kRGB || !stroke_tr.cs_res_name.empty() ||
+        !stroke_tr.spot_name.empty() || stroke_tr.stroke_space != Space::kRGB ||
+        !stroke_tr.stroke_cs_res_name.empty() || !stroke_tr.stroke_spot.empty()) {
+      return fail("color-state reset: stale DeviceN resource key survived");
+    }
+    const InterpResult::TextRun& fill_tr = r.text_runs[1];
+    if (fill_tr.space != Space::kRGB || !fill_tr.cs_res_name.empty() ||
+        !fill_tr.spot_name.empty()) {
+      return fail("color-state reset: stale fill resource key survived");
+    }
+  }
+
+  {
     // WU-P8.2-05: only one whitespace byte follows ID for binary inline data;
     // a leading 0x0A pixel byte is data, not part of a CRLF pair.
     std::string err;

@@ -3143,15 +3143,18 @@ InterpResult InterpretContent(
     } else if (tok == "rg" && operands.size() >= 3) {
       g.space = Space::kRGB;
       g.spot.clear();
+      g.cs_res_name.clear();
       g.color = {num(2), num(1), num(0)};
     } else if (tok == "g" && !operands.empty() && IsNumber(operands.back())) {
       const double v = num(0);
       g.space = Space::kGray;
       g.spot.clear();
+      g.cs_res_name.clear();
       g.color = {v};
     } else if (tok == "k" && operands.size() >= 4) {
       g.space = Space::kCMYK;
       g.spot.clear();
+      g.cs_res_name.clear();
       g.color = {num(3), num(2), num(1), num(0)};
     } else if (tok == "cs" && !operands.empty() && operands.back()[0] == '/') {
       const std::string name = operands.back().substr(1);
@@ -3539,15 +3542,18 @@ InterpResult InterpretContent(
     } else if (tok == "RG" && operands.size() >= 3) {
       g.stroke_space = Space::kRGB;
       g.stroke_spot.clear();
+      g.stroke_cs_res_name.clear();
       g.stroke_color = {num(2), num(1), num(0)};
     } else if (tok == "G" && !operands.empty() && IsNumber(operands.back())) {
       const double v = num(0);
       g.stroke_space = Space::kGray;
       g.stroke_spot.clear();
+      g.stroke_cs_res_name.clear();
       g.stroke_color = {v};
     } else if (tok == "K" && operands.size() >= 4) {
       g.stroke_space = Space::kCMYK;
       g.stroke_spot.clear();
+      g.stroke_cs_res_name.clear();
       g.stroke_color = {num(3), num(2), num(1), num(0)};
     } else if (tok == "CS" && !operands.empty() && operands.back()[0] == '/') {
       const std::string name = operands.back().substr(1);
