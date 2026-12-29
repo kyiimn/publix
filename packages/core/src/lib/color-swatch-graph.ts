@@ -719,13 +719,14 @@ const validateMixedInkSwatch = (
     entry.groupId !== undefined &&
     (typeof entry.groupId !== 'string' ||
       entry.groupId.trim().length === 0 ||
-      entry.groupId !== entry.groupId.trim())
+      entry.groupId !== entry.groupId.trim() ||
+      FORBIDDEN_SWATCH_KEYS.has(entry.groupId))
   ) {
     pushIssue(
       issues,
       'invalid-swatch-entry',
       swatchName,
-      `Mixed ink swatch "${swatchName}" groupId must be a non-empty, unpadded string`,
+      `Mixed ink swatch "${swatchName}" groupId must be a valid non-empty, unpadded, non-forbidden string`,
     );
   }
   const components = Array.isArray(entry.components) ? entry.components : [];

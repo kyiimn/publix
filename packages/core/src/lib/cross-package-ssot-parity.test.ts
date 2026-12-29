@@ -215,4 +215,56 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     );
     expect(validateSwatchGraph({ LabOnly: labOnly })).toEqual([]);
   });
+
+  it('enforces 127-byte PDF Name limit, non-recursive tint isSpot, and sanitizeSwatchForSerialization parity (P21-T06)', () => {
+    // 127-byte PDF Name boundary parity
+    const boundaryNames = ['가'.repeat(14), '가'.repeat(15), 'A'.repeat(127), 'A'.repeat(128)];
+    for (const name of boundaryNames) {
+      expect(normalizeSpotColorantName(name) !== null).toBe(isValidSpotPlateName(name));
+    }
+    expect(isValidSpotPlateName('가'.repeat(14))).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(15))).toBe(false);
+    expect(isValidSpotPlateName('A'.repeat(127))).toBe(true);
+    expect(isValidSpotPlateName('A'.repeat(128))).toBe(false);
+
+    // Non-recursive tint isSpot parity
+    const tintSet: CMYKColorSet = {
+      ...createDefaultSystemSwatches(),
+      SpotBase: makeSpot('SpotBase'),
+      Tint1: { kind: 'tint', parentName: 'SpotBase', tint: 50 },
+      Tint2: { kind: 'tint', parentName: 'Tint1', tint: 50 },
+      Mix: { kind: 'mixed-ink', components: [{ name: 'SpotBase', type: 'spot', tint: 50 }] },
+      TintOfMix: { kind: 'tint', parentName: 'Mix', tint: 50 },
+    };
+    const resolver = new ColorResolver();
+    resolver.init(tintSet);
+    for (const key of Object.keys(tintSet)) {
+      expect(resolver.isSpot(key)).toBe(isSpotSwatch(key, tintSet));
+    }
+    expect(resolver.isSpot('Tint1')).toBe(true);
+    expect(resolver.isSpot('Tint2')).toBe(false);
+    expect(resolver.isSpot('TintOfMix')).toBe(false);
+
+    // sanitizeSwatchForSerialization full error parity
+    const invalidInputs: unknown[] = [
+      { kind: 'base', colorType: 'spot', colorModel: 'lab', lab: { l: Number.NaN, a: 0, b: 0 }, spotName: 'S' },
+      { kind: 'base', colorType: 'spot', colorModel: 'lab', lab: { l: 101, a: 0, b: 0 }, spotName: 'S' },
+      { kind: 'base', colorType: 'spot', colorModel: 'lab', spotName: 'S' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, solidity: Number.NaN, spotName: 'S' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, solidity: Number.POSITIVE_INFINITY, spotName: 'S' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, solidity: -0.1, spotName: 'S' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, solidity: 1.1, spotName: 'S' },
+      { kind: 'tint', parentName: 'SpotBase', tint: -1 },
+      { kind: 'tint', parentName: 'SpotBase', tint: 101 },
+      { kind: 'mixed-ink', components: [{ name: 'Cyan', type: 'process', tint: -1 }] },
+      { kind: 'mixed-ink', components: [{ name: 'Cyan', type: 'process', tint: 101 }] },
+      null,
+      undefined,
+      { kind: 'bogus' },
+    ];
+    for (const input of invalidInputs) {
+      expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+      expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+    }
+  });
 });

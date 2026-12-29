@@ -400,8 +400,8 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   if (isLegacyCmykColor(entry)) {
     return { c: entry.c, m: entry.m, y: entry.y, k: entry.k };
   }
-  if (typeof entry !== 'object' || entry === null) {
-    return entry;
+  if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
+    throw new RangeError('Swatch entry must be a non-null plain object');
   }
   if (!('kind' in entry) || entry.kind === undefined) {
     const candidate = entry as Partial<CMYKColor>;
@@ -413,8 +413,8 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     return { c: candidate.c, m: candidate.m, y: candidate.y, k: candidate.k };
   }
   if (entry.kind === 'tint') {
-    if (typeof entry.tint !== 'number' || !Number.isFinite(entry.tint)) {
-      throw new RangeError('Tint swatch tint must be a finite number');
+    if (typeof entry.tint !== 'number' || !Number.isFinite(entry.tint) || entry.tint < 0 || entry.tint > 100) {
+      throw new RangeError('Tint swatch tint must be a finite number in 0–100');
     }
     return (pickAllowedPlainObject(entry, ALLOWED_TINT_SWATCH_KEYS) ?? {
       kind: 'tint',
@@ -433,9 +433,11 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
               typeof comp !== 'object' ||
               comp === null ||
               typeof comp.tint !== 'number' ||
-              !Number.isFinite(comp.tint)
+              !Number.isFinite(comp.tint) ||
+              comp.tint < 0 ||
+              comp.tint > 100
             ) {
-              throw new RangeError('Mixed-ink component tint must be a finite number');
+              throw new RangeError('Mixed-ink component tint must be a finite number in 0–100');
             }
             return pickAllowedPlainObject(comp, ALLOWED_MIXED_INK_COMPONENT_KEYS);
           })
@@ -444,7 +446,7 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     return cleaned as unknown as ColorSwatchEntry;
   }
   if (entry.kind !== 'base') {
-    return { ...(entry as Record<string, unknown>) } as ColorSwatchEntry;
+    throw new RangeError(`Unknown swatch kind "${String((entry as Record<string, unknown>).kind)}"`);
   }
 
   const rawRecord = entry as unknown as Record<string, unknown>;

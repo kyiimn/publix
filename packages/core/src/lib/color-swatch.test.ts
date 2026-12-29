@@ -374,4 +374,50 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     } as unknown as BaseColorSwatch) as Record<string, unknown>;
     expect('cmyk' in labOnly).toBe(false);
   });
+
+  it('rejects null/non-objects, unknown kind, and out-of-range tint values (P21-T04)', () => {
+    expect(() => sanitizeSwatchForSerialization(null as unknown as ColorSwatchEntry)).toThrow(RangeError);
+    expect(() => sanitizeSwatchForSerialization(undefined as unknown as ColorSwatchEntry)).toThrow(RangeError);
+    expect(() => sanitizeSwatchForSerialization([] as unknown as ColorSwatchEntry)).toThrow(RangeError);
+    expect(() => sanitizeSwatchForSerialization({ kind: 'bogus' } as unknown as ColorSwatchEntry)).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: -1 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: 101 }),
+    ).toThrow(RangeError);
+    expect(
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: 0 }),
+    ).toEqual({ kind: 'tint', parentName: 'SpotA', tint: 0 });
+    expect(
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: 100 }),
+    ).toEqual({ kind: 'tint', parentName: 'SpotA', tint: 100 });
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: 'Cyan', type: 'process', tint: -1 }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: 'Cyan', type: 'process', tint: 101 }],
+      }),
+    ).toThrow(RangeError);
+    expect(
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 0 },
+          { name: 'Black', type: 'process', tint: 100 },
+        ],
+      }),
+    ).toEqual({
+      kind: 'mixed-ink',
+      components: [
+        { name: 'Cyan', type: 'process', tint: 0 },
+        { name: 'Black', type: 'process', tint: 100 },
+      ],
+    });
+  });
 });

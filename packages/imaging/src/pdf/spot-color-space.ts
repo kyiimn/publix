@@ -519,6 +519,9 @@ const resolveMixingHints = (
   };
 };
 
+const serializeSignatureNumber = (v: unknown): number | string =>
+  typeof v === 'number' && Number.isFinite(v) ? v : `__invalid__:${String(v)}`;
+
 /**
  * Canonical CMYK tuple independent of object property insertion order.
  *
@@ -528,8 +531,15 @@ const resolveMixingHints = (
  */
 const canonicalizeCmykTuple = (
   cmyk: CMYKColor | undefined,
-): [number, number, number, number] | null =>
-  cmyk === undefined ? null : [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
+): [number | string, number | string, number | string, number | string] | null =>
+  cmyk === undefined
+    ? null
+    : [
+        serializeSignatureNumber(cmyk.c),
+        serializeSignatureNumber(cmyk.m),
+        serializeSignatureNumber(cmyk.y),
+        serializeSignatureNumber(cmyk.k),
+      ];
 
 /**
  * Canonical alternate-colour tuple independent of object property insertion order.
@@ -545,9 +555,9 @@ const canonicalizeAlternateTuple = (alternate: SpotAlternateSpec | undefined): u
   }
   return [
     "lab",
-    alternate.lab.l,
-    alternate.lab.a,
-    alternate.lab.b,
+    serializeSignatureNumber(alternate.lab.l),
+    serializeSignatureNumber(alternate.lab.a),
+    serializeSignatureNumber(alternate.lab.b),
     canonicalizeCmykTuple(alternate.fallbackCmyk),
   ];
 };
@@ -577,10 +587,7 @@ const deviceNSignature = (
       ? null
       : Object.keys(hints.solidities)
         .sort()
-        .map((name) => {
-          const v = hints.solidities?.[name];
-          return [name, typeof v === 'number' && Number.isFinite(v) ? v : `__invalid__:${String(v)}`];
-        });
+        .map((name) => [name, serializeSignatureNumber(hints.solidities?.[name])]);
   const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
     if (profile !== "pdfx1a") {
       return [
@@ -588,7 +595,7 @@ const deviceNSignature = (
         c.type,
         canonicalizeAlternateTuple(c.alternate),
         canonicalizeCmykTuple(c.cmyk),
-        c.solidity ?? null,
+        c.solidity === undefined ? null : serializeSignatureNumber(c.solidity),
         c.inkType ?? null,
       ];
     }
@@ -769,15 +776,14 @@ export const createPdfColorSpaceFactory = (
       const mergedSolidities: Record<string, number> = { ...explicitSolidities };
       for (const spotDef of spotColorantDefs) {
         if (spotDef.solidity === undefined) continue;
-        const explicit = Object.prototype.hasOwnProperty.call(explicitSolidities, spotDef.spotName)
-          ? explicitSolidities[spotDef.spotName]
-          : undefined;
-        if (explicit !== undefined && explicit !== spotDef.solidity) {
+        const hasExplicitKey = Object.prototype.hasOwnProperty.call(explicitSolidities, spotDef.spotName);
+        const explicit = hasExplicitKey ? explicitSolidities[spotDef.spotName] : undefined;
+        if (hasExplicitKey && explicit !== spotDef.solidity) {
           throw new RangeError(
-            `Conflicting solidity for DeviceN colorant "${spotDef.spotName}": colorant.solidity=${spotDef.solidity} vs solidities[${spotDef.spotName}]=${explicit}`,
+            `Conflicting solidity for DeviceN colorant "${spotDef.spotName}": colorant.solidity=${spotDef.solidity} vs solidities[${spotDef.spotName}]=${String(explicit)}`,
           );
         }
-        if (hasOrder && explicit === undefined) {
+        if (hasOrder && !hasExplicitKey) {
           mergedSolidities[spotDef.spotName] = spotDef.solidity;
         }
       }

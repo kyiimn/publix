@@ -36,6 +36,14 @@ vi.mock('node:child_process', async (importOriginal) => {
 const __dirname = resolve(fileURLToPath(import.meta.url), '..');
 const ICC = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc/ISOcoated_v2_eci.icc');
 
+const withDeviceClass = (profile: Uint8Array, cls: string): Uint8Array => {
+  const copy = Uint8Array.from(profile);
+  for (let i = 0; i < 4; i += 1) {
+    copy[12 + i] = cls.charCodeAt(i);
+  }
+  return copy;
+};
+
 describe('transformRgbPlanesToCmykWithIcc ICC high-res option (WU-10-09)', () => {
   beforeEach(() => {
     capturedArgs.length = 0;
@@ -100,5 +108,47 @@ describe('transformRgbPlanesToCmykWithIcc ICC high-res option (WU-10-09)', () =>
       }),
     ).rejects.toMatchObject({ code: 'INVALID_ICC_PROFILE' });
     expect(capturedSourceProfiles).toHaveLength(0);
+  });
+
+  it('rejects link/nmcl/abst deviceClass sourceIccProfile inputs (P20-T08)', async () => {
+    const { transformRgbPlanesToCmykWithIcc, clearIccTransformCache } = await import('./icc-transform.js');
+    clearIccTransformCache();
+    const srgb = getStandardSrgbIccProfile();
+    const planes = {
+      r: new Uint8Array([255]),
+      g: new Uint8Array([0]),
+      b: new Uint8Array([0]),
+    };
+    for (const cls of ['link', 'nmcl', 'abst']) {
+      await expect(
+        transformRgbPlanesToCmykWithIcc(planes, 1, 1, ICC, {
+          sourceIccProfile: withDeviceClass(srgb, cls),
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_ICC_PROFILE' });
+    }
+    expect(capturedSourceProfiles).toHaveLength(0);
+  });
+
+  it('prefixes both -profile arguments with icc: (P20-T09)', async () => {
+    const { transformRgbPlanesToCmykWithIcc, clearIccTransformCache } = await import('./icc-transform.js');
+    clearIccTransformCache();
+    await transformRgbPlanesToCmykWithIcc(
+      { r: new Uint8Array([255]), g: new Uint8Array([0]), b: new Uint8Array([0]) },
+      1,
+      1,
+      ICC,
+    );
+    const transformCall = capturedArgs.find((args) => args.includes('cmyk:-'));
+    expect(transformCall).toBeDefined();
+    const profileArgs: string[] = [];
+    for (let i = 0; i < (transformCall?.length ?? 0); i += 1) {
+      if (transformCall?.[i] === '-profile' && transformCall[i + 1] !== undefined) {
+        profileArgs.push(transformCall[i + 1]!);
+      }
+    }
+    expect(profileArgs).toHaveLength(2);
+    for (const arg of profileArgs) {
+      expect(arg.startsWith('icc:')).toBe(true);
+    }
   });
 });

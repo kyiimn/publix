@@ -1298,4 +1298,51 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(RangeError);
   });
+
+  it('prevents non-finite colorant.solidity cache bypass (P21-T07) and rejects explicit undefined in solidities map (P21-T08)', async () => {
+    const altA = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 0, k: 0 } };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page);
+
+    // P21-T07: non-finite c.solidity must NOT hit cached c.solidity === undefined entry
+    reg.registerDeviceN({
+      colorants: [{ name: 'SpotS', type: 'spot', alternate: altA }],
+    });
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{ name: 'SpotS', type: 'spot', alternate: altA, solidity: Number.NaN }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{ name: 'SpotS', type: 'spot', alternate: altA, solidity: Number.POSITIVE_INFINITY }],
+      }),
+    ).toThrow(RangeError);
+
+    // P21-T08: explicit solidities[name] = undefined must throw RangeError, not be overwritten by colorant.solidity
+    const doc2 = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc2);
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [{ name: 'SpotU', type: 'spot', alternate: altA, solidity: 0.6 }],
+        printingOrder: ['SpotU'],
+        solidities: { SpotU: undefined as unknown as number },
+      }),
+    ).toThrow(RangeError);
+
+    // Omitted key in solidities map still merges colorant.solidity normally
+    const mergedArr = factory.getDeviceNArray({
+      colorants: [
+        { name: 'SpotU', type: 'spot', alternate: altA, solidity: 0.6 },
+        { name: 'OtherSpot', type: 'spot', alternate: altA },
+      ],
+      printingOrder: ['SpotU', 'OtherSpot'],
+      solidities: { OtherSpot: 0.4 },
+    });
+    const mergedHints = mergedArr.lookup(4, PDFDict).lookup(PDFName.of('MixingHints'), PDFDict);
+    const mergedSolidities = mergedHints.lookup(PDFName.of('Solidities'), PDFDict);
+    expect(mergedSolidities.lookup(PDFName.of('SpotU'), PDFNumber).asNumber()).toBe(0.6);
+    expect(mergedSolidities.lookup(PDFName.of('OtherSpot'), PDFNumber).asNumber()).toBe(0.4);
+  });
 });

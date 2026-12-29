@@ -897,3 +897,32 @@ pnpm --dir packages/pdf-renderer test
 * **Phase C (`spot-color-space.ts`)**: `P20-T11` (`H-6`) `alternate.cmyk` vs `colorant.cmyk` 불일치 차단, `P20-T12` (`H-7`) `separationSignature` 메타데이터 분리 및 `recordedSolidities`/`colorant.solidity`/`def.solidities` 일관 검증·병합, `P20-T13` (`M-6`) `deviceNSignature` 비유한/`undefined` solidity 고유 직렬화.
 * **Phase D (`acb-writer.ts`)**: `P20-T14` (`M-7`) `isSpacer !== true` 빈 이름 차단, `P20-T15` (`L-1`) `serializeAcb` 최상위 null/비객체 가드.
 * **Phase E (`P20-T16`)**: `packages/pdf-renderer/src/document-pdf/ink-plan/cross-package-ssot-parity.test.ts`에 `getEncodedPdfNameByteLength`·`isValidSpotPlateName` 전수 패리티 테스트 확장.
+
+---
+
+## Patch 21 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `92b0c780`, `packages/layout-element` `60841e4a`
+* **대상**: `packages/layout-element` (`color-resolver.ts`), `@publix/core` (`color-swatch.ts`, `color-swatch-graph.ts`, `cross-package-ssot-parity.test.ts`), `@publix/imaging` (`spot-color-space.ts`, `icc-transform-rgb-args.test.ts`, `icc-transform-rgb-lab.test.ts`)
+
+### 적용 내역 (`P21-T01` ~ `P21-T09`)
+* `P21-T01` (`N-1a`): `packages/layout-element/src/engine/color-resolver.ts` — `MAX_PDF_NAME_ENCODED_BYTES = 127` 및 `getEncodedPdfNameByteLength` 추가, `normalizeSpotColorantName`에 ISO 32000-1 Annex C.2 127바이트 제한 동기화.
+* `P21-T02` (`N-1b`): `packages/layout-element/src/engine/color-resolver.ts` — `ColorResolver.isSpot` Tint 분기 비재귀화(직접 `base` 부모만 허용), `color-resolver.test.ts`의 중첩 틴트 단언 정정(`Tint2 === false`, `TintOfMix === false`).
+* `P21-T03` (`N-1c`, `N-5`): `packages/layout-element/src/engine/color-resolver.ts` — `sanitizeSwatchForSerialization`에 최상위 `null`/비객체/배열·미지 `kind`·`tint` `0–100` 범위·`lab` 누락/유한성/범위·`solidity` 유한성/범위(`0–1`) `RangeError` 검증 동기화 (`swatch-core-parity.test.ts`의 배열 `lab` 테스트도 `RangeError` 기대값으로 갱신).
+* `P21-T04` (`N-5`): `packages/core/src/lib/color-swatch.ts` — `sanitizeSwatchForSerialization`에 최상위 `null`/비객체/배열·미지 `kind`·`tint`/`mixed-ink` 컴포넌트 `tint` `0–100` 범위 `RangeError` 가드 추가.
+* `P21-T05` (`N-6`): `packages/core/src/lib/color-swatch-graph.ts` — `validateMixedInkSwatch`의 `entry.groupId`에 `FORBIDDEN_SWATCH_KEYS` 차단 추가.
+* `P21-T06` (`N-1d`): `packages/core/src/lib/cross-package-ssot-parity.test.ts` — 127바이트 PDF Name 경계, 비재귀 Tint `isSpot`, `sanitizeSwatchForSerialization` 전수 예외 패리티 테스트 확장. (`layout-element` 및 메인 저장소 커밋/서브모듈 포인터 갱신은 `AGENTS.md` 규칙에 따라 사용자 명시 승인 전 보류.)
+* `P21-T07` (`N-2`): `packages/imaging/src/pdf/spot-color-space.ts` — `serializeSignatureNumber` 헬퍼를 `canonicalizeCmykTuple`, `canonicalizeAlternateTuple`, `deviceNSignature`(`solidities` 및 `colorantTuple`의 `c.solidity`) 4곳에 적용해 비유한 수 캐시 충돌 차단.
+* `P21-T08` (`N-3`): `packages/imaging/src/pdf/spot-color-space.ts` — `getDeviceNArray`에서 `hasExplicitKey` 분리로 `solidities[name] = undefined`가 `colorant.solidity`로 덮어써지는 회귀 수정(`RangeError` 발생).
+* `P21-T09` (`N-4`): `icc-transform-rgb-args.test.ts` (`P20-T08` `deviceClass` 거부, `P20-T09` `icc:` 접두어 단언), `icc-transform-rgb-lab.test.ts` (`P20-T08` `deviceClass` 거부, `P20-T10` `null` 입력 `INVALID_INPUT` 단언) 테스트 추가.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS, `vitest` **131/131 files (1473/1473 tests) PASS**
+* `@publix/core`: `tsc --noEmit` PASS, `vitest` **14/14 files (134/134 tests) PASS** (교차 패리티 `cross-package-ssot-parity.test.ts` 6/6 PASS)
+* `@publix/dtp-dto`: `tsc --noEmit` PASS, `vitest` **16/16 files (140/140 tests) PASS**
+* `@publix/imaging`: `tsc --noEmit` PASS, `vitest` **37/38 files (617/619 tests PASS, 1 skipped, 1 pre-existing fail)**:
+  * Patch 21 대상 테스트 파일(`spot-color-space.test.ts`, `icc-transform-rgb-args.test.ts`, `icc-transform-rgb-lab.test.ts`, `icc-transform.test.ts`) 전부 **PASS**.
+  * 기존 실패(범위 외): `src/image/spot-raster-to-pdf.test.ts:560` (`expected ['Cyan', 'Magenta', 'Yellow', 'Black'] to deeply equal ['Black']`).
+* `@publix/pdf-renderer`: `tsc --noEmit` PASS, `vitest` **75/77 files (1009/1013 tests PASS, 1 skipped, 3 pre-existing fail + 1 mock error)**:
+  * 기존 실패(범위 외): `output-intent-presets.test.ts` (`@publix/core` mock 누락 `MAX_DEVICEN_CHANNELS`), `artwork-spot-rewriter.test.ts` 3건 (`DeviceN MixingHints /PrintingOrder` 완전성 검증).
+* `@publix/dtp-api`: **6/33 files (46 passed, 78 failed, 99 skipped)** — 샌드박스 환경에서 DB(Prisma `prisma.company.create()` 등) 연결 불가로 발생한 환경 실패.

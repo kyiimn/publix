@@ -1098,3 +1098,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `P20-T13` (`M-6`): `deviceNSignature`에서 `?? 0` 제거 및 `undefined`/`NaN`/`Infinity` 고유 직렬화로 캐시 우회 차단.
 * `P20-T16`: 교차 패키지 `getEncodedPdfNameByteLength`·`isValidSpotPlateName` 패리티 테스트 확장.
 
+---
+
+## Patch 21 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/pdf/spot-color-space.test.ts`, `packages/imaging/src/color/icc-transform-rgb-args.test.ts`, `packages/imaging/src/color/icc-transform-rgb-lab.test.ts`
+* `P21-T07` (`N-2`): `spot-color-space.ts` — `serializeSignatureNumber` 헬퍼 추가 및 `canonicalizeCmykTuple`, `canonicalizeAlternateTuple`, `deviceNSignature`(`solidities` 및 `colorantTuple`의 `c.solidity`) 4곳 적용으로 `NaN`/`Infinity` 캐시 충돌·우회 차단.
+* `P21-T08` (`N-3`): `spot-color-space.ts` — `getDeviceNArray`에서 `hasExplicitKey` 분리로 `solidities[name] = undefined`가 `colorant.solidity`로 덮어써지는 회귀 수정(`RangeError` 발생, 키 생략 시 병합 동작 유지).
+* `P21-T09` (`N-4`): `icc-transform-rgb-args.test.ts` (`P20-T08` `link`/`nmcl`/`abst` 거부, `P20-T09` `-profile` `icc:` 접두어 단언), `icc-transform-rgb-lab.test.ts` (`P20-T08` `link`/`nmcl`/`abst` 거부, `P20-T10` `null` 입력 `INVALID_INPUT` 단언) 테스트 추가.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, Patch 21 대상 테스트 파일 전부 **PASS** (`spot-color-space.test.ts`, `icc-transform-rgb-args.test.ts`, `icc-transform-rgb-lab.test.ts`, `icc-transform.test.ts`).
+* 기존 실패(범위 외): `@publix/imaging` `src/image/spot-raster-to-pdf.test.ts:560`, `@publix/pdf-renderer` `output-intent-presets.test.ts` (`@publix/core` mock 누락 `MAX_DEVICEN_CHANNELS`), `artwork-spot-rewriter.test.ts` 3건 (`DeviceN MixingHints /PrintingOrder`).
+

@@ -795,3 +795,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * `packages/layout-element`: `tsc --noEmit` PASS
 * `vitest` (`color-resolver`, `swatch-core-parity`, `spot-color-engine`): **67/67 PASS**
 * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS
+
+---
+
+## Patch 21 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `packages/layout-element` `60841e4a` (커밋/서브모듈 포인터 갱신은 `AGENTS.md` 규칙에 따라 미수행)
+* `P21-T01` (`N-1a`): `src/engine/color-resolver.ts` — `MAX_PDF_NAME_ENCODED_BYTES = 127` 및 `getEncodedPdfNameByteLength` 추가, `normalizeSpotColorantName`에 ISO 32000-1 Annex C.2 127바이트 제한 동기화.
+* `P21-T02` (`N-1b`): `src/engine/color-resolver.ts` — `ColorResolver.isSpot` Tint 분기 비재귀화(직접 `base` 부모만 허용), `_isSpotInternal` 제거, `color-resolver.test.ts` `Tint2`/`TintOfMix` 기대값 `false`로 정정.
+* `P21-T03` (`N-1c`, `N-5`): `src/engine/color-resolver.ts` — `sanitizeSwatchForSerialization`에 `null`/비객체/배열·미지 `kind`·`tint` `0–100` 범위·`lab` 누락/유한성/범위·`solidity` 유한성/범위(`0–1`) `RangeError` 검증 동기화, `src/engine/__tests__/swatch-core-parity.test.ts` 배열 `lab` 테스트 기대값 정합.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS
+* `vitest`: **131/131 files (1473/1473 tests) PASS**
+* `@publix/core` `cross-package-ssot-parity.test.ts`: **6/6 PASS**

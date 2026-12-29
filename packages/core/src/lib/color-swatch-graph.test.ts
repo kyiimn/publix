@@ -926,6 +926,18 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
         },
       }),
     ).toContain('invalid-swatch-entry');
+    for (const forbiddenGroupId of ['__proto__', 'constructor', 'prototype']) {
+      expect(
+        issueCodes({
+          Base: makeSpotBase('SpotG'),
+          BadMix: {
+            kind: 'mixed-ink',
+            groupId: forbiddenGroupId,
+            components: [{ name: 'Base', type: 'spot', tint: 50 }],
+          },
+        }),
+      ).toContain('invalid-swatch-entry');
+    }
     expect(
       validateMixedInkGroups(
         [
