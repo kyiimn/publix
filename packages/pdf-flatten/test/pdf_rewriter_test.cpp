@@ -885,6 +885,76 @@ int main() {
   }
 
   {
+    // WU-P8.2-04: stroke geometry/colour and Tr mode are captured for partial
+    // raster text replay, and EmitColor emits stroking operators.
+    std::map<std::string, ExtGState> states;
+    const InterpResult r = InterpretContent(
+        "1.5 w 0 1 0 0 K 0 0 0 1 k "
+        "BT /F1 12 Tf 10 20 Td 1 Tr (A) Tj ET "
+        "BT /F1 12 Tf 10 30 Td 2 Tr (B) Tj ET "
+        "BT /F1 12 Tf 10 40 Td 5 Tr (C) Tj ET "
+        "BT /F1 12 Tf 10 50 Td 6 Tr (D) Tj ET",
+        states, {}, 72.0f);
+    if (r.text_runs.size() != 4) {
+      return fail("WU-P8.2-04: expected four text runs");
+    }
+    const int expected_modes[4] = {1, 2, 5, 6};
+    for (size_t i = 0; i < 4; ++i) {
+      const InterpResult::TextRun& tr = r.text_runs[i];
+      if (tr.text_rendering_mode != expected_modes[i] ||
+          std::fabs(tr.line_width - 1.5) > 1e-9 ||
+          tr.stroke_space != Space::kCMYK ||
+          tr.stroke_color.size() != 4 || std::fabs(tr.stroke_color[1] - 1.0) > 1e-9) {
+        return fail("WU-P8.2-04: Tr/stroke state was not captured");
+      }
+    }
+    if (EmitColor(Space::kCMYK, {0, 1, 0, 0}, "", true) != "0 1 0 0 K" ||
+        EmitColor(Space::kGray, {0.5}, "", true) != "0.5 G" ||
+        EmitColor(Space::kDeviceN, {0.1, 0.2, 0.3}, "CS1", true) !=
+            "/CS1 CS 0.1 0.2 0.3 SCN") {
+      return fail("WU-P8.2-04: stroking EmitColor operator mismatch");
+    }
+  }
+
+  {
+    // WU-P8.2-05: only one whitespace byte follows ID for binary inline data;
+    // a leading 0x0A pixel byte is data, not part of a CRLF pair.
+    std::string err;
+    const std::string binary_cr_lf =
+        std::string("BI /W 2 /H 1 /BPC 8 /CS /G ID\r\n") + "\xFF" + "EI";
+    if (!ValidateContentStreamInlineImages(binary_cr_lf, &err)) {
+      return fail("WU-P8.2-05: binary inline image after ID CR was rejected");
+    }
+    const std::string binary_cr_lf_with_illegal =
+        binary_cr_lf + " BI /W 1 /H 1 /BPC 8 /CS /RGB ID \001\002\003 EI";
+    if (ValidateContentStreamInlineImages(binary_cr_lf_with_illegal, &err)) {
+      return fail("WU-P8.2-05: illegal inline image after binary CRLF passed");
+    }
+    const std::string spaced_binary_cr_lf =
+        std::string("BI /W 2 /H 1 /BPC 8 /CS /G ID\r\n") + "\xFF" + " EI";
+    if (!ValidateContentStreamInlineImages(spaced_binary_cr_lf, &err)) {
+      return fail("WU-P8.2-05: spaced binary inline image was rejected");
+    }
+    const std::string spaced_binary_cr_lf_with_illegal =
+        spaced_binary_cr_lf +
+        " BI /W 1 /H 1 /BPC 8 /CS /RGB ID \001\002\003 EI";
+    if (ValidateContentStreamInlineImages(spaced_binary_cr_lf_with_illegal,
+                                          &err)) {
+      return fail("WU-P8.2-05: illegal inline image after spaced binary passed");
+    }
+    const std::string uncompressed_inline =
+        "BI /W 4 /H 1 /BPC 8 /CS /G ID \040EI\040 \nEI";
+    if (!ValidateContentStreamInlineImages(uncompressed_inline, &err)) {
+      return fail("WU-P8.2-05: standard uncompressed inline image regressed");
+    }
+    const std::string ascii_hex_crlf =
+        "BI /W 1 /H 1 /BPC 8 /CS /G /F /AHx ID\r\n00> EI";
+    if (!ValidateContentStreamInlineImages(ascii_hex_crlf, &err)) {
+      return fail("WU-P8.2-05: ASCIIHexDecode inline image CRLF was rejected");
+    }
+  }
+
+  {
     // WU-P8.1-01: indirect Indexed base normalization survives vector
     // reallocation when objs is at capacity (ASan/UBSan catches UAF).
     Obj root;

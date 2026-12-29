@@ -1360,11 +1360,12 @@ def main() -> int:
         )
         print("PASS [39/41] WU-P8-26: non-nchannel DeviceN uses resource key")
 
-        # 40. WU-P8.1-05: Tr 2/5 fill/stroke overprint separation survives
-        #     partial-raster text re-emission.
+        # 40. WU-P8.1-05 / WU-P8.2-04 / WU-P8.2-06: Tr 2/5 fill/stroke
+        #     overprint, stroke colour, line width and emitted resource
+        #     object must survive partial-raster text re-emission.
         s40 = (
-            b"q /GS1 gs 0 0 0 1 k BT /F1 24 Tf 20 300 Td 2 Tr (TR2) Tj ET Q\n"
-            b"q /GS1 gs 0 0 0 1 k BT /F1 24 Tf 20 200 Td 5 Tr (TR5) Tj ET Q\n"
+            b"q /GS1 gs 0 0 0 1 k 1.5 w 0 1 0 0 K BT /F1 24 Tf 20 300 Td 2 Tr (TR2) Tj ET Q\n"
+            b"q /GS1 gs 0 0 0 1 k 1.5 w 0 1 0 0 K BT /F1 24 Tf 20 200 Td 5 Tr (TR5) Tj ET Q\n"
             b"q 60 0 0 60 300 300 cm /Im1 Do Q\n"
         )
         pdf40 = build_pdf([
@@ -1386,16 +1387,96 @@ def main() -> int:
         m40 = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q40, re.S)
         assert m40, "WU-P8.1-05 missing page content"
         c40 = m40.group(1)
-        assert re.search(rb"q /\S+ gs[^\n]*\(TR2\) Tj", c40), (
-            f"WU-P8.1-05 Tr 2 overprint state lost: {c40!r}"
+        m_tr2 = re.search(
+            rb"q /([A-Za-z0-9_]+) gs[^\n]*2 Tr[^\n]*\(TR2\) Tj", c40
         )
-        assert re.search(rb"q /\S+ gs[^\n]*\(TR5\) Tj", c40), (
-            f"WU-P8.1-05 Tr 5 overprint state lost: {c40!r}"
+        m_tr5 = re.search(
+            rb"q /([A-Za-z0-9_]+) gs[^\n]*5 Tr[^\n]*\(TR5\) Tj", c40
         )
-        assert b"/op false" in q40 and b"/OP true" in q40 and b"/OPM 1" in q40, (
-            "WU-P8.1-05 ExtGState did not preserve /op false /OP true /OPM 1"
+        assert m_tr2, f"WU-P8.1-05/P8.2-04 Tr 2 gs/Tr lost: {c40!r}"
+        assert m_tr5, f"WU-P8.1-05/P8.2-04 Tr 5 gs/Tr lost: {c40!r}"
+        for tr_num, tr_text in ((b"2", b"TR2"), (b"5", b"TR5")):
+            assert re.search(
+                rb"q /\S+ gs 0 0 0 1 k 1\.5 w 0 1 0 0 K[^\n]*"
+                + tr_num
+                + rb" Tr[^\n]*\("
+                + tr_text
+                + rb"\) Tj",
+                c40,
+            ), f"WU-P8.2-04 Tr {tr_num.decode()} stroke width/colour lost: {c40!r}"
+
+        def extract_pdf_dict_at(data: bytes, start: int) -> bytes:
+            assert data[start : start + 2] == b"<<", "expected PDF dictionary"
+            depth = 0
+            i = start
+            while i + 1 < len(data):
+                pair = data[i : i + 2]
+                if pair == b"<<":
+                    depth += 1
+                    i += 2
+                    continue
+                if pair == b">>":
+                    depth -= 1
+                    i += 2
+                    if depth == 0:
+                        return data[start:i]
+                    continue
+                i += 1
+            raise AssertionError("unbalanced PDF dictionary")
+
+        def object_body(qdf: bytes, oid: int) -> bytes:
+            mo = re.search(
+                rb"(?ms)^" + str(oid).encode() + rb" 0 obj\n(.*?)\nendobj\n", qdf
+            )
+            assert mo, f"WU-P8.2-06 missing QDF object {oid}"
+            return mo.group(1)
+
+        page_body = None
+        for mo in re.finditer(rb"(?ms)^(\d+) 0 obj\n(.*?)\nendobj\n", q40):
+            if re.search(rb"/Type\s*/Page(?![A-Za-z])", mo.group(2)):
+                page_body = mo.group(2)
+                break
+        assert page_body is not None, "WU-P8.2-06 missing page object"
+
+        res_match = re.search(rb"/Resources\s+(<<|\d+\s+0\s+R)", page_body)
+        assert res_match, "WU-P8.2-06 missing page /Resources"
+        if res_match.group(1) == b"<<":
+            res_body = extract_pdf_dict_at(page_body, res_match.start(1))
+        else:
+            res_body = object_body(q40, int(res_match.group(1).split()[0]))
+
+        eg_match = re.search(rb"/ExtGState\s+(<<|\d+\s+0\s+R)", res_body)
+        assert eg_match, "WU-P8.2-06 missing page /ExtGState"
+        if eg_match.group(1) == b"<<":
+            ext_body = extract_pdf_dict_at(res_body, eg_match.start(1))
+        else:
+            ext_body = object_body(q40, int(eg_match.group(1).split()[0]))
+
+        for label, gs_name in ((b"TR2", m_tr2.group(1)), (b"TR5", m_tr5.group(1))):
+            entry = re.search(
+                rb"/" + re.escape(gs_name) + rb"(?![A-Za-z0-9_])\s+(<<|\d+\s+0\s+R)",
+                ext_body,
+            )
+            assert entry, (
+                f"WU-P8.2-06 {label.decode()} gs /{gs_name.decode()} "
+                f"not found in page /Resources /ExtGState: {ext_body!r}"
+            )
+            if entry.group(1) == b"<<":
+                gs_body = extract_pdf_dict_at(ext_body, entry.start(1))
+            else:
+                gs_body = object_body(q40, int(entry.group(1).split()[0]))
+            assert (
+                b"/op false" in gs_body
+                and b"/OP true" in gs_body
+                and b"/OPM 1" in gs_body
+            ), (
+                f"WU-P8.2-06 gs /{gs_name.decode()} did not preserve "
+                f"/op false /OP true /OPM 1: {gs_body!r}"
+            )
+        print(
+            "PASS [40/41] WU-P8.1-05/P8.2-04/P8.2-06: Tr 2/5 overprint, "
+            "stroke colour/width and resource object verified"
         )
-        print("PASS [40/41] WU-P8.1-05: Tr 2/5 fill/stroke overprint separation is restored")
 
         # 41. WU-P8.1-03: malformed annotation /AP dictionaries fail safely
         #     without unsigned underflow/OOB in inspect_ap_value.

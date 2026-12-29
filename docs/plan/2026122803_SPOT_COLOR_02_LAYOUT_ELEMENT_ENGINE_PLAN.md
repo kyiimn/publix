@@ -470,3 +470,24 @@ node scripts/verify-canvas-parity.mjs
 | 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **124 files / 1,384 tests PASS** (신규 5 tests: WU-P8.1-10/13 3, WU-P8.1-11 1, WU-P8.1-12 1) |
 | 서브모듈 커밋 | `a50b0ff` (`fix(spot-color): resolve Patch 8.1 layout resolver and cleanup defects`) | ✅ 커밋 완료 |
 | CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
+
+### 6.11.5 Patch 8.2 교차 검증 결함 해소 로그 — 2026122906 (WU-P8.2-01~03)
+
+> **기준 커밋:** Patch 8.2 시작 메인 `04d06f29` / 서브모듈 `a50b0ff` → 서브모듈 `c1f4b4a` (`fix(spot-color): resolve Patch 8.2 mixed-ink and registration defects`).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8.2-01 (LOW) | ✅ 완료 | `color-resolver.ts` `_resolveSpotBaseAndTint`의 Base 허용 조건에 `entry.systemRole === "registration"` 거부 가드를 추가해 `[Registration]` 및 `systemRole:"registration"` 스와치가 별색 Base로 해석되지 않도록 수정. `color-resolver.test.ts`에 `[Registration]`/커스텀 registration spot을 mixed-ink 성분으로 참조 시 `alternate`/`solidity`가 주입되지 않고 colorant 이름이 `All`로 치환되지 않는 회귀 테스트 추가. |
+| WU-P8.2-02 (MEDIUM) | ✅ 완료 | `_resolveCmyk`·`_resolveRgb`의 mixed-ink spot 성분 해석을 `_resolveSpotBaseAndTint` 단일 헬퍼로 통일. `[None]`/`[Paper]` spot 성분은 세 경로(`_resolveCmyk`, `_resolveRgb`, `_resolveMixedInkPrintSpec`)에서 모두 skip; 미등록·process Base/Tint·registration·중첩 mixed-ink·순환 tint로 헬퍼가 `undefined`를 반환하면 CMYK/RGB 모두 `this._defaultColor`(K100)에 `compTint`를 적용한 동일 폴백을 사용한다. `_resolveMixedInkPrintSpec`는 `[None]`/`[Paper]` colorant를 제외하고, 모든 성분이 제외되어 빈 `colorants`가 되는 경우 계약상 안전하게 `{ kind: "none" }`을 반환한다. |
+| WU-P8.2-03 (LOW) | ✅ 완료 | `color-resolver.test.ts`의 WU-P8.1-10 테스트에 K100 폴백 혼합 결과(`fallbackHex`)와의 비동일성 단언 및 CMYK `{51,51,51,0}` 정확값 추가. process Base/Tint·중첩 mixed-ink 대상의 CMYK/RGB 동일 폴백·PrintColorSpec 비주입 검증, `[Registration]` 거부 검증, `[Paper]`/`[None]` mixed-ink의 CMYK 0·RGB `#FFFFFF`·colorant 제외 및 process 혼합 검증 테스트 추가. |
+
+#### 6.11.5.1 검증 결과 (Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` | ✅ 통과 (exit 0) |
+| 타입체크 | `pnpm --dir packages/layout-element typecheck` | ✅ exit 0 |
+| 전체 Vitest | `pnpm --dir packages/layout-element test` | ✅ **124 files / 1,386 tests PASS** (신규 mixed-ink/registration/paper-none 회귀 케이스 포함) |
+| 서브모듈 커밋 | `c1f4b4a` (`fix(spot-color): resolve Patch 8.2 mixed-ink and registration defects`) | ✅ 커밋 완료, 워킹트리 clean |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 0줄 |
+| `dist/` 상태 | `test ! -d packages/layout-element/dist` / `git ls-files packages/layout-element/dist` / `git archive HEAD packages/layout-element` | ⚠️ 로컬 `test ! -d`는 기존(2026-12-28) 잔존 ignored `dist/` 때문에 실패(본 패치에서 생성·수정·커밋하지 않음). 추적 0건·클린 아카이브에 `dist/` 부재 확인 |

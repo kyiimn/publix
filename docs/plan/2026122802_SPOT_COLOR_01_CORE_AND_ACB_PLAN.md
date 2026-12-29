@@ -489,3 +489,21 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/core` | `cd packages/core && pnpm test` | ✅ **13 files / 94 tests PASS** |
 | `@publix/ui` | `cd packages/ui && pnpm test` | ✅ **3 files / 16 tests PASS** |
 | CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
+
+### 7.16 별색 교차 검증 Patch 8.2 로그 — 2026122906 (WU-P8.2-07 별도 PR 분리)
+
+> **기준 커밋:** Patch 8.2 시작 메인 `04d06f29` / 서브모듈 `a50b0ff` → Layout 서브모듈 `c1f4b4a`. Core/ACB/Imaging 코드 변경은 없다.
+
+| WU | 상태 | 구현/처리 내역 |
+| --- | --- | --- |
+| WU-P8.2-07 (LOW) | ⏭ **별도 PR 분리 (본 패치 미수정)** | `apps/cts`·`packages/cts` 무변경 원칙에 따라 `apps/cts/pdf-gen/docs/press-pdf-generation.md:1913`, `:2081`의 구 `srgb-iec61966-2-1` 폴백 설명은 본 코드 커밋에서 수정하지 않는다. 별도 문서 PR에서 `icc/sRGB_IEC61966-2-1.icc`(유효한 `prtr` RGB LUT) 필수 및 파일 부재 시 fail-closed 정책으로 동기화한다. 본 패치 CTS 변경 0줄 확인. |
+
+#### 7.16.1 검증 결과 (Core/ACB/Imaging/CTS)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/imaging` typecheck | `pnpm --filter @publix/imaging typecheck` | ✅ exit 0 |
+| `@publix/imaging` 테스트 | `pnpm --filter @publix/imaging test` | ⚠️ 전체 34 files / 512 tests 중 **505 passed · 7 failed** — 실패 7건 전부 미변경 `src/color/icc-transform.test.ts`의 기존 ImageMagick ICC 환경 의존 pre-existing failure |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 967 passed · 1 skipped** |
+| `@publix/pdf-renderer` typecheck | `pnpm --filter @publix/pdf-renderer typecheck` | ⚠️ **미검증(차단)** — 이전 단계 잔존 ignored `packages/layout-element/dist`의 stale 타입 누락으로 **84 errors** 지속(본 패치 신규 오류 0; Vitest alias 소스 실행은 통과). 계획 불변식상 `dist/` 생성 금지 |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 0줄 |

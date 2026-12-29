@@ -2702,6 +2702,12 @@ struct InterpResult {
     bool fill_overprint = false;
     bool stroke_overprint = false;
     int overprint_mode = 0;
+    int text_rendering_mode = 0;
+    double line_width = 1.0;
+    Space stroke_space = Space::kRGB;
+    std::vector<double> stroke_color;
+    std::string stroke_spot;
+    std::string stroke_cs_res_name;
     std::string cs_res_name;  // resource key (e.g. "CS1") for DeviceN emission
     std::vector<ClipLayer> clips;
     Space alt_space = Space::kCMYK;
@@ -2769,6 +2775,7 @@ InterpResult InterpretContent(
     Space stroke_space = Space::kRGB;
     std::vector<double> stroke_color = {0.0, 0.0, 0.0};
     std::string stroke_spot;
+    std::string stroke_cs_res_name;
     Space stroke_alt_space = Space::kCMYK;
     std::vector<double> stroke_tint_c0;
     std::vector<double> stroke_tint_c1;
@@ -3025,9 +3032,20 @@ InterpResult InterpretContent(
         (trm == 0 || trm == 2 || trm == 4 || trm == 6);
     const bool strokes_text =
         (trm == 1 || trm == 2 || trm == 5 || trm == 6);
+    tr.text_rendering_mode = trm;
     tr.fill_overprint = fills_text && g.overprint;
     tr.stroke_overprint = strokes_text && g.stroke_overprint;
     tr.overprint_mode = g.overprint_mode;
+    if (strokes_text) {
+      tr.line_width = g.line_width;
+      tr.stroke_space = g.stroke_space;
+      tr.stroke_color = g.stroke_color;
+      tr.stroke_spot = g.stroke_spot;
+      tr.stroke_cs_res_name = g.stroke_cs_res_name;
+      if (g.stroke_space == Space::kDeviceN) {
+        r.has_spot = true;
+      }
+    }
     if (tr.fill_overprint || tr.stroke_overprint) {
       r.has_overprint = true;
     }
@@ -3537,6 +3555,7 @@ InterpResult InterpretContent(
       if (it != name_to_cs.end()) {
         g.stroke_space = it->second.space;
         g.stroke_spot = it->second.spot_name;
+        g.stroke_cs_res_name = name;
         g.stroke_alt_space = it->second.alt_space;
         g.stroke_tint_c0 = it->second.tint_c0;
         g.stroke_tint_c1 = it->second.tint_c1;
@@ -3562,7 +3581,20 @@ InterpResult InterpretContent(
           }
         }
       } else if (g.stroke_space == Space::kDeviceN) {
-        if (IsNumber(operands.back())) g.stroke_color = {num(0)};
+        std::vector<double> parsed;
+        bool all_numbers = true;
+        for (const auto& operand : operands) {
+          if (!IsNumber(operand)) {
+            all_numbers = false;
+            break;
+          }
+          parsed.push_back(std::strtod(operand.c_str(), nullptr));
+        }
+        if (all_numbers) {
+          g.stroke_color = std::move(parsed);
+        } else if (IsNumber(operands.back())) {
+          g.stroke_color = {num(0)};
+        }
       } else if (g.stroke_space == Space::kCMYK && operands.size() >= 4) {
         g.stroke_color = {num(3), num(2), num(1), num(0)};
       } else if (operands.size() >= 3) {
@@ -4643,7 +4675,28 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
       bool saw_id = false;
       bool has_cs = false;
       bool has_filter = false;
+      bool has_ascii_filter = false;
       bool image_mask = false;
+      auto is_ascii_filter_value = [](const std::string& value) -> bool {
+        size_t pos = 0;
+        while (pos < value.size()) {
+          const size_t slash = value.find('/', pos);
+          if (slash == std::string::npos) break;
+          size_t end = slash + 1;
+          while (end < value.size() &&
+                 !IsPdfBoundary(static_cast<unsigned char>(value[end]))) {
+            ++end;
+          }
+          const std::string name =
+              UnescapePdfName(value.substr(slash + 1, end - slash - 1));
+          if (name == "AHx" || name == "ASCIIHexDecode" || name == "A85" ||
+              name == "ASCII85Decode") {
+            return true;
+          }
+          pos = end;
+        }
+        return false;
+      };
       int64_t width = 0;
       int64_t height = 0;
       int64_t bpc = 0;
@@ -4695,6 +4748,9 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
             image_mask = (Trim(value) == "true");
           } else if (key == "F" || key == "Filter") {
             has_filter = true;
+            if (is_ascii_filter_value(value)) {
+              has_ascii_filter = true;
+            }
           }
           continue;
         }
@@ -4718,7 +4774,10 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
           IsPdfSpace(static_cast<unsigned char>(stream[p]))) {
         const char first_ws = stream[p];
         ++p;
-        if (first_ws == '\r' && p < stream.size() && stream[p] == '\n') {
+        // ISO 32000-1 §8.9.7: binary inline image data starts after one
+        // whitespace byte. Only ASCII filters may absorb CRLF as a pair.
+        if (has_ascii_filter && first_ws == '\r' && p < stream.size() &&
+            stream[p] == '\n') {
           ++p;
         }
       }
@@ -5828,10 +5887,12 @@ bool ShadingBounds(Obj* page, std::vector<Obj>* objs, const std::string& name,
 /// @param space     Colour space.
 /// @param color     Channel values.
 /// @param spot_name Spot-colour name (DeviceN only).
+/// @param stroking  True to emit stroking operators (`K`/`G`/`CS SCN`/`RG`).
 /// @returns The colour-setting operator ("r g b rg", "c m y k k", or
 ///          "/Spot cs t scn").
 std::string EmitColor(Space space, const std::vector<double>& color,
-                      const std::string& spot_name) {
+                      const std::string& spot_name,
+                      bool stroking = false) {
   std::string out;
   if (space == Space::kCMYK) {
     for (size_t i = 0; i < color.size(); ++i) {
@@ -5840,14 +5901,27 @@ std::string EmitColor(Space space, const std::vector<double>& color,
       }
       out += Fmt(color[i]);
     }
-    out += " k";
+    out += stroking ? " K" : " k";
   } else if (space == Space::kGray) {
-    out += Fmt(color.empty() ? 0.0 : color[0]) + " g";
+    out += Fmt(color.empty() ? 0.0 : color[0]) + (stroking ? " G" : " g");
   } else if (space == Space::kDeviceN) {
-    out += "/" + spot_name + " cs " + Fmt(color.empty() ? 0.0 : color[0]) +
-           " scn";
+    out += "/" + spot_name + (stroking ? " CS " : " cs ");
+    if (color.empty()) {
+      out += "0";
+    } else {
+      for (size_t i = 0; i < color.size(); ++i) {
+        if (i) {
+          out += ' ';
+        }
+        out += Fmt(color[i]);
+      }
+    }
+    out += stroking ? " SCN" : " scn";
   } else {
-    out += Fmt(color[0]) + " " + Fmt(color[1]) + " " + Fmt(color[2]) + " rg";
+    const double r = color.size() > 0 ? color[0] : 0.0;
+    const double g = color.size() > 1 ? color[1] : 0.0;
+    const double b = color.size() > 2 ? color[2] : 0.0;
+    out += Fmt(r) + " " + Fmt(g) + " " + Fmt(b) + (stroking ? " RG" : " rg");
   }
   return out;
 }
@@ -8269,11 +8343,25 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                   out_stream += "/" + gs_name + " gs ";
                 }
               }
-              out_stream += EmitColor(tr.space, tr.color, tr_sp_ref) +
-                            " BT /" + tr.font_name + " " + Fmt(tr.font_size) +
+              const bool strokes_text =
+                  (tr.text_rendering_mode == 1 || tr.text_rendering_mode == 2 ||
+                   tr.text_rendering_mode == 5 || tr.text_rendering_mode == 6);
+              out_stream += EmitColor(tr.space, tr.color, tr_sp_ref);
+              if (strokes_text) {
+                const std::string tr_stroke_sp_ref =
+                    !tr.stroke_cs_res_name.empty() ? tr.stroke_cs_res_name
+                                                    : tr.stroke_spot;
+                out_stream += " " + Fmt(tr.line_width) + " w " +
+                              EmitColor(tr.stroke_space, tr.stroke_color,
+                                        tr_stroke_sp_ref, true);
+              }
+              out_stream += " BT /" + tr.font_name + " " + Fmt(tr.font_size) +
                             " Tf " + Fmt(tr.tm[0]) + " " + Fmt(tr.tm[1]) + " " +
                             Fmt(tr.tm[2]) + " " + Fmt(tr.tm[3]) + " " +
                             Fmt(tr.tm[4]) + " " + Fmt(tr.tm[5]) + " Tm ";
+              if (tr.text_rendering_mode != 0) {
+                out_stream += std::to_string(tr.text_rendering_mode) + " Tr ";
+              }
               if (!tr.raw_show.empty()) {
                 out_stream += tr.raw_show + " TJ";
               } else if (tr.hex_glyphs) {

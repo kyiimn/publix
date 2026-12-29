@@ -653,3 +653,32 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | `@publix/imaging` typecheck | `cd packages/imaging && pnpm typecheck` | ✅ exit 0 |
 | CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
 | `dist/` 검증 | `test ! -d packages/layout-element/dist` | ⚠️ 로컬에 이전 단계 잔존 ignored `dist/`(2026-12-28 07:20)가 남아 있어 해당 명령은 로컬에서 실패. Patch 8.1에서 생성·수정·커밋하지 않았고 `git ls-files packages/layout-element/dist` 0건·클린 체크아웃/아카이브에는 부재. 삭제는 승인 없이 수행하지 않음 |
+
+### 6.15 별색 교차 검증 Patch 8.2 로그 — 2026122906 (WU-P8.2-04~06)
+
+> **기준 커밋:** Patch 8.2 시작 메인 `04d06f29` / 서브모듈 `a50b0ff` → Layout 서브모듈 `c1f4b4a`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8.2-04 (LOW) | ✅ 완료 | `pdf_rewriter.cpp` `InterpResult::TextRun`에 `text_rendering_mode`·`line_width`·`stroke_space`·`stroke_color`·`stroke_spot`·`stroke_cs_res_name`을 추가하고 `flush_text_run`에서 `Tr` 1/2/5/6의 stroke 상태를 캡처. `Gs`에 `stroke_cs_res_name`을 추가해 `CS` 리소스 키를 보존하고, DeviceN `SCN`의 모든 수치 성분을 캡처. `EmitColor`에 `stroking` 기본 인자와 다채널 DeviceN 전체 성분 방출을 추가하고, 부분 래스터 text 재방출에서 stroke인 경우 `Fmt(line_width) w` + `EmitColor(..., true)`를, `text_rendering_mode != 0`이면 `N Tr`을 방출. `pdf_rewriter_test.cpp`에 Tr 1/2/5/6 캡처·선 두께/CMYK stroke·`EmitColor` CMYK/Gray/DeviceN stroking 회귀 테스트 추가. audit 체크 40에 `1.5 w 0 1 0 0 K` 보존 검증 추가. |
+| WU-P8.2-05 (LOW) | ✅ 완료 | `ValidateContentStreamInlineImages`의 BI 딕셔너리에서 `/F`/`/Filter` 값을 스캔해 `AHx`/`ASCIIHexDecode`/`A85`/`ASCII85Decode` 포함 시 `has_ascii_filter` 설정. `ID` 뒤 whitespace는 항상 1바이트만 소비하고, ASCII 필터인 경우에만 `\r\n` 2바이트를 소비하도록 ISO 32000-1 §8.9.7에 맞춰 수정. `pdf_rewriter_test.cpp`에 `ID\r\n` + 첫 payload `0x0A` 2바이트 그레이 이미지(`\xFF`) + 후속 불법 RGB 이미지 검증, 공백 분리 케이스, 일반 비압축 이미지, ASCIIHexDecode CRLF 회귀 테스트 추가. |
+| WU-P8.2-06 (LOW) | ✅ 완료 | `audit_fixes_regression.py` 체크 40을 `q /<gs_name> gs ... 2/5 Tr ... (TR2/TR5) Tj` 캡처 방식으로 정밀화하고, 페이지 `/Resources` → `/ExtGState`에서 캡처한 gs 이름의 엔트리를 직접 조회(QDF 인라인 dictionary 및 간접 `N 0 R` 모두 지원)해 해당 ExtGState 본문에 `/op false`, `/OP true`, `/OPM 1`이 모두 존재하는지 단언. 입력 `s40`에 명시적 `1.5 w 0 1 0 0 K`를 추가하고 재방출 스트림 보존도 함께 검증. |
+
+#### 6.15.1 검증 결과 (PDF Renderer / Flatten)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ 일반 빌드·단위 테스트 | `cmake --build packages/pdf-flatten/build` / `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **13/13 passed** |
+| C++ ASan/UBSan 빌드 | `cmake -S packages/pdf-flatten -B packages/pdf-flatten/build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"` / `cmake --build ... --target pdf_rewriter_test flatten-pdf -j` | ✅ 빌드 성공 (계획서의 CMake target `pdf_flatten`은 존재하지 않아 실제 target `flatten-pdf` 사용) |
+| C++ ASan/UBSan 테스트 | `ASAN_OPTIONS=detect_leaks=1 ./packages/pdf-flatten/build-asan/pdf_rewriter_test` | ✅ **PASS** (sanitizer error 0) |
+| ASan audit | `ASAN_OPTIONS=detect_leaks=1 python3 packages/pdf-flatten/test/audit_fixes_regression.py packages/pdf-flatten/build-asan/flatten-pdf` | ✅ **41/41 audit checks PASS** |
+| 일반 audit | `python3 packages/pdf-flatten/test/audit_fixes_regression.py packages/pdf-flatten/build/flatten-pdf` | ✅ **41/41 checks PASS** (체크 40 WU-P8.2-04/06 정밀화 포함) |
+| `pdfx1a_regression.py` | `bash packages/pdf-flatten/test/run-tests.sh` 내 실행 | ✅ `WU-13 PDF/X-1a 20-SCENARIO REGRESSION: ALL PASSED` |
+| `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
+| ASan 빌드 디렉터리 정리 | `rm -rf packages/pdf-flatten/build-asan` | ✅ 제거 완료 |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 967 passed · 1 skipped** |
+| `@publix/imaging` 테스트 | `pnpm --filter @publix/imaging test` | ⚠️ **505 passed · 7 failed / 512 tests** — 미변경 `icc-transform.test.ts` 기존 환경 의존 failure |
+| `@publix/imaging` typecheck | `pnpm --filter @publix/imaging typecheck` | ✅ exit 0 |
+| `@publix/pdf-renderer` typecheck | `pnpm --filter @publix/pdf-renderer typecheck` | ⚠️ **미검증(차단)** — 기존 ignored `packages/layout-element/dist` stale 타입 누락으로 84 errors(본 패치 변경 파일 신규 오류 0) |
+| CTS 무변경 | `git diff --name-only 8f254e7..HEAD -- apps/cts packages/cts` | ✅ 0줄 |
+| `dist/` 검증 | `test ! -d packages/layout-element/dist` | ⚠️ 로컬 기존 ignored `dist/` 잔존으로 실패(본 패치 생성·수정·커밋 0; `git ls-files` 및 `git archive` 부재 확인) |
