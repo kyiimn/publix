@@ -10,8 +10,8 @@
  * @module pdf/spot-color-space
  */
 
-import { PDFArray, PDFDict, PDFName } from 'pdf-lib';
-import type { PDFDocument, PDFPage, PDFRef } from 'pdf-lib';
+import { PDFArray, PDFDict, PDFName, PDFRef } from 'pdf-lib';
+import type { PDFDocument, PDFPage } from 'pdf-lib';
 import {
   MAX_DEVICEN_CHANNELS,
   MAX_PDF_NAME_ENCODED_BYTES,
@@ -398,7 +398,9 @@ const assertValidAlternateModel = (
     );
   }
   if (profile === 'pdfx1a' && model !== 'cmyk') {
-    throw new Error(`${context} Lab alternate is forbidden in PDF/X-1a mode (ISO 15930-1 §6.3.3)`);
+    throw new Error(
+      `${context} PDF/X-1a Separation alternate space cannot be Lab; convert via ICC to DeviceCMYK first (ISO 15930-1 §6.3.3)`,
+    );
   }
 };
 
@@ -728,11 +730,7 @@ export const createPdfColorSpaceFactory = (
   const assertSeparationCompatible = (def: PdfSeparationDefinition): string => {
     validateSpotColorantName(def.spotName, 'Separation');
     validateSpotMetadata(def.solidity, def.inkType, `Separation "${def.spotName}"`);
-    if (profile === 'pdfx1a' && def.alternate.model === 'lab') {
-      throw new Error(
-        'PDF/X-1a Separation alternate space cannot be Lab; convert via ICC to DeviceCMYK first',
-      );
-    }
+    assertValidAlternateModel(def.alternate, `Separation "${def.spotName}"`, profile);
     const signature = separationSignature(def, profile);
     const existing = separations.get(def.spotName);
     if (existing !== undefined && existing.signature !== signature) {
@@ -1028,7 +1026,18 @@ const clonePdfDictShallow = (doc: PDFDocument, source: PDFDict): PDFDict => {
 const getOrCreateLocalResources = (page: PDFPage): PDFDict => {
   const own = page.node.get(PDFName.Resources);
   if (own !== undefined) {
-    return page.doc.context.lookup(own, PDFDict);
+    const resolved = page.doc.context.lookup(own, PDFDict);
+    if (!(own instanceof PDFRef)) {
+      return resolved;
+    }
+    // 간접 PDFRef는 다른 페이지와 공유될 수 있으므로 페이지 로컬 직접 PDFDict로 복제한다.
+    const fresh = clonePdfDictShallow(page.doc, resolved);
+    const sharedCs = resolved.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
+    if (sharedCs !== undefined) {
+      fresh.set(PDFName.of('ColorSpace'), clonePdfDictShallow(page.doc, sharedCs));
+    }
+    page.node.set(PDFName.Resources, fresh);
+    return fresh;
   }
   const inherited = page.node.Resources();
   const fresh = PDFDict.withContext(page.doc.context);
@@ -1078,20 +1087,23 @@ export const createPdfColorSpaceRegistry = (
   const separationKeys = new Map<string, PDFName>();
   const deviceNKeys = new Map<string, PDFName>();
   const registryProfile: PdfSpotProfile = factory.defaultOptions.profile ?? "pdfx4";
-  let localColorSpaceDict: PDFDict | undefined;
 
   const getColorSpaceDict = (): PDFDict => {
-    if (localColorSpaceDict !== undefined) return localColorSpaceDict;
     const resources = getOrCreateLocalResources(page);
-    const existing = resources.lookupMaybe(PDFName.of('ColorSpace'), PDFDict);
-    if (existing !== undefined) {
-      localColorSpaceDict = clonePdfDictShallow(page.doc, existing);
-      resources.set(PDFName.of('ColorSpace'), localColorSpaceDict);
-      return localColorSpaceDict;
+    const rawCs = resources.get(PDFName.of('ColorSpace'));
+    if (rawCs instanceof PDFDict) {
+      return rawCs;
+    }
+    if (rawCs !== undefined) {
+      const resolved = page.doc.context.lookupMaybe(rawCs, PDFDict);
+      if (resolved !== undefined) {
+        const cloned = clonePdfDictShallow(page.doc, resolved);
+        resources.set(PDFName.of('ColorSpace'), cloned);
+        return cloned;
+      }
     }
     const fresh = PDFDict.withContext(page.doc.context);
     resources.set(PDFName.of('ColorSpace'), fresh);
-    localColorSpaceDict = fresh;
     return fresh;
   };
 

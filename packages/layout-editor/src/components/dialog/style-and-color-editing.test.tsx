@@ -21,13 +21,16 @@ const renderWithProviders = (
   docColors: CMYKColorSet = { K100: { c: 0, m: 0, y: 0, k: 255 } },
   docStyles: NamedStyleDefinition[] = [{ name: '본문', textStyle: { fontSize: 4 } }],
 ): ReturnType<typeof render> => {
-  const colorOptions = Object.entries(docColors).map(([name, c]) => ({
-    name,
-    cyan: c.c,
-    magenta: c.m,
-    yellow: c.y,
-    black: c.k,
-  }));
+  const colorOptions = Object.entries(docColors).map(([name, c]) => {
+    const cmyk = 'kind' in c ? (c.kind === 'base' ? c.cmyk : undefined) : c;
+    return {
+      name,
+      cyan: cmyk?.c ?? 0,
+      magenta: cmyk?.m ?? 0,
+      yellow: cmyk?.y ?? 0,
+      black: cmyk?.k ?? 0,
+    };
+  });
   return render(
     <TooltipProvider>
       <UnitProvider companyUid="test-company">

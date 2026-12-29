@@ -6,10 +6,12 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cmykByteToPercent, type CMYKColor, type LabColor } from '@publix/core';
 import {
   IccTransformError,
+  buildCmykCacheKey,
   clearIccTransformCache,
   decodeLabOutput,
   encodeLabInput,
   parseMagickVersionInfo,
+  setCachedValue,
   transformCmykToLabWithIcc,
   transformLabPlanesToCmykWithIcc,
   transformLabToCmykWithIcc,
@@ -706,5 +708,21 @@ describe('blackPointCompensation propagation and cache keys', () => {
         ISOCOATED_ICC,
       ),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
+
+  it('quantizes CMYK cache keys and preserves oldest entry on existing-key overwrite (P24.1-T05)', async () => {
+    const keyA = buildCmykCacheKey('pid', 'relative', true, { c: 100, m: 0, y: 0, k: 0 });
+    const keyB = buildCmykCacheKey('pid', 'relative', true, { c: 100.0001, m: 0, y: 0, k: 0 });
+    expect(keyA).toBe(keyB);
+
+    const cache = new Map<string, number>();
+    for (let i = 0; i < 10_000; i += 1) {
+      setCachedValue(cache, `k${i}`, i);
+    }
+    expect(cache.size).toBe(10_000);
+    setCachedValue(cache, 'k500', 999_999);
+    expect(cache.size).toBe(10_000);
+    expect(cache.has('k0')).toBe(true);
+    expect(cache.get('k500')).toBe(999_999);
   });
 });

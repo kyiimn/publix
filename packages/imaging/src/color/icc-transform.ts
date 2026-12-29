@@ -354,14 +354,7 @@ const buildLabCacheKey = (
 };
 
 /**
- * Builds the cache key for CMYK→Lab entries.
- *
- * @param profileId - ICC Profile ID.
- * @param intent - Normalized rendering intent.
- * @param bpc - Whether black-point compensation is enabled.
- * @param cmyk - Input CMYK color.
- * @returns Cache key.
- * @throws This function does not throw.
+ * Resolves the temporary directory synchronously using `PUBLIX_TEMP_DIR` or `os.tmpdir()`.
  */
 const getTempDirSync = (): string => {
   const env = process.env['PUBLIX_TEMP_DIR'];
@@ -371,7 +364,18 @@ const getTempDirSync = (): string => {
   return tmpdir();
 };
 
-const buildCmykCacheKey = (
+/**
+ * Builds the cache key for CMYK→Lab entries.
+ *
+ * @param profileId - ICC Profile ID.
+ * @param intent - Normalized rendering intent.
+ * @param bpc - Whether black-point compensation is enabled.
+ * @param cmyk - Input CMYK color.
+ * @returns Cache key.
+ * @throws This function does not throw.
+ */
+/** @internal Exported for Patch 24.1 unit testing of quantized cache keys. */
+export const buildCmykCacheKey = (
   profileId: string,
   intent: IccTransformIntent,
   bpc: boolean,
@@ -388,7 +392,8 @@ const buildCmykCacheKey = (
  * @returns This function does not return a value.
  * @throws This function does not throw.
  */
-const setCachedValue = <T>(cache: Map<string, T>, key: string, value: T): void => {
+/** @internal Exported for Patch 24.1 unit testing of FIFO overwrite semantics. */
+export const setCachedValue = <T>(cache: Map<string, T>, key: string, value: T): void => {
   if (!cache.has(key) && cache.size >= MAX_CACHE_ENTRIES) {
     const oldest = cache.keys().next();
     if (!oldest.done) {
@@ -985,6 +990,10 @@ const runLabToCmykBatch = (
  * are cached by `(profileId, intent, bpc1|bpc0, round(L*1e6), round(a*1e6), round(b*1e6))`
  * up to 10,000 entries. Never falls back to an approximate formula on failure.
  *
+ * Precision note: On `q16-integer` ImageMagick builds (`LAB_CHROMA_SCALE = 255`,
+ * `chromaOffset = 0.5`), `a*, b* ∈ [-128, -127.5)` clamps to `-127.5` (max `Δ = +0.5`);
+ * `hdri-float` builds transmit the full `[-128, 127]` range losslessly.
+ *
  * @param labs - Lab colors to convert.
  * @param iccProfilePath - Path to a CMYK `prtr` ICC profile (e.g., ISOcoated_v2_eci.icc).
  * @param options - Optional rendering intent (`'relative'` default).
@@ -1497,6 +1506,10 @@ export const transformRgbPlanesToCmykWithIcc = async (
  * L = lv/255·100, a = av−128, b = bv−128. The Lab samples use the same
  * build-dependent raw Lab transport as {@link transformLabToCmykWithIcc}
  * and are converted to the destination CMYK `prtr` profile.
+ *
+ * Precision note: 16-bit Lab planes decode to `[-128, +127.99609375]` and are
+ * clamped to `[-128, 127]` (max `Δ = -0.996` at upper bound); on `q16-integer`
+ * builds `a*, b* ∈ [-128, -127.5)` also clamps to `-127.5`.
  *
  * @param planes - Planar Lab samples (all same depth/length).
  * @param width - Image width in pixels.

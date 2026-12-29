@@ -1157,3 +1157,18 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 24 대상 10개 테스트 파일 **10/10 files (267/267 tests) PASS**.
 * **블로커(빌드 승인 필요)**: `@publix/pdf-renderer` `tsc --noEmit`는 `packages/layout-element/dist/types/style/color.type.d.ts`의 구형 `BaseColorSwatch` 타입 불일치 5건으로 미통과(`P24-T06` 후속 동기화·리빌드 필요).
 
+---
+
+## Patch 24.1 검증/패치 로그 (2026-12-30)
+
+* `P24.1-T01` (High): `packages/imaging/src/pdf/spot-color-space.ts` — 간접 `PDFRef` `/Resources` 로컬 복제 및 `getColorSpaceDict` 캐시 제거로 다중 레지스트리 `/ColorSpace` 고아화 차단.
+* `P24.1-T02` (High): `assertSeparationCompatible` 진입부에 `assertValidAlternateModel` 적용.
+* `P24.1-T03` (Medium): `icc-profile.ts` `mAB `/`mBA ` CLUT 본체 크기, `mluc` 레코드-문자열 겹침, `mft1`/`mft2` 채널/gridPoints(`>=2`) 검증 추가.
+* `P24.1-T04` (Medium/Low): `icc-transform.ts` `getTempDirSync` JSDoc 분리 복구 및 Q16/16-bit Lab 클램핑 한계 JSDoc 명시.
+* `P24.1-T05` (Medium): `icc-transform.test.ts` 양자화 캐시 키 및 FIFO 포화 덮어쓰기 회귀 테스트 추가.
+* `P24.1-T07` (Critical): `packages/layout-element` `BaseColorSwatch` 판별 유니온 동기화 + `dist/` 리빌드로 `@publix/pdf-renderer` `tsc --noEmit` 5건 전부 해소.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 24.1 대상 10개 테스트 파일 **10/10 files (269/269 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+

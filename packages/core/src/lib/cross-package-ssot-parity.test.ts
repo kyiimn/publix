@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  MAX_PDF_NAME_ENCODED_BYTES,
+  PDF_NAME_DELIMITER_BYTES,
+  PDF_PROCESS_COLORANT_NAMES,
+  PDF_PROCESS_COLORANT_ORDER,
   SYSTEM_SWATCH_REGISTRATION,
   createDefaultSystemSwatches,
   isLegacyCmykColor,
@@ -284,6 +288,19 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     for (const input of outOfRangeCmykInputs) {
       expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
       expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+    }
+  });
+
+  it('exports canonical PDF Name and process colorant SSOT constants (P24-T09 / P24.1-T06)', () => {
+    expect(MAX_PDF_NAME_ENCODED_BYTES).toBe(127);
+    expect([...PDF_PROCESS_COLORANT_ORDER]).toEqual(['Cyan', 'Magenta', 'Yellow', 'Black']);
+    expect(PDF_PROCESS_COLORANT_NAMES.size).toBe(PDF_PROCESS_COLORANT_ORDER.length);
+    for (const name of PDF_PROCESS_COLORANT_ORDER) {
+      expect(PDF_PROCESS_COLORANT_NAMES.has(name)).toBe(true);
+    }
+    expect(PDF_NAME_DELIMITER_BYTES.size).toBe(11);
+    for (const ch of ['#', '%', '(', ')', '/', '<', '>', '[', ']', '{', '}']) {
+      expect(PDF_NAME_DELIMITER_BYTES.has(ch.charCodeAt(0))).toBe(true);
     }
   });
 });

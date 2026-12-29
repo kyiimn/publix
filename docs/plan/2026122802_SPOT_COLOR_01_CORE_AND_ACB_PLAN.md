@@ -1003,3 +1003,28 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/dto`: `tsc --noEmit` **PASS**.
 * `@publix/dtp-api`: `tsc --noEmit` **PASS**.
 * **블로커(빌드 승인 필요)**: `@publix/pdf-renderer` (5 TS errors) 및 `@publix/layout-editor` (21 TS errors)는 `P24-T06`(`BaseColorSwatch` 판별 유니온) 도입에 따라 `packages/layout-element/dist/types/style/color.type.d.ts`의 구형 `BaseColorSwatch` 타입과 불일치하여 발생. `packages/layout-element` 타입 동기화 + `dist/` 리빌드 승인 후 해소 필요(`AGENTS.md` 규칙상 미수행).
+
+---
+
+## Patch 24.1 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `93c2bb64`, `packages/layout-element` 서브모듈 `40debcb`
+* **대상**: `packages/layout-element` 서브모듈(`src/types/style/color.type.ts`, `src/engine/color-references.ts`, `src/engine/color-resolver.ts`, `dist/` 리빌드), `@publix/core`, `@publix/imaging`, `@publix/pdf-renderer`, `@publix/layout-editor`
+
+### 적용 내역 (`P24.1-T01` ~ `P24.1-T08`)
+* `P24.1-T01` (High): `packages/imaging/src/pdf/spot-color-space.ts` — `PDFRef` 값 import 전환, `getOrCreateLocalResources`에서 간접 `PDFRef` `/Resources` 페이지 로컬 복제, `getColorSpaceDict` `localColorSpaceDict` 캐시 제거로 동일 페이지 다중 레지스트리 `/ColorSpace` 고아화 차단.
+* `P24.1-T02` (High): `spot-color-space.ts` — `assertSeparationCompatible` 진입부에 `assertValidAlternateModel` 적용(`pdfx1a` 에러 메시지 기존 정규식 호환 유지).
+* `P24.1-T03` (Medium): `packages/imaging/src/color/icc-profile.ts` — `mAB `/`mBA ` CLUT 데이터 본체 크기, `mluc` 레코드-문자열 겹침(`strOffset >= recordsEnd`), `mft1`/`mft2` 채널/gridPoints(`>=2`) 검증 추가. `icc-profile.test.ts` `buildSyntheticIcc` 정합 갱신 및 실제 번들 프로파일 4종(`WAN-IFRAnewspaper26v5.icc` 포함) 검증 추가.
+* `P24.1-T04` (Medium/Low): `packages/imaging/src/color/icc-transform.ts` — `getTempDirSync` 자체 JSDoc 분리 복구, `transformLabToCmykWithIcc`/`transformLabPlanesToCmykWithIcc` Q16/16-bit Lab 클램핑 한계 JSDoc 명시.
+* `P24.1-T05` (Medium): `packages/imaging/src/color/icc-transform.test.ts` — `@internal` export `buildCmykCacheKey`/`setCachedValue` 기반 양자화 캐시 키 동등성 및 FIFO 포화 덮어쓰기 회귀 테스트 추가.
+* `P24.1-T06` (Medium): `packages/core/src/lib/cross-package-ssot-parity.test.ts` — `MAX_PDF_NAME_ENCODED_BYTES`, `PDF_NAME_DELIMITER_BYTES`, `PDF_PROCESS_COLORANT_NAMES`, `PDF_PROCESS_COLORANT_ORDER` 패리티 단언 추가.
+* `P24.1-T07` (Critical): `packages/layout-element`의 `BaseColorSwatch`를 `colorModel` 판별 유니온으로 동기화, `color-references.ts`/`color-resolver.ts` 가드 보강, `dist/` 리빌드 및 `dist stamp` 갱신 완료. `packages/layout-editor` 스와치 테스트 2곳 타입 내로잉 보강.
+
+### 검증 결과 (`P24.1-T08`)
+* `packages/layout-element`: `tsc --noEmit` **PASS**, `build` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (143/143 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 24.1 대상 10개 테스트 파일 **10/10 files (269/269 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS** (기존 5 TS errors 전부 해소).
+* `@publix/dto`: `tsc --noEmit` **PASS**.
+* `@publix/dtp-api`: `tsc --noEmit` **PASS**.
+* `@publix/layout-editor`: 스와치 관련 20개 TS errors 전부 해소. 기존 범위 외 오류 1건(`src/components/text-style/text-style.ts:94` `DEFAULT_TEXT_STYLE_SETTING` 필드 누락)만 잔존.

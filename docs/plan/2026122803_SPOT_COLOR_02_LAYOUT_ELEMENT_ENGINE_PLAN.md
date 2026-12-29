@@ -832,3 +832,13 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **서브모듈 상태**: Patch 24는 `publix` 메인 저장소(`@publix/core`, `@publix/imaging`, `@publix/pdf-renderer`) 및 `docs/plan` 대상이며, `packages/layout-element` 서브모듈(`40debcb`)은 미수정.
 * **후속 동기화 필요(블로커 보고)**: `@publix/core`의 `P24-T06`(`BaseColorSwatch` `colorModel` 판별 유니온) 변경으로 인해 `packages/layout-element/src/types/style/color.type.ts` 동기화 및 `dist/` 리빌드가 선행되어야 `@publix/pdf-renderer`(5건)·`@publix/layout-editor`(21건) 타입 불일치가 해소됨. (빌드 승인 전 미수행.)
+
+---
+
+## Patch 24.1 검증/패치 로그 (2026-12-30)
+
+* `P24.1-T07`:
+  * `src/types/style/color.type.ts`: `BaseColorSwatch`를 `@publix/core`와 동일한 `colorModel` 판별 유니온으로 동기화.
+  * `src/engine/color-references.ts` (`decomposeProcessSwatch`): `if (swatch.cmyk === undefined) return [];` 가드 추가.
+  * `src/engine/color-resolver.ts` (`sanitizeSwatchForSerialization`): `if (validCmyk && entry.cmyk !== undefined)` 가드 추가.
+* 검증 결과: `tsc --noEmit` **PASS**, `build` (`dist stamp` 갱신) **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.

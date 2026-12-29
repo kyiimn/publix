@@ -51,12 +51,12 @@ const buildSyntheticIcc = (options: {
     if (typeSig === 'mft1') {
       const inCh = sig.startsWith('B2A') ? pcsCh : dataCh;
       const outCh = sig.startsWith('B2A') ? dataCh : pcsCh;
-      return align4(48 + 256 * inCh + 256 * outCh);
+      return align4(48 + 256 * inCh + Math.pow(2, inCh) * outCh + 256 * outCh);
     }
     if (typeSig === 'mft2') {
       const inCh = sig.startsWith('B2A') ? pcsCh : dataCh;
       const outCh = sig.startsWith('B2A') ? dataCh : pcsCh;
-      return align4(52 + 2 * 2 * inCh + 2 * 2 * outCh);
+      return align4(52 + 2 * 2 * inCh + 2 * Math.pow(2, inCh) * outCh + 2 * 2 * outCh);
     }
     if (typeSig === 'mAB ' || typeSig === 'mBA ') return 32;
     return 16;
@@ -94,6 +94,9 @@ const buildSyntheticIcc = (options: {
       } else {
         bytes[cursor + 8] = pcsCh;
         bytes[cursor + 9] = dataCh;
+      }
+      if (entry.typeSig === 'mft1' || entry.typeSig === 'mft2') {
+        bytes[cursor + 10] = 2;
       }
       if (entry.typeSig === 'mft2' && entry.length >= 52) {
         view.setUint16(cursor + 48, 2, false);
@@ -995,8 +998,13 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
   });
 
   it('validates internal mAB/mBA, mluc, mft1/mft2 tag bounds and accepts real profiles (P24-T12)', () => {
-    // Real bundled profiles must all pass
-    for (const file of ['ISOcoated_v2_eci.icc', 'JapanColor2001Coated.icc', 'WAN-IFRAnewspaper26v5_gr.icc']) {
+    // Real bundled profiles (all 4) must pass
+    for (const file of [
+      'ISOcoated_v2_eci.icc',
+      'JapanColor2001Coated.icc',
+      'WAN-IFRAnewspaper26v5.icc',
+      'WAN-IFRAnewspaper26v5_gr.icc',
+    ]) {
       expect(() => inspectIccProfile(readIcc(file))).not.toThrow();
     }
 
@@ -1028,8 +1036,8 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         { sig: 'desc', typeSig: 'mluc', payloadLength: 24 },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
-        { sig: 'A2B0', typeSig: 'mft2', payloadLength: 60 },
-        { sig: 'B2A0', typeSig: 'mft2', payloadLength: 60 },
+        { sig: 'A2B0', typeSig: 'mft2' },
+        { sig: 'B2A0', typeSig: 'mft2' },
       ],
     });
     const mlucView = new DataView(badMluc.buffer);
@@ -1038,5 +1046,87 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     mlucView.setUint32(descOff + 8, 100, false);
     mlucView.setUint32(descOff + 12, 12, false);
     expect(() => inspectIccProfile(badMluc)).toThrow(/mluc.*record table/);
+
+    // P24.1-T03: mluc string overlapping record table
+    const overlapMluc = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft2' },
+        { sig: 'B2A0', typeSig: 'mft2' },
+      ],
+    });
+    const overlapView = new DataView(overlapMluc.buffer);
+    const overlapDescIdx = findTagRecordIndex(overlapMluc, 'desc');
+    const overlapDescOff = overlapView.getUint32(128 + 4 + overlapDescIdx * 12 + 4, false);
+    overlapView.setUint32(overlapDescOff + 8, 1, false);
+    overlapView.setUint32(overlapDescOff + 12, 12, false);
+    overlapView.setUint32(overlapDescOff + 20, 4, false);
+    overlapView.setUint32(overlapDescOff + 24, 8, false);
+    expect(() => inspectIccProfile(overlapMluc)).toThrow(/overlaps record table/);
+
+    // P24.1-T03: mft1/mft2 gridPoints overflow and gridPoints=0
+    for (const lutType of ['mft1', 'mft2'] as const) {
+      const badLut = buildSyntheticIcc({
+        deviceClass: 'prtr',
+        colorSpace: 'CMYK',
+        pcs: 'Lab ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'A2B0', typeSig: lutType },
+          { sig: 'B2A0', typeSig: lutType },
+        ],
+      });
+      const lutIdx = findTagRecordIndex(badLut, 'A2B0');
+      const lutOff = new DataView(badLut.buffer).getUint32(128 + 4 + lutIdx * 12 + 4, false);
+      badLut[lutOff + 10] = 33;
+      expect(() => inspectIccProfile(badLut)).toThrow(/payload.*exceeds tag length/);
+    }
+    const zeroGridMft1 = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+      ],
+    });
+    const zgIdx = findTagRecordIndex(zeroGridMft1, 'A2B0');
+    const zgOff = new DataView(zeroGridMft1.buffer).getUint32(128 + 4 + zgIdx * 12 + 4, false);
+    zeroGridMft1[zgOff + 10] = 0;
+    expect(() => inspectIccProfile(zeroGridMft1)).toThrow(/invalid channels\/gridPoints/);
+
+    // P24.1-T03: mAB clut data body exceeding tag length
+    const badClutMab = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 64 },
+        { sig: 'B2A0', typeSig: 'mBA ', payloadLength: 64 },
+      ],
+    });
+    const cmView = new DataView(badClutMab.buffer);
+    const cmIdx = findTagRecordIndex(badClutMab, 'A2B0');
+    const cmOff = cmView.getUint32(128 + 4 + cmIdx * 12 + 4, false);
+    cmView.setUint32(cmOff + 24, 32, false); // clutOffset = 32
+    badClutMab[cmOff + 32] = 17;
+    badClutMab[cmOff + 33] = 17;
+    badClutMab[cmOff + 34] = 17;
+    badClutMab[cmOff + 35] = 17;
+    badClutMab[cmOff + 48] = 2; // precision = 2
+    expect(() => inspectIccProfile(badClutMab)).toThrow(/clut data.*exceeds tag length/);
   });
 });

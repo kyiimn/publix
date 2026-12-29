@@ -1507,4 +1507,70 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/unsupported alternate color model/);
   });
+
+  it('keeps multiple registries on the same page in sync and isolates indirect PDFRef /Resources (P24.1-T01, P24.1-T02)', async () => {
+    // Multiple registries on the same page must not orphan each other's ColorSpace dicts
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg1 = createPdfColorSpaceRegistry(page);
+    const reg2 = createPdfColorSpaceRegistry(page);
+    const k1 = reg1.registerSeparation({
+      spotName: 'SpotA',
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } },
+    });
+    const k2 = reg2.registerSeparation({
+      spotName: 'SpotB',
+      alternate: { model: 'cmyk', cmyk: { c: 255, m: 0, y: 0, k: 0 } },
+    });
+    const k3 = reg1.registerSeparation({
+      spotName: 'SpotC',
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 0, y: 255, k: 0 } },
+    });
+    const csDict = page.node.Resources()!.lookup(PDFName.of('ColorSpace'), PDFDict);
+    expect(csDict.has(k1)).toBe(true);
+    expect(csDict.has(k2)).toBe(true);
+    expect(csDict.has(k3)).toBe(true);
+
+    // Shared indirect PDFRef /Resources must be cloned per page
+    const doc2 = await PDFDocument.create();
+    const p1 = doc2.addPage([100, 100]);
+    const p2 = doc2.addPage([100, 100]);
+    const sharedResRef = doc2.context.register(
+      doc2.context.obj({
+        ColorSpace: doc2.context.obj({ CS0: PDFName.of('DeviceCMYK') }),
+      }),
+    );
+    p1.node.set(PDFName.Resources, sharedResRef);
+    p2.node.set(PDFName.Resources, sharedResRef);
+    const p1Key = createPdfColorSpaceRegistry(p1).registerSeparation({
+      spotName: 'SpotIso',
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } },
+    });
+    const p1Cs = p1.node.Resources()!.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const p2Cs = p2.node.Resources()!.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const origSharedCs = doc2.context.lookup(sharedResRef, PDFDict).lookup(PDFName.of('ColorSpace'), PDFDict);
+    expect(p1Cs.has(p1Key)).toBe(true);
+    expect(p2Cs.has(p1Key)).toBe(false);
+    expect(origSharedCs.has(p1Key)).toBe(false);
+
+    // P24.1-T02: assertSeparationCompatible rejects null/undefined/array/unsupported model cleanly
+    for (const profile of ['pdfx1a', 'pdfx4'] as const) {
+      const d = await PDFDocument.create();
+      const f = createPdfColorSpaceFactory(d, { profile });
+      for (const badAlt of [null, undefined, []]) {
+        expect(() =>
+          f.getSeparationRef({ spotName: 'S', alternate: badAlt as never }),
+        ).toThrow(/alternate must be a non-null object/);
+      }
+    }
+    const dConflict = await PDFDocument.create();
+    const fConflict = createPdfColorSpaceFactory(dConflict, { profile: 'pdfx4' });
+    fConflict.getSeparationRef({
+      spotName: 'SpotA',
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } },
+    });
+    expect(() =>
+      fConflict.getSeparationRef({ spotName: 'SpotA', alternate: { model: 'rgb' } as never }),
+    ).toThrow(/unsupported alternate color model/);
+  });
 });

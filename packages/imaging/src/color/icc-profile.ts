@@ -363,10 +363,34 @@ export const inspectIccProfile = (
               `ICC profile tag ${tagName} (${typeSig}) clut header exceeds tag length (${sub.offset + 20} > ${tag.length})`,
             );
           }
+          const inCh = bytes[tag.offset + 8] ?? 0;
+          const outCh = bytes[tag.offset + 9] ?? 0;
           const precision = bytes[tag.offset + sub.offset + 16] ?? 0;
           if (precision !== 1 && precision !== 2) {
             throw new Error(
               `ICC profile tag ${tagName} (${typeSig}) clut precision ${precision} is invalid (expected 1 or 2)`,
+            );
+          }
+          if (inCh < 1 || inCh > 16 || outCh < 1) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) invalid channel count (${inCh} -> ${outCh})`,
+            );
+          }
+          let clutEntries = 1;
+          for (let d = 0; d < inCh; d += 1) {
+            const gp = bytes[tag.offset + sub.offset + d] ?? 0;
+            if (gp < 1) {
+              throw new Error(
+                `ICC profile tag ${tagName} (${typeSig}) clut grid point[${d}] must be >= 1`,
+              );
+            }
+            clutEntries *= gp;
+            if (!Number.isSafeInteger(clutEntries)) break;
+          }
+          const clutBytes = 20 + clutEntries * outCh * precision;
+          if (!Number.isSafeInteger(clutEntries) || !Number.isSafeInteger(clutBytes) || sub.offset + clutBytes > tag.length) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) clut data (${sub.offset + clutBytes}) exceeds tag length ${tag.length}`,
             );
           }
         }
@@ -387,6 +411,11 @@ export const inspectIccProfile = (
         const recOff = tag.offset + 16 + r * recordSize;
         const strLen = view.getUint32(recOff + 4, false);
         const strOffset = view.getUint32(recOff + 8, false);
+        if (strLen > 0 && strOffset < recordsEnd) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
+          );
+        }
         if (!Number.isSafeInteger(strOffset + strLen) || strOffset + strLen > tag.length) {
           throw new Error(
             `ICC profile tag ${tagName} (mluc) record ${r} string [${strOffset}, ${strOffset + strLen}) exceeds tag length ${tag.length}`,
@@ -397,6 +426,11 @@ export const inspectIccProfile = (
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;
       const gridPoints = bytes[tag.offset + 10] ?? 0;
+      if (inCh < 1 || outCh < 1 || gridPoints < 2) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft1) invalid channels/gridPoints (${inCh}, ${outCh}, ${gridPoints})`,
+        );
+      }
       const clutEntries = Math.pow(gridPoints, inCh);
       const minPayload = 48 + 256 * inCh + clutEntries * outCh + 256 * outCh;
       if (!Number.isSafeInteger(clutEntries) || !Number.isSafeInteger(minPayload) || minPayload > tag.length) {
@@ -408,6 +442,11 @@ export const inspectIccProfile = (
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;
       const gridPoints = bytes[tag.offset + 10] ?? 0;
+      if (inCh < 1 || outCh < 1 || gridPoints < 2) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft2) invalid channels/gridPoints (${inCh}, ${outCh}, ${gridPoints})`,
+        );
+      }
       const inEnt = view.getUint16(tag.offset + 48, false);
       const outEnt = view.getUint16(tag.offset + 50, false);
       if (inEnt < 2 || inEnt > 4096 || outEnt < 2 || outEnt > 4096) {

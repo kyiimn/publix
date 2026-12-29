@@ -340,7 +340,7 @@ describe('applyStyleResources — host-wins 전면 교체 (T8)', () => {
     );
     expect(result.styles).toHaveLength(1);
     expect(result.styles?.[0]?.name).toBe('본문');
-    expect(result.colors?.K100?.k).toBe(255);
+    expect(result.colors?.K100).toEqual({ c: 0, m: 0, y: 0, k: 255 });
   });
 
   it('빈 배열/빈 객체는 키를 소거한다', () => {
