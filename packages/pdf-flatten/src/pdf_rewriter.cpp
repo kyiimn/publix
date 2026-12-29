@@ -2699,7 +2699,8 @@ struct InterpResult {
     std::vector<double> color;
     double alpha = 1.0;
     Blend blend = Blend::kNormal;
-    bool overprint = false;
+    bool fill_overprint = false;
+    bool stroke_overprint = false;
     int overprint_mode = 0;
     std::string cs_res_name;  // resource key (e.g. "CS1") for DeviceN emission
     std::vector<ClipLayer> clips;
@@ -3019,12 +3020,15 @@ InterpResult InterpretContent(
     tr.space = g.space;
     tr.color = g.color;
     tr.alpha = g.alpha;
-    tr.overprint =
-        g.overprint ||
-        ((g.text_rendering_mode == 1 || g.text_rendering_mode == 2) &&
-         g.stroke_overprint);
+    const int trm = g.text_rendering_mode;
+    const bool fills_text =
+        (trm == 0 || trm == 2 || trm == 4 || trm == 6);
+    const bool strokes_text =
+        (trm == 1 || trm == 2 || trm == 5 || trm == 6);
+    tr.fill_overprint = fills_text && g.overprint;
+    tr.stroke_overprint = strokes_text && g.stroke_overprint;
     tr.overprint_mode = g.overprint_mode;
-    if (tr.overprint) {
+    if (tr.fill_overprint || tr.stroke_overprint) {
       r.has_overprint = true;
     }
     if (g.alpha < 1.0 || g.blend != Blend::kNormal) {
@@ -4385,15 +4389,19 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
                   }
                   return false;
                 }
-                if (Obj* base_obj = FindObj(objs, base_oid)) {
+                if (const Obj* base_obj = FindObj(objs, base_oid)) {
+                  const std::string base_dict = base_obj->dict;
                   std::string resolved_out;
                   if (!NormalizeInlineColorSpaces(
-                          base_obj->dict, objs, color_mgr, &resolved_out,
+                          base_dict, objs, color_mgr, &resolved_out,
                           error_out, depth + 1, visited_oids)) {
+                    visited_oids->erase(base_oid);
                     return false;
                   }
-                  if (resolved_out != base_obj->dict) {
-                    base_obj->dict = std::move(resolved_out);
+                  if (resolved_out != base_dict) {
+                    if (Obj* updated_base = FindObj(objs, base_oid)) {
+                      updated_base->dict = std::move(resolved_out);
+                    }
                   }
                 }
                 visited_oids->erase(base_oid);
@@ -4626,11 +4634,30 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
       continue;
     }
     const std::string token = read_token(&i);
+    if (token.empty()) {
+      ++i;
+      continue;
+    }
     if (token == "BI") {
       size_t p = i;
       bool saw_id = false;
       bool has_cs = false;
+      bool has_filter = false;
+      bool image_mask = false;
+      int64_t width = 0;
+      int64_t height = 0;
+      int64_t bpc = 0;
       std::string cs_value;
+      auto parse_nonneg_i64 = [](const std::string& raw, int64_t* out) {
+        if (raw.empty()) return;
+        char* end = nullptr;
+        errno = 0;
+        const long long value = std::strtoll(raw.c_str(), &end, 10);
+        if (errno == 0 && end != raw.c_str() && end != nullptr &&
+            *end == '\0' && value >= 0) {
+          *out = static_cast<int64_t>(value);
+        }
+      };
       while (p < stream.size()) {
         skip_ws_and_comments(&p);
         if (p >= stream.size()) break;
@@ -4638,25 +4665,36 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
           const std::string key = read_name_token(&p);
           skip_ws_and_comments(&p);
           if (p >= stream.size()) break;
-          if (key == "CS" || key == "ColorSpace") {
-            const size_t vs = p;
-            if (stream[p] == '/' ) {
-              read_name_token(&p);
-            } else {
-              const size_t ve = SkipPdfValue(stream, p);
-              if (ve > p) p = ve;
-            }
-            cs_value.assign(stream.substr(vs, p - vs));
-            has_cs = true;
-            continue;
-          }
-          if (stream[p] == '(' || stream[p] == '<' || stream[p] == '[') {
-            const size_t ve = SkipPdfValue(stream, p);
-            if (ve > p) p = ve;
-          } else if (stream[p] == '/') {
-            read_name_token(&p);
+          const size_t vs = p;
+          size_t ve = p;
+          if (stream[p] == '/') {
+            size_t tmp = p;
+            read_name_token(&tmp);
+            ve = tmp;
+          } else if (stream[p] == '(' || stream[p] == '<' ||
+                     stream[p] == '[') {
+            ve = SkipPdfValue(stream, p);
           } else {
-            read_token(&p);
+            size_t tmp = p;
+            read_token(&tmp);
+            ve = tmp;
+          }
+          if (ve <= vs) ve = std::min(stream.size(), vs + 1);
+          p = ve;
+          const std::string value(stream.substr(vs, ve - vs));
+          if (key == "CS" || key == "ColorSpace") {
+            cs_value = value;
+            has_cs = true;
+          } else if (key == "W" || key == "Width") {
+            parse_nonneg_i64(value, &width);
+          } else if (key == "H" || key == "Height") {
+            parse_nonneg_i64(value, &height);
+          } else if (key == "BPC" || key == "BitsPerComponent") {
+            parse_nonneg_i64(value, &bpc);
+          } else if (key == "IM" || key == "ImageMask") {
+            image_mask = (Trim(value) == "true");
+          } else if (key == "F" || key == "Filter") {
+            has_filter = true;
           }
           continue;
         }
@@ -4684,19 +4722,72 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
           ++p;
         }
       }
+      int comps = 0;
+      if (image_mask) {
+        comps = 1;
+        bpc = 1;
+      } else {
+        const std::string cs_trimmed = Trim(cs_value);
+        std::string cs_name;
+        if (!cs_trimmed.empty() && cs_trimmed[0] == '/') {
+          size_t cp = 0;
+          ReadColorSpaceNameToken(cs_trimmed, &cp, &cs_name);
+        } else if (!cs_trimmed.empty() && cs_trimmed[0] == '[') {
+          size_t cp = SkipPdfSpacesAndComments(cs_trimmed, 1);
+          ReadColorSpaceNameToken(cs_trimmed, &cp, &cs_name);
+        }
+        if (cs_name == "G" || cs_name == "DeviceGray" || cs_name == "I" ||
+            cs_name == "Indexed") {
+          comps = 1;
+        } else if (cs_name == "CMYK" || cs_name == "DeviceCMYK") {
+          comps = 4;
+        }
+        if (bpc <= 0) bpc = 8;
+      }
+      bool payload_pre_skipped = false;
+      if (!has_filter && width > 0 && height > 0 && bpc > 0 && comps > 0 &&
+          p <= stream.size()) {
+        const uint64_t uw = static_cast<uint64_t>(width);
+        const uint64_t uh = static_cast<uint64_t>(height);
+        const uint64_t ub = static_cast<uint64_t>(bpc);
+        const uint64_t uc = static_cast<uint64_t>(comps);
+        if (uw <= UINT64_MAX / uc) {
+          const uint64_t pixels_per_row = uw * uc;
+          if (pixels_per_row <= UINT64_MAX / ub) {
+            const uint64_t row_bits = pixels_per_row * ub;
+            if (row_bits <= UINT64_MAX - 7ULL) {
+              const uint64_t row_bytes = (row_bits + 7ULL) / 8ULL;
+              if (uh == 0 || row_bytes <= UINT64_MAX / uh) {
+                const uint64_t min_payload_bytes = row_bytes * uh;
+                if (min_payload_bytes <= stream.size() - p) {
+                  p += static_cast<size_t>(min_payload_bytes);
+                  payload_pre_skipped = true;
+                }
+              }
+            }
+          }
+        }
+      }
       bool found_ei = false;
-      while (p < stream.size()) {
+      auto is_ei_at = [&](size_t q) -> bool {
+        return q + 1 < stream.size() && stream[q] == 'E' &&
+               stream[q + 1] == 'I' &&
+               (q + 2 == stream.size() ||
+                IsPdfSpace(static_cast<unsigned char>(stream[q + 2])) ||
+                IsPdfBoundary(static_cast<unsigned char>(stream[q + 2])));
+      };
+      if (payload_pre_skipped && is_ei_at(p)) {
+        p += 2;
+        found_ei = true;
+      }
+      while (!found_ei && p < stream.size()) {
         if (IsPdfSpace(static_cast<unsigned char>(stream[p]))) {
           size_t q = p;
           while (q < stream.size() &&
                  IsPdfSpace(static_cast<unsigned char>(stream[q]))) {
             ++q;
           }
-          if (q + 1 < stream.size() && stream[q] == 'E' &&
-              stream[q + 1] == 'I' &&
-              (q + 2 == stream.size() ||
-               IsPdfSpace(static_cast<unsigned char>(stream[q + 2])) ||
-               IsPdfBoundary(static_cast<unsigned char>(stream[q + 2])))) {
+          if (is_ei_at(q)) {
             p = q + 2;
             found_ei = true;
             break;
@@ -4753,7 +4844,10 @@ bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
         const int oid = ParseRefToken(cval);
         if (oid >= 0) {
           if (Obj* co = FindObj(objs, oid)) {
-            if (!co->dict.empty() && co->dict.front() == '[') {
+            const size_t first_non_ws =
+                SkipPdfSpacesAndComments(co->dict, 0);
+            if (first_non_ws < co->dict.size() &&
+                co->dict[first_non_ws] == '[') {
               for (const int ref_oid : FindRefs("/Contents " + co->dict,
                                                 "/Contents")) {
                 content_stream_oids.insert(ref_oid);
@@ -7230,7 +7324,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         if (val[p] == '<') {
           if (p + 1 < val.size() && val[p + 1] == '<') {
             const size_t end = SkipPdfValue(val, p);
-            if (end <= p) return false;
+            if (end < p + 4 || end > val.size() ||
+                val[end - 2] != '>' || val[end - 1] != '>') {
+              return false;
+            }
             const std::string_view body = val.substr(p + 2, end - p - 4);
             size_t pos = 0;
             while (pos < body.size()) {
@@ -8089,6 +8186,25 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
           // z_order while restoring each item's flattened ClipLayer stack.
           std::string op_gs0_name;
           std::string op_gs1_name;
+          std::map<std::string, std::string> op_gs_cache;
+          auto get_text_op_gs =
+              [&](bool fill_op, bool stroke_op, int opm) -> std::string {
+            const bool opm1 = opm == 1;
+            const std::string key =
+                std::string("PF_OP_f") + (fill_op ? "1" : "0") + "_s" +
+                (stroke_op ? "1" : "0") + "_m" + (opm1 ? "1" : "0");
+            const auto cit = op_gs_cache.find(key);
+            if (cit != op_gs_cache.end()) return cit->second;
+            const std::string dict =
+                std::string("<< /Type /ExtGState /op ") +
+                (fill_op ? "true" : "false") + " /OP " +
+                (stroke_op ? "true" : "false") + " /OPM " +
+                (opm1 ? "1" : "0") + " >>";
+            const std::string name = AddPageExtGStateEntry(
+                page_oid, &objs, opm1 ? "PF_OP1" : "PF_OP0", dict);
+            if (!name.empty()) op_gs_cache[key] = name;
+            return name;
+          };
           size_t oi = 0;
           size_t ti = 0;
           while (oi < all_objects.size() || ti < text_runs.size()) {
@@ -8145,16 +8261,10 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               if (!tr.clips.empty()) {
                 out_stream += EmitClipLayers(tr.clips);
               }
-              if (tr.overprint) {
-                const bool opm1 = tr.overprint_mode == 1;
-                std::string& gs_name = opm1 ? op_gs1_name : op_gs0_name;
-                if (gs_name.empty()) {
-                  gs_name = AddPageExtGStateEntry(
-                      page_oid, &objs, opm1 ? "PF_OP1" : "PF_OP0",
-                      opm1
-                          ? "<< /Type /ExtGState /op true /OP true /OPM 1 >>"
-                          : "<< /Type /ExtGState /op true /OP true /OPM 0 >>");
-                }
+              if (tr.fill_overprint || tr.stroke_overprint) {
+                const std::string gs_name = get_text_op_gs(
+                    tr.fill_overprint, tr.stroke_overprint,
+                    tr.overprint_mode);
                 if (!gs_name.empty()) {
                   out_stream += "/" + gs_name + " gs ";
                 }

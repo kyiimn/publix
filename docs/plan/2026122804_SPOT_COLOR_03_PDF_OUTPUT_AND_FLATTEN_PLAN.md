@@ -621,3 +621,35 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 | `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
 | CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
 | `dist/` 상태 | `git ls-files packages/layout-element/dist` | ✅ 추적 0건; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 본 패치에서 생성·수정·커밋하지 않음(기존 잔존물), 클린 체크아웃에는 부재 |
+
+### 6.14 Patch 8.1 교차 검증 결함 해소 로그 — 2026122905 (WU-P8.1-01~06, 08~09)
+
+> **기준 커밋:** Patch 8.1 시작 메인 `1a712e73` / 서브모듈 `a8ac520` → Layout 서브모듈 `a50b0ff`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8.1-01 (HIGH) | ✅ 완료 | `NormalizeInlineColorSpaces` 간접 `/Indexed` base 재귀 전에 `base_obj->dict`를 `std::string base_dict`로 복사하고 성공 후 `FindObj`로 다시 찾아 기록하며, 실패 경로에서도 `visited_oids->erase(base_oid)` 수행. `pdf_rewriter_test.cpp`에 `objs.shrink_to_fit()`로 capacity를 강제한 `/Indexed 20 0 R` + 간접 `/Separation /BrandRed /DeviceRGB` UAF 회귀 테스트 추가, **ASan/UBSan에서 PASS**. |
+| WU-P8.1-02 (HIGH) | ✅ 완료 | `ValidateContentStreamInlineImages` 외부 토큰 루프에서 `read_token`이 빈 문자열을 반환하면 `++i`로 전진하도록 가드. 고립 구분자(`] > ) { }`) 및 뒤따르는 불법 인라인 이미지 무한 루프 회귀 테스트 추가. |
+| WU-P8.1-03 (MEDIUM) | ✅ 완료 | `inspect_ap_value`의 `<<` 분기에서 `end < p + 4 || end > val.size() || val[end-2] != '>' || val[end-1] != '>'` 검증으로 `size_t` 언더플로/OOB 차단. audit 체크 41에 깨진 `/AP`(`<< /N <<`, `<< /N <<> >>`) 안전 처리 E2E 추가. |
+| WU-P8.1-04 (LOW) | ✅ 완료 | `ValidateContentStreamInlineImages` BI 딕셔너리에서 `/W`,`/H`,`/BPC`,`/IM`,`/F`(및 long form)를 수집하고, 비필터 비압축 이미지의 행 패딩 포함 `row_bytes × height`를 `uint64_t` 오버플로 검사 후 선행 스킵해 페이로드 내부 ` EI ` 조기 종료를 방지. `BI /W 4 /H 1 /BPC 8 /CS /G ID \040EI\040 \nEI` + 불법 후속 이미지 회귀 테스트 추가. |
+| WU-P8.1-05 (LOW) | ✅ 완료 | `InterpResult::TextRun`을 `fill_overprint`/`stroke_overprint`/`overprint_mode`로 분리하고 `Tr` 0/2/4/6(fill), 1/2/5/6(stroke) 모드 지원. partial-raster 재방출에 `PF_OP_f{fill}_s{stroke}_m{mode}` 캐시로 정확한 `/op`/`/OP`/`/OPM` ExtGState를 등록·방출. audit 체크 40에 `Tr 2`/`Tr 5` + `/op false /OP true /OPM 1` 보존 E2E 추가. |
+| WU-P8.1-06 (LOW) | ✅ 완료 | `NormalizePdfx1aColorSpaces` 간접 `/Contents` 배열 판별을 `SkipPdfSpacesAndComments(co->dict, 0)` 후 `[` 검사로 변경해 선행 공백/주석 허용. C++ 회귀 테스트 추가. |
+| WU-P8.1-08 (LOW) | ✅ 완료 | `spot-color-registry.ts` PrintingOrder 검증에서 `pendingEdges`를 먼저 모으고 충돌이 없을 때만 key/location/edge를 커밋하도록 원자화. `spot-color-registry.test.ts`에 `[C,A]` → `[A,B,C]` 충돌 후 `[B,A]` 통과 회귀 추가. |
+| WU-P8.1-09 (LOW) | ✅ 완료 | `render-pdf.ts` `emitRawStyledGlyph`의 `emitFillColorOps`를 `!fillNone`/bold/else 각 분기로 이동해 outline-only `fill: none`에서 불필요 호출 제거. `artwork-spot-rewriter.ts` `pdfValuesEqual`의 `PDFRawStream` 디코드 실패 catch를 raw 바이트 비교 대신 `false` fail-closed로 변경하고 `artwork-spot-rewriter.test.ts`에 손상 Flate/미지원 Filter 스트림 비교 테스트 추가. |
+
+#### 6.14.1 검증 결과 (PDF Renderer / Flatten)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ ASan/UBSan 빌드 | `cmake -S packages/pdf-flatten -B packages/pdf-flatten/build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"` / `cmake --build ... --target pdf_rewriter_test flatten-pdf -j` | ✅ 빌드 성공 (계획서의 target `pdf_flatten`은 실제 CMake target `flatten-pdf`) |
+| ASan/UBSan 단위 테스트 | `ASAN_OPTIONS=detect_leaks=1 ./packages/pdf-flatten/build-asan/pdf_rewriter_test` | ✅ **PASS** (WU-P8.1-01 UAF 회귀 포함, sanitizer error 0) |
+| 일반 C++ 빌드·단위 테스트 | `cmake --build packages/pdf-flatten/build` / `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **13/13 passed** |
+| `audit_fixes_regression.py` | `bash packages/pdf-flatten/test/run-tests.sh` 내 실행 | ✅ **41/41 checks PASS** (신규 40 WU-P8.1-05, 41 WU-P8.1-03) |
+| `pdfx1a_regression.py` | `bash packages/pdf-flatten/test/run-tests.sh` 내 실행 | ✅ `WU-13 PDF/X-1a 20-SCENARIO REGRESSION: ALL PASSED` |
+| `pdf-flatten` 전체 | `bash packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` |
+| ASan 빌드 디렉터리 정리 | `rm -rf packages/pdf-flatten/build-asan` 후 존재 확인 | ✅ 제거 완료(작업 트리 clean 유지) |
+| `@publix/pdf-renderer` 테스트 | `cd packages/pdf-renderer && pnpm test` | ✅ **77 files / 967 passed · 1 skipped** (신규 WU-P8.1-08/09 테스트 2건 및 WU-P8.1-07 테스트 갱신 포함) |
+| `@publix/pdf-renderer` typecheck | `cd packages/pdf-renderer && pnpm typecheck` | ⚠️ **미검증(차단)** — 이전 단계 잔존 ignored `packages/layout-element/dist`의 stale 타입으로 **84 errors** 지속(`PrintColorSpec`·`DocumentData.inkManager`·`PrintPostDataChar.outlineColorSpec` 등 dist 누락). Patch 8.1 변경 파일에서 발생한 신규 타입 오류는 없으며 alias 소스 기반 Vitest는 통과. 계획 불변식상 `dist/` 빌드·생성 금지 |
+| `@publix/imaging` typecheck | `cd packages/imaging && pnpm typecheck` | ✅ exit 0 |
+| CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
+| `dist/` 검증 | `test ! -d packages/layout-element/dist` | ⚠️ 로컬에 이전 단계 잔존 ignored `dist/`(2026-12-28 07:20)가 남아 있어 해당 명령은 로컬에서 실패. Patch 8.1에서 생성·수정·커밋하지 않았고 `git ls-files packages/layout-element/dist` 0건·클린 체크아웃/아카이브에는 부재. 삭제는 승인 없이 수행하지 않음 |

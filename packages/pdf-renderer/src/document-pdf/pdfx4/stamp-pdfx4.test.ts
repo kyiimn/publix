@@ -19,6 +19,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 });
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, cmyk } from 'pdf-lib';
 import { inspectIccProfile } from '@publix/imaging';
+import { makeMinimalIcc } from '../__test__/icc-fixture.js';
 import { buildPdfx4XmpMetadata } from './xmp-metadata.js';
 import { validatePdfx4 } from './validate-pdfx4.js';
 import {
@@ -679,9 +680,14 @@ describe('stampPdfx4 — assertValidPdfx4OutputIntent', () => {
     expect(assertValidPdfx4OutputIntent(withInfo).isPdfx4CmykOutputProfile).toBe(true);
   });
 
-  it('prtr/CMYK가 아닌 ICC 프로파일은 거부한다', () => {
+  it('prtr가 아닌 ICC 프로파일은 거부하며 오류 문구가 요구 색공간을 포함한다', () => {
     expect(() => assertValidPdfx4OutputIntent(withIntent({ iccProfile: flipDeviceClass('mntr') }))).toThrow(/prtr\/CMYK/);
     expect(() => assertValidPdfx4OutputIntent(withIntent({ iccProfile: flipDeviceClass('spac') }))).toThrow(/prtr\/CMYK/);
+    expect(() =>
+      assertValidPdfx4OutputIntent(
+        withIntent({ iccProfile: new Uint8Array(makeMinimalIcc('mntr', 'RGB ')) }),
+      ),
+    ).toThrow(/prtr\/RGB/);
   });
 });
 

@@ -22,7 +22,7 @@ import {
 } from 'pdf-lib';
 import { createPdfColorSpaceFactory, getIccProfileId, transformLabToCmykWithIcc } from '@publix/imaging';
 import type { CMYKColor } from '@publix/core';
-import { rewriteArtworkSpots } from './artwork-spot-rewriter.js';
+import { pdfValuesEqual, rewriteArtworkSpots } from './artwork-spot-rewriter.js';
 import type { CanonicalSeparationDef, ResolvedInkPlan } from './resolve-ink-plan.js';
 import { lintPdfx4ArtworkFile } from '../pdfx4/lint-pdf-doc.js';
 import { decodePdfRawStreamBounded } from '../pdfx4/pdf-stream-decode.js';
@@ -910,6 +910,18 @@ describe('rewriteArtworkSpots', () => {
     expect(Buffer.from(decodePdfRawStreamBounded(form)).toString('latin1')).toBe(formOriginal);
     const pattern = doc.context.lookup(patternRef) as PDFRawStream;
     expect(Buffer.from(decodePdfRawStreamBounded(pattern)).toString('latin1')).toBe(patternOriginal);
+  });
+
+  it('treats undecodable streams as not equal (fail-closed)', async () => {
+    const doc = await PDFDocument.create();
+    const ctx = doc.context;
+    const corruptFlateA = PDFRawStream.of(ctx.obj({ Filter: 'FlateDecode' }), Buffer.from([0xff, 0x00]));
+    const corruptFlateB = PDFRawStream.of(ctx.obj({ Filter: 'FlateDecode' }), Buffer.from([0xff, 0x00]));
+    expect(pdfValuesEqual(doc, corruptFlateA, corruptFlateB)).toBe(false);
+
+    const unknownFilterA = PDFRawStream.of(ctx.obj({ Filter: 'UnknownFilter' }), Buffer.from('same'));
+    const unknownFilterB = PDFRawStream.of(ctx.obj({ Filter: 'UnknownFilter' }), Buffer.from('same'));
+    expect(pdfValuesEqual(doc, unknownFilterA, unknownFilterB)).toBe(false);
   });
 
   it('performs exactly one batched Lab→CMYK ICC call for three uncached Lab spots', async () => {

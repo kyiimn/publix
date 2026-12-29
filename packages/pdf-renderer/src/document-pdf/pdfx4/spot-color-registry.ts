@@ -861,15 +861,8 @@ export const checkDeviceNColorSpace = (
               objectRef: input.location,
             });
           } else {
-            if (state.printingOrderKey === undefined) {
-              state.printingOrderKey = normalizeRuleNode(printingOrder, new Set(), state);
-              state.printingOrderLocation = input.location;
-            }
-            for (const ink of orderNames) {
-              if (!state.printingOrderLocations.has(ink)) {
-                state.printingOrderLocations.set(ink, input.location);
-              }
-            }
+            const pendingEdges: Array<[string, string]> = [];
+            let hasOrderConflict = false;
             for (let i = 0; i < orderNames.length; i += 1) {
               const earlier = orderNames[i];
               if (earlier === undefined) continue;
@@ -889,8 +882,24 @@ export const checkDeviceNColorSpace = (
                     message: `DeviceN PrintingOrder conflicts with earlier ordering at ${priorLocation}: ${earlier} -> ${later}`,
                     objectRef: input.location,
                   });
+                  hasOrderConflict = true;
                   continue;
                 }
+                pendingEdges.push([earlier, later]);
+              }
+            }
+            if (!hasOrderConflict) {
+              if (state.printingOrderKey === undefined) {
+                state.printingOrderKey = normalizeRuleNode(printingOrder, new Set(), state);
+                state.printingOrderLocation = input.location;
+              }
+              for (const ink of orderNames) {
+                if (!state.printingOrderLocations.has(ink)) {
+                  state.printingOrderLocations.set(ink, input.location);
+                }
+              }
+              for (const [earlier, later] of pendingEdges) {
+                const edges = state.printingOrderEdges.get(earlier);
                 if (edges === undefined) {
                   state.printingOrderEdges.set(earlier, new Set([later]));
                 } else {

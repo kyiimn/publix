@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PDF_OUTPUT_INTENT_PRESET_IDS, PDF_OUTPUT_INTENT_PRESET_LABELS } from '@publix/dto';
+import { makeMinimalIcc } from '../__test__/icc-fixture.js';
 
 const loggerWarnSpy = vi.hoisted(() => vi.fn());
 vi.mock('@publix/core', () => ({
@@ -46,9 +47,16 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     expect(PDFX4_OUTPUT_INTENT_PRESETS['wan-ifra-newspaper26v5'].expectedProfileId).toBe('32359b033c207fdda891709ea3b9ccc8');
   });
 
-  it('각 프리셋의 ICC를 읽어 올바른 OutputIntent를 반환한다', async () => {
+  it('각 프리셋의 ICC를 읽어 올바른 OutputIntent를 반환한다 (sRGB는 유효한 prtr/RGB LUT 픽스처 필요)', async () => {
+    const srgbDir = await mkdtemp(join(tmpdir(), 'presets-srgb-prtr-'));
+    tempDirs.push(srgbDir);
+    await writeFile(
+      join(srgbDir, PDFX4_OUTPUT_INTENT_PRESETS['srgb-iec61966-2-1'].fileName),
+      Buffer.from(makeMinimalIcc('prtr', 'RGB ')),
+    );
     for (const id of PDF_OUTPUT_INTENT_PRESET_IDS) {
-      const intent = await loadPdfx4OutputIntent({ presetId: id, iccDir: ICC_DIR });
+      const iccDir = id === 'srgb-iec61966-2-1' ? srgbDir : ICC_DIR;
+      const intent = await loadPdfx4OutputIntent({ presetId: id, iccDir });
       expect(intent.outputConditionIdentifier.length).toBeGreaterThan(0);
       expect(intent.iccProfile.byteLength).toBeGreaterThan(0);
       expect(intent.iccProfileName).toBe(PDFX4_OUTPUT_INTENT_PRESETS[id].fileName);
@@ -57,7 +65,7 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     }
   });
 
-  it('Gray·RGB 프리셋은 ICC 헤더 색공간을 검증하고 colorSpace를 채우며 sRGB 누락 시 표준 프로파일로 폴백한다', async () => {
+  it('Gray·RGB 프리셋은 ICC 헤더 색공간을 검증하고 sRGB 누락 시 fail-closed하며 prtr/RGB LUT 픽스처만 허용한다', async () => {
     const gray = await loadPdfx4OutputIntent({ presetId: 'wan-ifra-newspaper26v5-gray', iccDir: ICC_DIR });
     expect(gray.colorSpace).toBe('Gray');
     expect(gray.iccProfileName).toBe('WAN-IFRAnewspaper26v5_gr.icc');
@@ -65,20 +73,28 @@ describe('output-intent-presets — PDF/X-4 OutputIntent 프리셋', () => {
     expect(gray.registryName).toBe('http://www.color.org');
     expect(gray.info).toBe('WAN-IFRA Newspaper 26v5 Grayscale');
 
-    const srgb = await loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: ICC_DIR });
+    const emptyDir = await mkdtemp(join(tmpdir(), 'presets-srgb-missing-'));
+    tempDirs.push(emptyDir);
+    await expect(
+      loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: emptyDir }),
+    ).rejects.toThrow(
+      'PDF/X-4 output intent ICC file is missing for preset "srgb-iec61966-2-1"',
+    );
+    await expect(
+      loadPdfx4OutputIntent({ presetId: 'wan-ifra-newspaper26v5-gray', iccDir: emptyDir }),
+    ).rejects.toThrow('missing');
+
+    const srgbDir = await mkdtemp(join(tmpdir(), 'presets-srgb-lut-'));
+    tempDirs.push(srgbDir);
+    await writeFile(
+      join(srgbDir, 'sRGB_IEC61966-2-1.icc'),
+      Buffer.from(makeMinimalIcc('prtr', 'RGB ')),
+    );
+    const srgb = await loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: srgbDir });
     expect(srgb.colorSpace).toBe('RGB');
     expect(srgb.outputConditionIdentifier).toBe('sRGB IEC61966-2.1');
     expect(srgb.registryName).toBe('http://www.color.org');
     expect(srgb.iccProfile.byteLength).toBeGreaterThan(128);
-
-    const emptyDir = await mkdtemp(join(tmpdir(), 'presets-srgb-fallback-'));
-    tempDirs.push(emptyDir);
-    const fallback = await loadPdfx4OutputIntent({ presetId: 'srgb-iec61966-2-1', iccDir: emptyDir });
-    expect(fallback.colorSpace).toBe('RGB');
-    expect([...fallback.iccProfile]).toEqual([...srgb.iccProfile]);
-    await expect(
-      loadPdfx4OutputIntent({ presetId: 'wan-ifra-newspaper26v5-gray', iccDir: emptyDir }),
-    ).rejects.toThrow('missing');
 
     const { inspectIccProfile } = await import('@publix/imaging');
     const grayInfo = inspectIccProfile(gray.iccProfile);

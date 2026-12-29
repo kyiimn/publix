@@ -774,6 +774,21 @@ describe('spot-color-registry — PrintingOrder direction graph consistency (WU-
     ).toEqual([]);
   });
 
+  it('does not commit partial edges from a conflicting PrintingOrder declaration', () => {
+    const state = createSpotColorRegistry();
+    expect(
+      checkOrder(state, ['SpotC', 'SpotA'], 'a1').filter((v) => v.ruleId === 'R-CS-DEVICEN'),
+    ).toEqual([]);
+    const conflict = checkOrder(state, ['SpotA', 'SpotB', 'SpotC'], 'a2')
+      .filter((v) => v.ruleId === 'R-CS-DEVICEN');
+    expect(conflict).toHaveLength(1);
+    expect(conflict[0]?.message).toContain('PrintingOrder');
+    expect(state.printingOrderEdges.get('SpotA')?.has('SpotB')).not.toBe(true);
+    expect(
+      checkOrder(state, ['SpotB', 'SpotA'], 'a3').filter((v) => v.ruleId === 'R-CS-DEVICEN'),
+    ).toEqual([]);
+  });
+
   it('rejects a reversed pair and a transitive 3-ink contradiction with one violation', () => {
     const pairState = createSpotColorRegistry();
     expect(checkOrder(pairState, ['SpotA', 'SpotB'], 'p1').filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);

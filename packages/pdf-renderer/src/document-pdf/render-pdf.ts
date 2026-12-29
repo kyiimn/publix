@@ -749,7 +749,6 @@ const drawTextFrameChars = (
       };
 
       const emitRawStyledGlyph = (gx: number, gy: number): void => {
-        const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
         const fillOp = resolvedOverprint(rawFill);
         const fillMode = resolvedOverprintMode(rawFill);
 
@@ -782,6 +781,7 @@ const drawTextFrameChars = (
               }
             }
             if (!fillNone) {
+              const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
               const fillGs = buildOverprintGraphicsStateOperator(page, {
                 ...(fillOp ? { fillOverprint: true } : {}),
                 ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
@@ -792,6 +792,7 @@ const drawTextFrameChars = (
               drawRawGlyph(gx, gy);
             }
           } else if (isBold) {
+            const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
             const gsOverprint = buildOverprintGraphicsStateOperator(page, {
               ...(fillOp ? { fillOverprint: true, strokeOverprint: true } : {}),
               ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
@@ -804,6 +805,7 @@ const drawTextFrameChars = (
             page.pushOperators(setTextRenderingMode(TextRenderingMode.FillAndOutline));
             drawRawGlyph(gx, gy);
           } else {
+            const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
             const fillGs = buildOverprintGraphicsStateOperator(page, {
               ...(fillOp ? { fillOverprint: true } : {}),
               ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),

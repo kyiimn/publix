@@ -850,6 +850,105 @@ int main() {
     }
   }
 
+  {
+    // WU-P8.1-02: isolated delimiters must not cause an infinite loop.
+    std::string err;
+    if (!ValidateContentStreamInlineImages(
+            "q ] > ) { } 1 0 0 0 k 0 0 10 10 re f Q", &err)) {
+      return fail("WU-P8.1-02: isolated delimiters were rejected");
+    }
+    if (ValidateContentStreamInlineImages(
+            "q ] > ) { } BI /CS /RGB ID \xff EI", &err)) {
+      return fail("WU-P8.1-02: illegal inline image after delimiters passed");
+    }
+  }
+
+  {
+    // WU-P8.1-04: uncompressed payload containing ` EI ` does not terminate
+    // the inline image early; a following illegal inline image is still found.
+    std::string err;
+    const std::string only_image =
+        std::string("BI /W 4 /H 1 /BPC 8 /CS /G ID ") +
+        "\040EI\040 \nEI";
+    if (!ValidateContentStreamInlineImages(only_image, &err)) {
+      return fail("WU-P8.1-04: payload containing EI was rejected");
+    }
+    const std::string with_illegal =
+        only_image +
+        " BI /W 1 /H 1 /BPC 8 /CS /RGB ID \001\002\003 EI";
+    if (ValidateContentStreamInlineImages(with_illegal, &err)) {
+      return fail("WU-P8.1-04: illegal inline image after EI payload passed");
+    }
+    if (err.find("inline image") == std::string::npos) {
+      return fail("WU-P8.1-04: illegal inline image error was unclear");
+    }
+  }
+
+  {
+    // WU-P8.1-01: indirect Indexed base normalization survives vector
+    // reallocation when objs is at capacity (ASan/UBSan catches UAF).
+    Obj root;
+    root.oid = 1;
+    root.gen = 0;
+    root.dict = "[ /Indexed 20 0 R 1 <00FF> ]";
+    Obj sep;
+    sep.oid = 20;
+    sep.gen = 0;
+    sep.dict = "[/Separation /BrandRed /DeviceRGB 21 0 R]";
+    Obj fn;
+    fn.oid = 21;
+    fn.gen = 0;
+    fn.dict =
+        "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0] /C1 [1 0 0] >>";
+    std::vector<Obj> objs;
+    objs.push_back(root);
+    objs.push_back(sep);
+    objs.push_back(fn);
+    objs.shrink_to_fit();
+    if (objs.size() != objs.capacity()) {
+      return fail("WU-P8.1-01: failed to force vector capacity");
+    }
+    ColorManager color_mgr("");
+    std::string err;
+    if (!NormalizePdfx1aColorSpaces(&objs, &color_mgr, &err)) {
+      return fail("WU-P8.1-01: indirect Indexed RGB base normalization failed");
+    }
+    Obj* updated = FindObj(&objs, 20);
+    if (updated == nullptr ||
+        updated->dict.find("/DeviceCMYK") == std::string::npos ||
+        updated->dict.find("/DeviceRGB") != std::string::npos) {
+      return fail("WU-P8.1-01: indirect base was not normalized to DeviceCMYK");
+    }
+  }
+
+  {
+    // WU-P8.1-06: indirect /Contents array objects with leading whitespace are
+    // still traversed for inline-image validation.
+    Obj page;
+    page.oid = 3;
+    page.gen = 0;
+    page.dict = "<< /Type /Page /Contents 5 0 R >>";
+    Obj contents_arr;
+    contents_arr.oid = 5;
+    contents_arr.gen = 0;
+    contents_arr.dict = "  [ 4 0 R ]";
+    Obj content;
+    content.oid = 4;
+    content.gen = 0;
+    content.is_stream = true;
+    content.dict = "<< /Length 40 >>";
+    content.raw_stream = "BI /W 1 /H 1 /CS /RGB ID \001 EI";
+    std::vector<Obj> objs{page, contents_arr, content};
+    ColorManager color_mgr("");
+    std::string err;
+    if (NormalizePdfx1aColorSpaces(&objs, &color_mgr, &err)) {
+      return fail("WU-P8.1-06: leading-whitespace Contents array bypassed check");
+    }
+    if (err.find("inline image") == std::string::npos) {
+      return fail("WU-P8.1-06: inline image error was unclear");
+    }
+  }
+
   std::cout << "pdf_rewriter_test: PASS\n";
   return 0;
 }

@@ -19,7 +19,7 @@ import {
   PDF_OUTPUT_INTENT_PRESET_LABELS,
   type PdfOutputIntentPresetId,
 } from '@publix/dto';
-import { getIccProfileId, getStandardSrgbIccProfile } from '@publix/imaging';
+import { getIccProfileId } from '@publix/imaging';
 import { isEnoentError } from '../classic-xref-reader.js';
 import { assertValidPdfx4OutputIntent } from './stamp-pdfx4.js';
 import { ICC_REGISTRY_URL, type OutputIntentColorSpace, type Pdfx4OutputIntent } from './types.js';
@@ -52,8 +52,6 @@ export type Pdfx4OutputIntentPresetDefinition = {
   colorSpace: OutputIntentColorSpace;
   /** Expected ICC Profile ID of the shipped profile (misplacement guard). */
   expectedProfileId?: string;
-  /** Use the deterministic built-in sRGB profile when the ICC file is absent. */
-  fallbackToStandardSrgb?: boolean;
 };
 
 /** All OutputIntent presets keyed by ID (must cover every dto preset ID). */
@@ -103,7 +101,6 @@ export const PDFX4_OUTPUT_INTENT_PRESETS: Readonly<Record<PdfOutputIntentPresetI
     registryName: ICC_REGISTRY_URL,
     info: 'sRGB IEC61966-2.1',
     colorSpace: 'RGB',
-    fallbackToStandardSrgb: true,
   },
 };
 
@@ -155,7 +152,7 @@ export const resolvePdfx4IccDir = (options: {
  * @param options - Preset ID and directory containing the ICC file.
  * @returns Validated {@link Pdfx4OutputIntent} with raw ICC bytes.
  * @throws {Error} When the ID is unknown, the file is missing, the ICC is
- *   invalid/not prtr-CMYK, or its Profile ID does not match the preset.
+ *   not a valid prtr output profile, or its Profile ID does not match the preset.
  */
 export const loadPdfx4OutputIntent = async (options: {
   presetId: string;
@@ -170,25 +167,12 @@ export const loadPdfx4OutputIntent = async (options: {
   try {
     bytes = await readFile(iccPath);
   } catch (error) {
-    if (isEnoentError(error) && definition.fallbackToStandardSrgb === true) {
-      const fallback = getStandardSrgbIccProfile();
-      // ISO 15930-7:2010 §6.4.2.1 requires DestOutputProfile Device Class
-      // "prtr". The built-in sRGB matrix/TRC profile is generated as "mntr"
-      // for input colour management; patch only the header class for its
-      // OutputIntent fallback use (matrix/TRC payload remains sRGB).
-      const outputFallback = Buffer.isBuffer(fallback)
-        ? Buffer.from(fallback)
-        : Buffer.from(fallback);
-      outputFallback.write('prtr', 12, 'latin1');
-      bytes = outputFallback;
-    } else {
-      throw new Error(
-        isEnoentError(error)
-          ? `PDF/X-4 output intent ICC file is missing for preset "${definition.id}": ${iccPath}`
-          : `Failed to read PDF/X-4 output intent ICC file for preset "${definition.id}": ${iccPath} (${formatErrorMessage(error)})`,
-        { cause: error },
-      );
-    }
+    throw new Error(
+      isEnoentError(error)
+        ? `PDF/X-4 output intent ICC file is missing for preset "${definition.id}": ${iccPath}`
+        : `Failed to read PDF/X-4 output intent ICC file for preset "${definition.id}": ${iccPath} (${formatErrorMessage(error)})`,
+      { cause: error },
+    );
   }
   const iccProfile = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const outputIntent: Pdfx4OutputIntent = {

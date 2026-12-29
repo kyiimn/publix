@@ -401,15 +401,11 @@ export const inspectIccProfile = (
         throw new Error('ICC gray output profile is missing required tag kTRC');
       }
     } else {
-      const hasMatrix = colorSpace === 'RGB ' &&
-        RGB_MATRIX_TAGS.every((tag) => tags.has(tag));
-      if (!hasMatrix) {
-        if (!hasAnyTag(A2B_TAGS)) {
-          throw new Error('ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)');
-        }
-        if (!hasAnyTag(B2A_TAGS)) {
-          throw new Error('ICC output profile has no B2A transform tag (B2A0/B2A1/B2A2)');
-        }
+      if (!hasAnyTag(A2B_TAGS)) {
+        throw new Error('ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)');
+      }
+      if (!hasAnyTag(B2A_TAGS)) {
+        throw new Error('ICC output profile has no B2A transform tag (B2A0/B2A1/B2A2)');
       }
     }
   } else if (deviceClass === 'mntr' || deviceClass === 'scnr') {

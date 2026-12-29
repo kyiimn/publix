@@ -449,3 +449,24 @@ node scripts/verify-canvas-parity.mjs
 | 서브모듈 커밋 | `a8ac520` (`fix(spot-color): resolve Patch 8 layout color and text edge cases`) | ✅ 커밋 완료, 워킹트리 clean |
 | CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
 | `dist/` | `git ls-files packages/layout-element/dist` | ✅ 추적 0건; 로컬 ignored `dist/`는 기존(2026-12-28) 잔존물이며 본 패치에서 생성·수정·커밋하지 않음 |
+
+### 6.11.4 Patch 8.1 교차 검증 결함 해소 로그 — 2026122905 (WU-P8.1-10~13)
+
+> **기준 커밋:** Patch 8.1 시작 메인 `1a712e73` / 서브모듈 `a8ac520` → 서브모듈 `a50b0ff` (`fix(spot-color): resolve Patch 8.1 layout resolver and cleanup defects`).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8.1-10 (MEDIUM) | ✅ 완료 | `color-resolver.ts` `_resolveRgb`의 `mixed-ink` spot 성분이 `_resolveSpotBaseAndTint`로 Tint 체인을 재귀 해석해 `_resolveBaseRgb(baseName, base)`와 누적 `tintFactor`를 적용하도록 정합. 중복 `_componentRgb` 및 미사용 `_resolveBase` 제거. `color-resolver.test.ts`에 `spotRed→tint50→tint25→mixedFromTint` 정확 RGB 비교(CMYK 20% spot + 20% Cyan 감산 혼합) 및 순환 Tint 폴백 테스트 추가. |
+| WU-P8.1-11 (LOW) | ✅ 완료 | `canvas.element.ts` `resolveRunPaintColor`에서 `explicitOutlineTint`를 `outlineColor` 유무와 무관하게 계산해 `outlineColor` 생략 시에도 명시적 `outlineColorTint`를 보존하고, 미지정 시에만 `colorTint`로 폴백. `canvas.element.test.ts`에 `outlineColor` 생략 + `outlineColorTint:70` 시 stroke 색상 검증 추가. |
+| WU-P8.1-12 (LOW) | ✅ 완료 | `color-references.ts` `cleanupMixedInksAfterReplacement`가 `doc.colors === undefined`이고 대상이 PDF 프로세스 원색(`Cyan`/`Magenta`/`Yellow`/`Black`)인 경우에도 `cleanupMixedInkGroupsAfterReplacement`를 실행하도록 수정. `color-references.test.ts`에 colors 부재 문서에서 `SpotA→Cyan` 재분류 후 `SpotB→Black`에서 그룹 삭제 검증 추가. |
+| WU-P8.1-13 (LOW) | ✅ 완료 | `_resolveSpotBaseAndTint`가 `entry.kind === "base"`일 때 `entry.colorType !== "spot"`이면 undefined를 반환하고 `baseName`을 함께 반환. `color-resolver.test.ts`에 process Base 및 Tint의 잘못된 spot 성분 참조 시 `alternate`/`solidity` 없이 성분 이름·tint만 보존됨을 검증 추가. |
+
+#### 6.11.4.1 검증 결과 (Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` | ✅ 통과 |
+| 타입체크 | `cd packages/layout-element && pnpm typecheck` | ✅ exit 0 |
+| 전체 Vitest | `cd packages/layout-element && pnpm test` | ✅ **124 files / 1,384 tests PASS** (신규 5 tests: WU-P8.1-10/13 3, WU-P8.1-11 1, WU-P8.1-12 1) |
+| 서브모듈 커밋 | `a50b0ff` (`fix(spot-color): resolve Patch 8.1 layout resolver and cleanup defects`) | ✅ 커밋 완료 |
+| CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |

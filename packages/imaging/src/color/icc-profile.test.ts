@@ -902,3 +902,27 @@ describe('hasIccTag — 4-byte alignment', () => {
     expect(inspectIccProfile(prtrRgb).isPdfx4OutputProfile).toBe(true);
   });
 });
+
+describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => {
+  it('rejects prtr/RGB matrix/TRC-only profiles without A2B/B2A LUT tags', () => {
+    const matrixOnlyPrtr = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'rXYZ', typeSig: 'XYZ ' },
+        { sig: 'gXYZ', typeSig: 'XYZ ' },
+        { sig: 'bXYZ', typeSig: 'XYZ ' },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+        { sig: 'bTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(matrixOnlyPrtr)).toThrow(
+      'ICC output profile has no A2B transform tag (A2B0/A2B1/A2B2)',
+    );
+  });
+});

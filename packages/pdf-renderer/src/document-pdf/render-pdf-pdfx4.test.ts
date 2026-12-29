@@ -11,6 +11,7 @@ import { extractPostData, type ExtractedSpreadRecord, type PagePostData } from '
 import { renderPdf, type RenderPdfOptions } from './render-pdf.js';
 import { MM_TO_PT, PRINT_MARK_MARGIN_PT } from './print-marks.js';
 import { loadPdfx4OutputIntent } from './pdfx4/output-intent-presets.js';
+import { makeMinimalIcc } from './__test__/icc-fixture.js';
 import { readContentOperations } from './pdf-content-reader.js';
 import { readPageContentText } from './__test__/stream-text.js';
 import type { FontEntry, RealImageInfo } from './types.js';
@@ -322,7 +323,12 @@ describe('renderPdf — PDF/X-4 모드', () => {
       ['wan-ifra-newspaper26v5-gray', 'DeviceGray', 1],
       ['srgb-iec61966-2-1', 'DeviceRGB', 3],
     ] as const) {
-      const intent = await loadPdfx4OutputIntent({ presetId, iccDir: ICC_DIR });
+      let iccDir = ICC_DIR;
+      if (presetId === 'srgb-iec61966-2-1') {
+        iccDir = await makeOutputDir('render-pdfx4-srgb-icc-');
+        await writeFile(join(iccDir, 'sRGB_IEC61966-2-1.icc'), Buffer.from(makeMinimalIcc('prtr', 'RGB ')));
+      }
+      const intent = await loadPdfx4OutputIntent({ presetId, iccDir });
       const doc: DocumentData = {
         width: 100,
         height: 50,

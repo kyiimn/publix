@@ -986,7 +986,7 @@ def main() -> int:
             assert expected_message in r27.stderr, (
                 f"WU-XP5-08 {suffix}: error unclear: {r27.stderr!r}"
             )
-        print("PASS [27/39] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
+        print("PASS [27/41] WU-XP5-08: RGB/Lab DeviceN alternates fail closed")
 
         # 28. WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates remain valid.
         for suffix, alt_token, c0, c1 in (
@@ -1014,7 +1014,7 @@ def main() -> int:
             )
             q28 = to_qdf(tmp, f"wu_xp5_devicen_ok_{suffix}", out28)
             assert_x1a_clean(f"wu_xp5_devicen_ok_{suffix}", q28)
-        print("PASS [28/39] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
+        print("PASS [28/41] WU-XP5-08: DeviceCMYK/DeviceGray DeviceN alternates are accepted")
 
         # 29. WU-XP5-07: escaped /Separation header cannot bypass PDF/X-1a checks.
         s29 = b"q /CS_LABESC2 cs 0.5 scn 0 0 100 100 re f Q\n"
@@ -1035,7 +1035,7 @@ def main() -> int:
         assert "Lab Separation alternate" in r29.stderr, (
             f"WU-XP5-07: escaped Separation error unclear: {r29.stderr!r}"
         )
-        print("PASS [29/39] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
+        print("PASS [29/41] WU-XP5-07: escaped Separation/DeviceN headers are decoded")
 
         # 30. Escaped /Indexed must use the token parser's end offset (not a
         #     literal d.find("/Indexed") rescan) so its Separation base is kept.
@@ -1061,7 +1061,7 @@ def main() -> int:
         assert b"/CS_IDX cs" in q30 and b"/SpotIdx" in q30, (
             "escaped /Indexed base offset was misparsed (Separation base lost)"
         )
-        print("PASS [30/39] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
+        print("PASS [30/41] WU-XP5-07 indexed offset: escaped /Indexed reports the true base offset")
 
         # 31. WU-P7-11: standalone forbidden color spaces and forbidden Indexed
         #     bases fail closed with explicit errors.
@@ -1089,7 +1089,7 @@ def main() -> int:
             assert expected in r31.stderr, (
                 f"WU-P7-11 {name_suffix}: error unclear: {r31.stderr!r}"
             )
-        print("PASS [31/39] WU-P7-11: standalone forbidden spaces and forbidden Indexed bases fail closed")
+        print("PASS [31/41] WU-P7-11: standalone forbidden spaces and forbidden Indexed bases fail closed")
 
         # 32. WU-P7-13: partial-raster re-emit restores overprint ExtGState for
         #     opaque vectors while rasterizing the dirty transparent XObject.
@@ -1126,7 +1126,7 @@ def main() -> int:
         )
         assert b"/op true" in q32 and b"/OPM 1" in q32 and b"/OPM 0" in q32
         assert b"KEEP" in q32, "WU-P7-13 text run was dropped"
-        print("PASS [32/39] WU-P7-13: partial-raster vector re-emit restores overprint ExtGState")
+        print("PASS [32/41] WU-P7-13: partial-raster vector re-emit restores overprint ExtGState")
 
         # 33. WU-P7-16: PDF/X-1a identity keys, page boxes, OutputIntents and
         #     trailer /ID are preserved by flattening.
@@ -1166,7 +1166,7 @@ def main() -> int:
             "WU-P7-16 permanent /ID half was not preserved"
         )
         assert len(id_match.group(2)) == 32, "WU-P7-16 changing /ID half malformed"
-        print("PASS [33/39] WU-P7-16: /Info, /OutputIntents, page boxes and trailer /ID preserved")
+        print("PASS [33/41] WU-P7-16: /Info, /OutputIntents, page boxes and trailer /ID preserved")
 
         # 34. ExtGState resource name collisions in partial-raster pages must not
         #     overwrite pre-existing /PF_OP0 or /PF_OP1 entries.
@@ -1200,7 +1200,7 @@ def main() -> int:
         assert b"/PF_OP1_1 <<" in q34 and b"/PF_OP0_1 <<" in q34
         assert b"/op false" in q34, "pre-existing ExtGState entry was overwritten"
         assert b"KEEP" in q34
-        print("PASS [34/39] harden: pre-existing /PF_OP0//PF_OP1 entries are preserved via unique names")
+        print("PASS [34/41] harden: pre-existing /PF_OP0//PF_OP1 entries are preserved via unique names")
 
         # 35. WU-P8-17: TextRun overprint is restored in partial-raster re-emit.
         s35 = (
@@ -1227,7 +1227,7 @@ def main() -> int:
             "WU-P8-17 partial-raster text re-emit lost overprint gs operator"
         )
         assert b"OVERPRINTTEXT" in q35, "WU-P8-17 overprint text run was dropped"
-        print("PASS [35/39] WU-P8-17: partial-raster TextRun overprint is restored")
+        print("PASS [35/41] WU-P8-17: partial-raster TextRun overprint is restored")
 
         # 36. WU-P8-18: inline image BI..ID..EI color space validation.
         inline_rgb = build_pdf([
@@ -1254,7 +1254,7 @@ def main() -> int:
             f"WU-P8-18 CMYK inline image failed: {r36_ok.stderr}"
         )
         to_qdf(tmp, "wu_p8_inline_cmyk", out36)
-        print("PASS [36/39] WU-P8-18: inline image color spaces are validated")
+        print("PASS [36/41] WU-P8-18: inline image color spaces are validated")
 
         # 37. WU-P8-19: Indexed [/DeviceN ...] is classified as DeviceN, not RGB.
         s37 = b"q /CS_IDX cs 0.5 scn 10 10 50 50 re f Q\n"
@@ -1283,7 +1283,7 @@ def main() -> int:
         assert m37 and b"/CS_IDX cs" in m37.group(1), (
             "WU-P8-19 Indexed DeviceN was misclassified as RGB and rasterized"
         )
-        print("PASS [37/39] WU-P8-19: Indexed DeviceN is not misclassified as RGB")
+        print("PASS [37/41] WU-P8-19: Indexed DeviceN is not misclassified as RGB")
 
         # 38. WU-P8-22: Form /Group /CS, PatternType 2 /ExtGState and /Annots /AP
         #     transparency are detected and routed to rasterization.
@@ -1328,7 +1328,7 @@ def main() -> int:
             assert m38 and b" Do" in m38.group(1), (
                 f"WU-P8-22 {variant}: transparent page did not route to rasterization"
             )
-        print("PASS [38/39] WU-P8-22: annotation AP / Pattern ExtGState / Group CS transparency detected")
+        print("PASS [38/41] WU-P8-22: annotation AP / Pattern ExtGState / Group CS transparency detected")
 
         # 39. WU-P8-26: non-nchannel DeviceN vector emission uses the resource
         #     key (`/CS_SPOT cs`), never the raw ink name.
@@ -1358,9 +1358,68 @@ def main() -> int:
         assert b"PANTONE" not in m39.group(1), (
             "WU-P8-26 non-nchannel DeviceN leaked the raw ink name into content"
         )
-        print("PASS [39/39] WU-P8-26: non-nchannel DeviceN uses resource key")
+        print("PASS [39/41] WU-P8-26: non-nchannel DeviceN uses resource key")
 
-    print("ALL 39 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 40. WU-P8.1-05: Tr 2/5 fill/stroke overprint separation survives
+        #     partial-raster text re-emission.
+        s40 = (
+            b"q /GS1 gs 0 0 0 1 k BT /F1 24 Tf 20 300 Td 2 Tr (TR2) Tj ET Q\n"
+            b"q /GS1 gs 0 0 0 1 k BT /F1 24 Tf 20 200 Td 5 Tr (TR5) Tj ET Q\n"
+            b"q 60 0 0 60 300 300 cm /Im1 Do Q\n"
+        )
+        pdf40 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] "
+            b"/Resources << /ExtGState << /GS1 5 0 R >> /XObject << /Im1 6 0 R >> "
+            b"/Font << /F1 8 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s40),
+            b"<< /Type /ExtGState /op false /OP true /OPM 1 >>",
+            stream_obj(rgb_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /SMask 7 0 R"),
+            stream_obj(smask_img, b"/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode"),
+            b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        ])
+        r40, out40 = run_flatten(bin_path, tmp, "wu_p81_tr_overprint", pdf40)
+        assert r40.returncode == 0, f"WU-P8.1-05 Tr overprint failed: {r40.stderr}"
+        q40 = to_qdf(tmp, "wu_p81_tr_overprint", out40)
+        assert_x1a_clean("wu_p81_tr_overprint", q40)
+        m40 = re.search(rb"%% Contents for page 1\n.*?stream\n(.*?)\nendstream", q40, re.S)
+        assert m40, "WU-P8.1-05 missing page content"
+        c40 = m40.group(1)
+        assert re.search(rb"q /\S+ gs[^\n]*\(TR2\) Tj", c40), (
+            f"WU-P8.1-05 Tr 2 overprint state lost: {c40!r}"
+        )
+        assert re.search(rb"q /\S+ gs[^\n]*\(TR5\) Tj", c40), (
+            f"WU-P8.1-05 Tr 5 overprint state lost: {c40!r}"
+        )
+        assert b"/op false" in q40 and b"/OP true" in q40 and b"/OPM 1" in q40, (
+            "WU-P8.1-05 ExtGState did not preserve /op false /OP true /OPM 1"
+        )
+        print("PASS [40/41] WU-P8.1-05: Tr 2/5 fill/stroke overprint separation is restored")
+
+        # 41. WU-P8.1-03: malformed annotation /AP dictionaries fail safely
+        #     without unsigned underflow/OOB in inspect_ap_value.
+        for tag, broken_ap in (
+            ("unclosed", b"<< /N <<"),
+            ("tiny", b"<< /N <<> >>"),
+        ):
+            pdf41 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Annots [5 0 R] /Resources << >> /Contents 4 0 R >>",
+                stream_obj(b"0 0 0 1 k 20 20 40 40 re f\n"),
+                b"<< /Type /Annot /Subtype /Widget /Rect [0 0 20 20] /AP " + broken_ap + b" >>",
+            ])
+            name41 = f"wu_p81_broken_ap_{tag}"
+            r41, out41 = run_flatten(bin_path, tmp, name41, pdf41)
+            assert r41.returncode == 0, (
+                f"WU-P8.1-03 broken AP {tag} failed: {r41.stderr}"
+            )
+            to_qdf(tmp, name41, out41)
+        print("PASS [41/41] WU-P8.1-03: malformed annotation AP dictionaries are handled safely")
+
+    print("ALL 41 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

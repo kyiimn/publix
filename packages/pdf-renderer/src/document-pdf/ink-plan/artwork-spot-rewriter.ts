@@ -397,7 +397,7 @@ const deref = (doc: PDFDocument, raw: unknown): unknown => {
  * @returns True when both values serialize equivalent structure.
  * @throws This function does not throw.
  */
-const pdfValuesEqual = (doc: PDFDocument, left: unknown, right: unknown): boolean => {
+export const pdfValuesEqual = (doc: PDFDocument, left: unknown, right: unknown): boolean => {
   if (left === right) return true;
   if (left instanceof PDFRef && right instanceof PDFRef) {
     if (left.toString() === right.toString()) return true;
@@ -433,13 +433,7 @@ const pdfValuesEqual = (doc: PDFDocument, left: unknown, right: unknown): boolea
       }
       return true;
     } catch {
-      const lb = left.contents;
-      const rb = right.contents;
-      if (lb.length !== rb.length) return false;
-      for (let i = 0; i < lb.length; i += 1) {
-        if (lb[i] !== rb[i]) return false;
-      }
-      return true;
+      return false;
     }
   }
   return false;

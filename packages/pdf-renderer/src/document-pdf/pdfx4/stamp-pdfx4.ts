@@ -160,7 +160,7 @@ export const assertValidPdfx4OutputIntent = (
     const expected = outputIntent.colorSpace
       ?? outputIntentColorSpaceFromIcc(info.colorSpace)
       ?? 'CMYK';
-    const expectedLabel = expected === 'CMYK' ? 'prtr/CMYK' : expected;
+    const expectedLabel = `prtr/${expected}`;
     throw new Error(
       `OutputIntent ICC profile must be a ${expectedLabel} output profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
     );
@@ -172,9 +172,7 @@ export const assertValidPdfx4OutputIntent = (
     );
   }
   if (outputIntent.colorSpace !== undefined && outputIntent.colorSpace !== actualColorSpace) {
-    const expectedLabel = outputIntent.colorSpace === 'CMYK'
-      ? 'prtr/CMYK'
-      : outputIntent.colorSpace;
+    const expectedLabel = `prtr/${outputIntent.colorSpace}`;
     throw new Error(
       `OutputIntent ICC profile must be a ${expectedLabel} output profile (got ${info.deviceClass}/${info.colorSpace}, version ${info.version})`,
     );

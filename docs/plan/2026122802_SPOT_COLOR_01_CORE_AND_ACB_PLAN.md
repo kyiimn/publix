@@ -472,3 +472,20 @@ cd packages/imaging && pnpm tsc --noEmit && pnpm vitest run --coverage --coverag
 | `@publix/dtp-dto` | `cd packages/dtp/dto && npx tsc --noEmit` / `pnpm test` | ✅ **16 files / 138 tests PASS**, tsc exit 0 |
 | CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
 | `layout-element/dist` | `git ls-files packages/layout-element/dist` / 로컬 ignored `dist/` | ✅ 추적 0건; 로컬 ignored `dist/`(2026-12-28 07:20 잔존)는 Patch 8에서 생성·수정·커밋하지 않음(기존 잔존물). 클린 체크아웃/아카이브에는 부재 |
+
+### 7.15 Patch 8.1 교차 검증 결함 해소 로그 — 2026122905 (WU-P8.1-07, ICC/OutputIntent)
+
+> **기준 커밋:** Patch 8.1 시작 메인 `1a712e73` / 서브모듈 `a8ac520` → Layout 서브모듈 `a50b0ff`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P8.1-07 (MEDIUM) | ✅ 완료 | `packages/imaging/src/color/icc-profile.ts`에서 `prtr`/`RGB` matrix/TRC 예외를 제거해 ICC.1 §8.5의 `prtr` LUT 태그(`A2B*`/`B2A*`) 요구를 복원. `output-intent-presets.ts`에서 `fallbackToStandardSrgb`와 `mntr`→`prtr` 헤더 바이트 변조를 삭제해 `sRGB_IEC61966-2-1.icc` 부재 시 `PDF/X-4 output intent ICC file is missing for preset "srgb-iec61966-2-1"`로 fail-closed. `stamp-pdfx4.ts`의 OutputIntent 오류 라벨을 `prtr/<색공간>`으로 통일(`prtr/CMYK`, `prtr/RGB`, `prtr/Gray`). `icc-profile.test.ts`에 prtr/RGB matrix-only 거부 테스트 추가, `output-intent-presets.test.ts`를 누락 fail-closed + 유효 prtr/RGB LUT 픽스처 로드 검증으로 갱신, `stamp-pdfx4.test.ts`에 `prtr/RGB` 오류 문구 검증 추가, `render-pdf-pdfx4.test.ts`는 유효 prtr/RGB LUT 픽스처를 임시 ICC 디렉터리에 제공하도록 갱신. |
+
+#### 7.15.1 검증 결과 (Core/Imaging/UI)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| `@publix/imaging` | `cd packages/imaging && pnpm typecheck` / `pnpm test` | ✅ typecheck exit 0; `icc-profile.test.ts` **43 tests PASS**; 전체 34 files / 512 tests 중 **505 passed · 7 failed** — 실패 7건 전부 미변경 `src/color/icc-transform.test.ts`의 기존 ImageMagick ICC 환경 의존 failure |
+| `@publix/core` | `cd packages/core && pnpm test` | ✅ **13 files / 94 tests PASS** |
+| `@publix/ui` | `cd packages/ui && pnpm test` | ✅ **3 files / 16 tests PASS** |
+| CTS 무변경 | `git diff --name-only -- apps/cts packages/cts` | ✅ 0줄 |
