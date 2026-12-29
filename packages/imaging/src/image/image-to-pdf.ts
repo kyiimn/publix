@@ -263,6 +263,9 @@ export const buildGhostscriptPdfx4Args = (options: {
   const isPdfx1a = options.profile === 'pdfx1a';
   const preserveJpx = !isPdfx1a && options.jpxPolicy === 'preserve';
   const targetColorSpace = options.targetColorSpace ?? 'CMYK';
+  if (isPdfx1a && targetColorSpace === 'RGB') {
+    throw new Error('PDF/X-1a forbids DeviceRGB target color space (ISO 15930-1:2001)');
+  }
   const isPdfInput = options.isPdfLike ?? (path.extname(safeInputPath).toLowerCase() === '.pdf');
   const conversionFlags = targetColorSpace === 'Gray'
     ? ['-sColorConversionStrategy=Gray', '-sProcessColorModel=DeviceGray']

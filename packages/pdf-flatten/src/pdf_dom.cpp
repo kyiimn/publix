@@ -119,11 +119,11 @@ bool HasExtGStateKeys(QPDFObjectHandle dict) {
     }
     bool matches = false;
     const std::string k(key);
-    if (k == "/ca" || k == "/CA" || k == "/op" || k == "/OP" || k == "/OPM") {
+    if (k == "/ca" || k == "/CA" || k == "/OPM") {
       matches = v.isNumber();
     } else if (k == "/BM") {
       matches = v.isName() || v.isArray();
-    } else if (k == "/AIS" || k == "/TK") {
+    } else if (k == "/AIS" || k == "/TK" || k == "/op" || k == "/OP") {
       matches = v.isBool();
     } else if (k == "/SMask") {
       matches = v.isName() || v.isDictionary();

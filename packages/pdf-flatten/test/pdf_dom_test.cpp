@@ -75,6 +75,33 @@ std::vector<uint8_t> BuildTwoPagePdf() {
   return std::vector<uint8_t>(out.begin(), out.end());
 }
 
+std::vector<uint8_t> BuildInlineExtGStatePdf() {
+  std::string out = "%PDF-1.3\n";
+  auto add = [&](int oid, const std::string& body) {
+    out += std::to_string(oid) + " 0 obj\n" + body + "\nendobj\n";
+  };
+  std::vector<size_t> offs(5, 0);
+  offs[1] = out.size();
+  add(1, "<< /Type /Catalog /Pages 2 0 R >>");
+  offs[2] = out.size();
+  add(2, "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] >>");
+  offs[3] = out.size();
+  add(3, "<< /Type /Page /Parent 2 0 R /Resources << /ExtGState << /GS1 << /Type /ExtGState /op true /OP true /ca 0.5 /BM /Multiply >> >> >> /Contents 4 0 R >>");
+  const std::string cs = "1 0 0 0 k 0 0 10 10 re f\n";
+  offs[4] = out.size();
+  add(4, "<< /Length " + std::to_string(cs.size()) + " >>\nstream\n" + cs + "\nendstream");
+  const size_t xref = out.size();
+  out += "xref\n0 5\n0000000000 65535 f \n";
+  for (int i = 1; i <= 4; ++i) {
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%010zu 00000 n \n", offs[i]);
+    out += buf;
+  }
+  out += "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n" +
+         std::to_string(xref) + "\n%%EOF\n";
+  return std::vector<uint8_t>(out.begin(), out.end());
+}
+
 bool Check(bool condition, const char* message) {
   if (!condition) {
     std::fprintf(stderr, "pdf_dom_test: %s\n", message);
@@ -219,6 +246,20 @@ int main() {
     const std::string text(out_plain.begin(), out_plain.end());
     assert(text.find(new_content) != std::string::npos);
     assert(text.find("/FlateDecode") == std::string::npos);
+  }
+
+  {
+    pdf_flatten::PdfDom dom_inline;
+    std::string err_inline;
+    assert(dom_inline.LoadFromMemory(BuildInlineExtGStatePdf(), &err_inline));
+    dom_inline.ScrubTransparencyStructures();
+    std::vector<uint8_t> out_inline;
+    assert(dom_inline.WriteToMemory(&out_inline, "1.3", &err_inline));
+    const std::string text_inline(out_inline.begin(), out_inline.end());
+    assert(text_inline.find("/op true") != std::string::npos);
+    assert(text_inline.find("/OP true") != std::string::npos);
+    assert(text_inline.find("/ca") == std::string::npos);
+    assert(text_inline.find("/BM") == std::string::npos);
   }
 
   if (!TestExtractSinglePage()) return 1;

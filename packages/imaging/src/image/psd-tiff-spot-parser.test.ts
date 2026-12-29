@@ -1285,6 +1285,40 @@ describe('parseTiffSpotRaster', () => {
   });
 });
 
+describe('parseTiffSpotRaster', () => {
+  it('does not reuse leading alpha InkName for a spot when InkNames is truncated under InkSet=2 (WU-11.1-03)', async () => {
+    const tif = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [1] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8, 8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [5] },
+        { tag: 277, type: 3, values: [2] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 284, type: 3, values: [1] },
+        { tag: 332, type: 3, values: [2] },
+        { tag: 333, type: 2, ascii: 'AlphaChannel\0' },
+        { tag: 338, type: 3, values: [2] },
+        { tag: 34377, type: 7, bytes: irbBlock(0x0435, displayInfoV2([
+          { colorSpace: 2, c: [0, 0, 0, 0], opacity: 100, kind: 0 },
+          { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+        ])) },
+      ],
+      [10, 20],
+    );
+    await withFixture('inkset2-truncated', 'tif', tif, async (p) => {
+      const raster = await parseTiffSpotRaster(p);
+      expect(raster.spots).toHaveLength(1);
+      expect(raster.spots[0]?.spotName).toBe('Spot 1');
+      expect(raster.spots[0]?.spotName).not.toBe('AlphaChannel');
+      const meta = await readSpotRasterMetadata(tif, { strict: true });
+      expect(meta?.spotChannels[0]?.spotName).toBe('Spot 1');
+    });
+  });
+});
+
 describe('parseSpotRaster', () => {
   it('dispatches on extension and rejects unknown extensions', async () => {
     await expect(parseSpotRaster('/tmp/whatever.eps')).rejects.toThrow(/extension/);

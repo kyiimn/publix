@@ -222,6 +222,11 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     expect(pdfx1aPreserveJpx).not.toContain('-dCompatibilityLevel=1.6');
     expect(pdfx1aPreserveJpx).toContain('-dPassThroughJPXImages=false');
 
+    expect(() => buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',
+      profile: 'pdfx1a', targetColorSpace: 'RGB',
+    })).toThrow(/PDF\/X-1a forbids DeviceRGB/);
+
     const grayArgs = buildGhostscriptPdfx4Args({
       inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', targetColorSpace: 'Gray',
     });

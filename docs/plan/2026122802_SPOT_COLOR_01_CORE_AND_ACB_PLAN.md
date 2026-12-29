@@ -708,3 +708,19 @@ pnpm --dir packages/pdf-renderer test
 | WU-11-12 (`D11-19`) | ✅ | 저장소 전체 `toPdfTargetColor` 호출부 감사; JSDoc에 Gray/RGB 산술 변환이 비인쇄 화면/디버그 전용임을 명시하고 `allowUnprofiledFallback` 옵션 가드 추가(직접 호출 시 기본 fail-closed, 명시적 opt-in만 허용). 기존 Gray/RGB OutputIntent 계약을 유지하기 위해 draw helper/render emitter가 명시적으로 opt-in하도록 수정함(정직 비고 참조). 테스트 추가. |
 | G-04/G-05 | ✅ | imaging tsc 0 / **38 files / 557 passed · 1 skipped**; renderer tsc 0 / **77 files / 988 passed · 1 skipped**. |
 | 정직 비고 | ℹ️ | WU-11-12는 계획서의 “PDF/X 출력은 ICC 변환” 이상과 기존 Gray/RGB OutputIntent E2E 계약이 충돌하여, 직접 unprofiled 호출은 기본 차단하되 기존 draw/render 경로는 `allowUnprofiledFallback: true`를 명시적으로 넘겨 기존 테스트/동작을 보존함. 향후 ICC 동기 변환 경로가 생기면 이 opt-in을 제거해야 함. |
+
+### 7.25 별색 패치 11.1 핫픽스 로그 — 2026-12-29 (WU-11.1-01~08)
+
+> **기준선:** 메인 `b26dca12` / 서브모듈 `c1c67db`. 최종 서브모듈 `762605c`, 메인 후속 커밋에 포인터 갱신.
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-11.1-01 (`P11.1-01`, MEDIUM) | ✅ | `text-frame-engine.ts` `normalizeColumnRule`이 `normalizeOptionalTint`를 사용하도록 교체(NaN/±Infinity → 0, 100/>100/undefined → 생략). 신규 `text-frame-column-rule.test.ts` 추가. |
+| WU-11.1-02 (`P11.1-02`, LOW) | ✅ | `document-normalize.ts` `cleanStyleColorDefaults`의 상속 레이어(`stripDefaultTint: false`)에서 명시적 finite `>=100` tint를 `100`으로 보존(clamp된 명시 override). `document-normalize-ink.test.ts`에 colorTint 150 → 100 테스트 추가. |
+| WU-11.1-03 (`P11.1-03`, LOW) | ✅ | `resolveTiffExtraInkName(inkNames, processChannels, extraIndex)`로 단순화하고 중복 분기/`InkSet=2`에서의 `inkNames[spotOrdinal]` 오폴백 제거; 3개 호출부 정리. `InkSet=2` + 선행 알파 + 잘린 InkNames에서 별색이 `Spot 1`로 폴백됨을 raster/metadata 양쪽에서 검증. |
+| WU-11.1-04 (`P11.1-04`, LOW) | ✅ | `buildGhostscriptPdfx4Args`에서 `profile==='pdfx1a' && targetColorSpace==='RGB'`를 fail-closed throw. `image-to-pdf.test.ts` 회귀 추가. |
+| WU-11.1-05 (`P11.1-05`, LOW) | ✅ | `isCanonicalSeparationEqual` 헬퍼를 추출해 `handleColorSpaceArray`와 `handleShadingColorSpace`의 `/Separation` 비교가 공유하도록 통합. Shading `/Separation`은 scratch 문서에서 비교 후 동일하면 `canonicalSeparationRef`/등록을 하지 않아 고아 객체와 불필요한 `changed` 제거. 기존 canonical Shading 테스트에 indirect object count 불변 검증 추가. |
+| WU-11.1-06 (`P11.1-06`, MEDIUM) | ✅ | `pdf_dom.cpp` `HasExtGStateKeys`에서 `/op`/`/OP`를 boolean으로 판정하도록 수정(기존 number 오판으로 inline ExtGState scrub 누락되던 회귀 해결). `pdf_dom_test.cpp`에 inline `/Type /ExtGState /op true /OP true /ca 0.5 /BM /Multiply` scrub 테스트 추가(`/ca`/`/BM` 제거, `/op true`/`/OP true` 보존). |
+| WU-11.1-07 (`P11.1-07`, TEST) | ✅ | `audit_fixes_regression.py` #56 스트로크 색상을 `0 1 1 0 K`로 변경해 Yellow 포함; 원본 입력 PDF와 평탄화 결과를 모두 `gs -sDEVICE=tiff32nc -r72`로 렌더링해 `7 Tr` 부재 및 원본 대비 M/Y 잉크 손실 조건(`in_m>0 ⇒ out_m>0`, `in_y>0 ⇒ out_y>0`)을 검증. 로컬 GS 10.08.1에서 입력 자체가 M=128/Y=0으로 렌더되어 Y 조건은 관측상 vacuous했으며 M 잉크 보존은 실측 확인함을 기록. |
+| WU-11.1-08 (`P11.1-08`, LOW) | ✅ | `ScanResourceTreeForSpot`의 섹션별 조기 `return true`를 제거하고 `any_found` 누적으로 ColorSpace/XObject/ExtGState SMask/Shading/Pattern 전체를 순회; 페이지 처리에서 `PageResourcesContainSpot`를 short-circuit 없이 항상 호출. 중첩 spot 정의는 기존 페이지 리소스 키/정의를 덮어쓰지 않도록 dedupe. `ValidatePdfx1aFilters`는 스트림 딕셔너리의 모든 `/Filter` 키 출현(중복 키 포함)을 검사해 하나라도 금지 필터면 fail-closed. Python 회귀 #59(중복 /Filter) 및 #60(페이지 직속 SpotA + Form 중첩 SpotB 모두 보존) 추가·통과. |
+| 최종 게이트 | ✅ | CTS diff 0; DOM-free exit 0; layout tsc 0 / **130 files / 1,418 tests PASS**; core tsc 0 / **14 files / 102 tests PASS**; imaging tsc 0 / **38 files / 558 passed · 1 skipped**; renderer tsc 0 / **77 files / 988 passed · 1 skipped**; CMake Release build + **ctest 13/13 PASS**; `audit_fixes_regression.py` **ALL 60 CHECKS PASSED**. |

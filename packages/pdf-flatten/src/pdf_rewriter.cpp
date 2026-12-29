@@ -5318,6 +5318,25 @@ void AddNestedSpotColorSpaceDefinition(
   } else {
     return;
   }
+  // Do not shadow an existing page resource key (e.g. CS_SPOT) when the same
+  // spot definition was already parsed from the page-level /ColorSpace map.
+  bool exists = false;
+  for (const auto& [existing_key, existing] : *discovered) {
+    (void)existing_key;
+    if (!info.spot_name.empty() && existing.spot_name == info.spot_name) {
+      exists = true;
+      break;
+    }
+    for (const auto& [sn, unused] : info.spot_colorants) {
+      (void)unused;
+      if (existing.spot_name == sn || existing.spot_colorants.count(sn) > 0) {
+        exists = true;
+        break;
+      }
+    }
+    if (exists) break;
+  }
+  if (exists) return;
   const std::string key = "__nested_cs_" + std::to_string(discovered->size());
   (*discovered)[key] = std::move(info);
 }
@@ -5329,6 +5348,7 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
   if (depth > 16 || objs == nullptr) return false;
   const std::string res = ResolvePdfDictValueCopy(res_raw, objs);
   if (res.empty()) return false;
+  bool any_found = false;
   auto map_for = [&](const char* key) -> std::string {
     size_t vs = 0, ve = 0;
     if (!FindTopLevelDictValue(res, key, &vs, &ve)) return {};
@@ -5344,7 +5364,7 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
       }
       return true;
     });
-    if (found) return true;
+    any_found = any_found || found;
   }
   const std::string xmap = map_for("/XObject");
   if (!xmap.empty()) {
@@ -5377,7 +5397,7 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
       }
       return true;
     });
-    if (found) return true;
+    any_found = any_found || found;
   }
   const std::string gsmap = map_for("/ExtGState");
   if (!gsmap.empty()) {
@@ -5411,7 +5431,7 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
       }
       return true;
     });
-    if (found) return true;
+    any_found = any_found || found;
   }
   auto scan_shading_map = [&](const std::string& smap) -> bool {
     if (smap.empty()) return false;
@@ -5439,7 +5459,7 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
     });
     return found;
   };
-  if (scan_shading_map(map_for("/Shading"))) return true;
+  if (scan_shading_map(map_for("/Shading"))) any_found = true;
   const std::string pmap = map_for("/Pattern");
   if (!pmap.empty()) {
     bool found = false;
@@ -5455,7 +5475,7 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
         found = true;
       }
       size_t shs = 0, she = 0;
-      if (!found && FindTopLevelDictValue(pd, "/Shading", &shs, &she)) {
+      if (FindTopLevelDictValue(pd, "/Shading", &shs, &she)) {
         const std::string_view shv = std::string_view(pd).substr(shs, she - shs);
         int shid = -1;
         const std::string shd = ResolvePdfDictValueCopy(shv, objs, &shid);
@@ -5474,9 +5494,9 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
       }
       return true;
     });
-    if (found) return true;
+    any_found = any_found || found;
   }
-  return false;
+  return any_found;
 }
 
 /// True when a page's (or inherited) resource tree recursively references any
@@ -5840,12 +5860,47 @@ bool ValidatePdfx1aFilters(const std::vector<Obj>* objs, std::string* error_out)
   if (objs == nullptr) return true;
   for (const Obj& o : *objs) {
     if (!o.is_stream) continue;
-    size_t fvs = 0, fve = 0;
-    if (!FindTopLevelDictValue(o.dict, "/Filter", &fvs, &fve)) continue;
-    std::unordered_set<int> visited;
-    if (!CheckPdfx1aFilterValue(std::string_view(o.dict).substr(fvs, fve - fvs),
-                                objs, 0, &visited, error_out)) {
-      return false;
+    const std::string_view dict = o.dict;
+    size_t pos = SkipPdfSpacesAndComments(dict, 0);
+    if (pos + 1 < dict.size() && dict[pos] == '<' && dict[pos + 1] == '<') {
+      pos += 2;
+    } else {
+      pos = 0;
+    }
+    while (pos < dict.size()) {
+      pos = SkipPdfSpacesAndComments(dict, pos);
+      if (pos >= dict.size()) break;
+      if (pos + 1 < dict.size() && dict[pos] == '>' && dict[pos + 1] == '>') {
+        break;
+      }
+      if (dict[pos] != '/') {
+        const size_t next = SkipPdfValue(dict, pos);
+        if (next <= pos) break;
+        pos = next;
+        continue;
+      }
+      const size_t name_start = pos;
+      size_t name_end = pos + 1;
+      while (name_end < dict.size() &&
+             !IsPdfBoundary(static_cast<unsigned char>(dict[name_end]))) {
+        ++name_end;
+      }
+      const size_t vs = SkipPdfSpacesAndComments(dict, name_end);
+      if (vs >= dict.size() ||
+          (vs + 1 < dict.size() && dict[vs] == '>' && dict[vs + 1] == '>')) {
+        break;
+      }
+      const size_t ve = SkipPdfValue(dict, vs);
+      if (ve <= vs) break;
+      if (UnescapePdfName(dict.substr(name_start, name_end - name_start)) ==
+          "/Filter") {
+        std::unordered_set<int> visited;
+        if (!CheckPdfx1aFilterValue(dict.substr(vs, ve - vs), objs, 0,
+                                    &visited, error_out)) {
+          return false;
+        }
+      }
+      pos = ve;
     }
   }
   return true;
@@ -8421,7 +8476,9 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     }
     // Recursively inspect Form/SMask/Pattern/Shading resources so preserve
     // policy cannot silently fall back to CMYK for nested spot inks.
-    has_spot = has_spot || PageResourcesContainSpot(page_oid, &objs, &name_to_cs);
+    const bool resources_have_spot =
+        PageResourcesContainSpot(page_oid, &objs, &name_to_cs);
+    has_spot = has_spot || resources_have_spot;
 
     // Transparency-group isolation/knockout changes compositing (§6.17/§6.30);
     // route to the rasterizer, which implements it correctly.

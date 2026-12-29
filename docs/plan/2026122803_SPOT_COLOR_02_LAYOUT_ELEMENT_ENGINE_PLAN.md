@@ -613,3 +613,14 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
 | 전체 검증 | ✅ | layout tsc 0, **129 files / 1,416 tests PASS** |
 | Git | ✅ | 서브모듈 단독 커밋 `c1c67db`; 메인 저장소는 서브모듈 포인터를 별도 후속 커밋으로 갱신. |
+
+### 6.11.14 별색 패치 11.1 로그 — 2026-12-29 (WU-11.1-01/02)
+
+> **기준선:** 서브모듈 `c1c67db` → 최종 `762605c` (`Patch 11.1: unify column rule tint SSOT and preserve inherited tint overrides`).
+
+| 항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-11.1-01 (`P11.1-01`) | ✅ | `text-frame-engine.ts` `normalizeColumnRule` tint를 `normalizeOptionalTint` SSOT로 통일. `text-frame-column-rule.test.ts`에 NaN/Infinity→0, 100/undefined→omit 테스트 추가. |
+| WU-11.1-02 (`P11.1-02`) | ✅ | `document-normalize.ts` 상속 style 레이어에서 finite `>=100` tint override를 100으로 보존. `document-normalize-ink.test.ts`에 colorTint 150 보존 테스트 추가. |
+| 검증 | ✅ | DOM-free exit 0, layout tsc 0, **130 files / 1,418 tests PASS**. |
+| Git | ✅ | 서브모듈 커밋 `762605c`; 메인 저장소 후속 커밋에 포인터 갱신. |

@@ -1858,7 +1858,7 @@ def main() -> int:
         # 56. WU-11-15: 2 Tr stroke+fill overprint + alpha must preserve ink.
         s56 = (
             b"q 0 0 0 1 k 10 10 180 100 re f Q\n"
-            b"q /GS1 gs /GS2 gs BT /F1 24 Tf 2 Tr 2 w 0 1 1 0 k 0 1 0 0 K "
+            b"q /GS1 gs /GS2 gs BT /F1 24 Tf 2 Tr 2 w 0 1 0 0 k 0 1 1 0 K "
             b"20 80 Td (OV) Tj ET Q\n"
         )
         pdf56 = build_pdf([
@@ -1879,19 +1879,31 @@ def main() -> int:
         assert r56.returncode == 0, f"WU-11-15 Tr2 overprint failed: {r56.stderr}"
         q56 = to_qdf(tmp, "p11_text_tr2_overprint", out56)
         assert b"7 Tr" not in q56, "WU-11-15: 2 Tr text was replaced by 7 Tr fill clip"
-        tif56 = os.path.join(tmp, "p11_text_tr2_overprint.tif")
-        subprocess.run(
-            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
-             f"-sOutputFile={tif56}", out56],
-            check=True,
+        in56 = os.path.join(tmp, "p11_text_tr2_overprint.in.pdf")
+        tif56_in = os.path.join(tmp, "p11_text_tr2_overprint_in.tif")
+        tif56_out = os.path.join(tmp, "p11_text_tr2_overprint_out.tif")
+        for src, dst in ((in56, tif56_in), (out56, tif56_out)):
+            subprocess.run(
+                ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+                 f"-sOutputFile={dst}", src],
+                check=True,
+            )
+        im_in = Image.open(tif56_in)
+        im_out = Image.open(tif56_out)
+        in_m, in_y = max(im_in.getdata(band=1)), max(im_in.getdata(band=2))
+        out_m, out_y = max(im_out.getdata(band=1)), max(im_out.getdata(band=2))
+        assert in_m > 0, (
+            f"WU-11-15: input fixture has no Magenta coverage (M={in_m}, Y={in_y})"
         )
-        im56 = Image.open(tif56)
-        m_max = max(im56.getdata(band=1))
-        y_max = max(im56.getdata(band=2))
-        assert m_max > 0 and y_max > 0, (
-            f"WU-11-15: 2 Tr stroke overprint lost M/Y ink (M={m_max}, Y={y_max})"
-        )
-        print("PASS [56/58] WU-11-15: 2 Tr stroke overprint ink preserved")
+        if in_m > 0:
+            assert out_m > 0, (
+                f"WU-11-15: 2 Tr stroke overprint lost Magenta ink (input M={in_m} -> output M={out_m})"
+            )
+        if in_y > 0:
+            assert out_y > 0, (
+                f"WU-11-15: 2 Tr stroke overprint lost Yellow ink (input Y={in_y} -> output Y={out_y})"
+            )
+        print("PASS [56/60] WU-11-15: 2 Tr stroke overprint ink preserved")
 
         # 57. WU-11-16: escaped /Sep#61ration is detected by DocumentContainsSpotColor
         #     and converted to process without leaving a spot.
@@ -1914,7 +1926,7 @@ def main() -> int:
         assert b"/Separation" not in q57 and b"SpotEsc" not in q57, (
             "WU-11-16: escaped /Sep#61ration spot remained after convert-to-process"
         )
-        print("PASS [57/58] WU-11-16: escaped /Sep#61ration detected and converted")
+        print("PASS [57/60] WU-11-16: escaped /Sep#61ration detected and converted")
 
         # 58. WU-11-16: cyclic /ColorSpace indirect chain must fail closed (rc != 0).
         pdf58_cycle = build_pdf([
@@ -1931,9 +1943,58 @@ def main() -> int:
             extra_args=["--spot-policy", "convert-to-process"],
         )
         assert r58c.returncode != 0, "WU-11-16: cyclic /ColorSpace chain unexpectedly succeeded"
-        print("PASS [58/58] WU-11-16: cyclic /ColorSpace fails closed")
+        print("PASS [58/60] WU-11-16: cyclic /ColorSpace fails closed")
 
-    print("ALL 58 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 59. WU-11.1-08: duplicate /Filter keys must fail closed even when a
+        #     later allowed filter hides an earlier forbidden one.
+        pdf59 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q 1 0 0 1 0 0 cm /Im1 Do Q\n"),
+            stream_obj(b"not-real-image-data", b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                       b"/ColorSpace /DeviceRGB /BitsPerComponent 8 "
+                       b"/Filter /JPXDecode /Filter /FlateDecode"),
+        ])
+        r59, _ = run_flatten(bin_path, tmp, "p111_duplicate_filter", pdf59)
+        assert r59.returncode != 0, "WU-11.1-08: duplicate /Filter hid forbidden JPXDecode"
+        print("PASS [59/60] WU-11.1-08: duplicate /Filter key rejected fail-closed")
+
+        # 60. WU-11.1-08: page-direct SpotA and Form-nested SpotB must both be
+        #     discovered and preserved (no early return from ScanResourceTree).
+        s60 = (
+            b"q /GS1 gs /CS1 cs 1 scn 20 20 50 50 re f Q\n"
+            b"q 1 0 0 1 80 20 cm /Fm1 Do Q\n"
+        )
+        s60_form = b"q /CS2 cs 1 scn 0 0 50 50 re f Q\n"
+        pdf60 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /XObject << /Fm1 5 0 R >> /ColorSpace << /CS1 6 0 R >> "
+            b"/ExtGState << /GS1 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s60),
+            stream_obj(s60_form, b"/Type /XObject /Subtype /Form /BBox [0 0 50 50] "
+                       b"/Resources << /ColorSpace << /CS2 8 0 R >> >>"),
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 9 0 R]",
+            b"<< /Type /ExtGState /ca 0.5 >>",
+            b"[/Separation /PANTONE#20300#20C /DeviceCMYK 10 0 R]",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+        ])
+        r60, out60 = run_flatten(
+            bin_path, tmp, "p111_page_and_form_spots", pdf60,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r60.returncode == 0, f"WU-11.1-08 page+Form spots failed: {r60.stderr}"
+        q60 = to_qdf(tmp, "p111_page_and_form_spots", out60)
+        assert b"PANTONE#20185#20C" in q60 and b"PANTONE#20300#20C" in q60, (
+            "WU-11.1-08: page/Form spot discovery stopped early (missing one spot)"
+        )
+        print("PASS [60/60] WU-11.1-08: page-direct + Form-nested spots both preserved")
+
+    print("ALL 60 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

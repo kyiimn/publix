@@ -1989,17 +1989,9 @@ export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpot
 const resolveTiffExtraInkName = (
   inkNames: readonly string[],
   processChannels: number,
-  extraCount: number,
   extraIndex: number,
-  spotOrdinal: number,
 ): string | undefined => {
   if (inkNames.length === 0) return undefined;
-  if (processChannels > 0 && inkNames.length >= processChannels + extraCount) {
-    return inkNames[processChannels + extraIndex];
-  }
-  if (processChannels === 0) {
-    return inkNames[extraIndex] ?? inkNames[spotOrdinal];
-  }
   return inkNames[processChannels + extraIndex];
 };
 
@@ -2128,7 +2120,7 @@ export const parseTiffSpotRasterBytes = async (
       // Spot channel.
       const name =
         alignedIrbNames[i] ??
-        resolveTiffExtraInkName(inkNames, processChannels, extraCount, i, spotOrdinal) ??
+        resolveTiffExtraInkName(inkNames, processChannels, i) ??
         `Spot ${spotOrdinal + 1}`;
       const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
       spots.push({
@@ -2141,7 +2133,7 @@ export const parseTiffSpotRasterBytes = async (
     } else {
       const name =
         alignedIrbNames[i] ??
-        resolveTiffExtraInkName(inkNames, processChannels, extraCount, i, alphas.length) ??
+        resolveTiffExtraInkName(inkNames, processChannels, i) ??
         `Alpha ${alphas.length + 1}`;
       alphas.push({
         ...(name !== undefined && { name }),
@@ -2609,7 +2601,7 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
           if (isSpot) {
             const name =
               alignedNames[i] ??
-              resolveTiffExtraInkName(inkNames, processChannels, extraCount, i, spotOrdinal) ??
+              resolveTiffExtraInkName(inkNames, processChannels, i) ??
               `Spot ${spotOrdinal + 1}`;
             const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
             spots.push({ spotName: name, alternate, ...(display !== undefined && { solidity: display.opacity / 100 }) });

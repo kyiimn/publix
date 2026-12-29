@@ -870,3 +870,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | WU-11-17 (`D11-20`) | ✅ | `ReadTiffGray8` 256M pixel 상한 가드, `HasExtGStateKeys` ExtGState 타입 시그니처 판정, `PruneSpotColorSpacesForConvert` dead pass 제거, DeviceN `fn_slice_for_conv` 중복 초기화 제거. CTest 13/13 PASS. |
 | Phase B/C 게이트 | ✅ | imaging tsc 0 / **557 passed · 1 skipped**; renderer tsc 0 / **988 passed · 1 skipped**; CMake Release build + **ctest 13/13 PASS**; `audit_fixes_regression.py` **ALL 58 CHECKS PASSED**(기존 46 + Patch 11 신규 12); CTS diff 0; source/test `/home/` 하드코딩 0(ignored build/__pycache__ 제외). |
 | 정직 비고 | ℹ️ | 실제 회귀 스크립트 경로는 계획서의 `test/audit_fixes_regression.py`(repo 실제 경로)이며 `tests/`가 아님. WU-11-09 테스트는 IRB 이름 없이 `InkNames`를 검증하되, IRB 대체색이 전혀 없는 TIFF는 기존 fail-closed 테스트 계약 유지를 위해 DisplayInfo 대체색만 포함한 픽스처를 사용함. WU-11-12의 기존 Gray/RGB OutputIntent 경로는 `allowUnprofiledFallback: true` legacy opt-in을 명시적으로 유지하여 기존 E2E 테스트를 보존함(직접 unprofiled 호출은 throw). WU-11-13/14/15/16의 확장 테스트는 `packages/pdf-flatten/test/audit_fixes_regression.py`에 추가함. |
+
+### 6.24 별색 패치 11.1 핫픽스 로그 — 2026-12-29 (WU-11.1-03~08, PDF/flatten)
+
+> **기준선:** 메인 `b26dca12` / 서브모듈 `c1c67db` → `762605c`.
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-11.1-03 | ✅ | TIFF `InkNames` 헬퍼를 `(inkNames, processChannels, extraIndex)`로 단순화; 중복 분기/알파 이름 오재사용 제거. `InkSet=2` + 선행 알파 + 잘린 InkNames 테스트에서 raster/metadata 모두 `Spot 1` 확인. |
+| WU-11.1-04 | ✅ | PDF/X-1a + target RGB 조합을 명시적 에러로 차단; 테스트 추가. |
+| WU-11.1-05 | ✅ | Shading `/Separation`도 `isCanonicalSeparationEqual` scratch 비교를 사용해 동일 시 canonical ref 등록/`changed` 없음; object count 불변 테스트 추가. |
+| WU-11.1-06 | ✅ | `HasExtGStateKeys` `/op`/`/OP` bool 오판 수정; `pdf_dom_test` inline ExtGState scrub 테스트 추가, CTest 13/13 통과. |
+| WU-11.1-07 | ✅ | audit #56 스트로크 yellow 포함 및 input/output tiff32nc 이중 렌더 기반 잉크 손실 조건으로 교정. |
+| WU-11.1-08 | ✅ | `ScanResourceTreeForSpot` early-return 제거 + `PageResourcesContainSpot` 무조건 호출 + nested spot 정의 dedupe; `ValidatePdfx1aFilters` 모든 `/Filter` 키 출현 검사. Python 회귀 #59/#60 PASS, 총 **60/60 PASS**. |
+| 정직 비고 | ℹ️ | #56은 계획서 지침대로 조건부(`in_y > 0`일 때만 output Y 단언)로 검증했으며, 로컬 GS 10.08.1에서 입력 원본 자체가 `ca=0.5` + overprint + `2 Tr` 조합에서 M=128/Y=0으로 렌더되어 Yellow 조건은 관측상 vacuous함을 문서화함. |

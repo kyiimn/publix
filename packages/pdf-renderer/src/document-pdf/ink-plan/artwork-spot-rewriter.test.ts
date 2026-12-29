@@ -1111,8 +1111,10 @@ describe('rewriteArtworkSpots', () => {
     const plan = makePlan({
       canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', { c: 50, m: 60, y: 70, k: 80 })]]),
     });
+    const beforeObjects = doc.context.enumerateIndirectObjects().length;
     const result = await rewriteArtworkSpots(doc, plan);
     expect(result.changed).toBe(false);
+    expect(doc.context.enumerateIndirectObjects().length).toBe(beforeObjects);
   });
 
   it('handles cyclic Form XObject references without stack overflow', async () => {

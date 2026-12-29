@@ -851,6 +851,34 @@ const preScanAnnotations = (
 };
 
 /**
+ * Read-only canonical Separation equality check in an isolated scratch document
+ * so callers avoid registering orphan refs in state.doc/state.factory.
+ */
+const isCanonicalSeparationEqual = async (
+  state: RewriteState,
+  array: PDFArray,
+  def: CanonicalSeparationDef,
+  canonical: string,
+): Promise<boolean> => {
+  let scratchAlternate: SpotAlternateSpec = def.alternate;
+  if (state.profile === 'pdfx1a' && scratchAlternate.model === 'lab') {
+    const cmyk = await resolveCmyk(def, canonical, state);
+    scratchAlternate = { model: 'cmyk', cmyk };
+  }
+  const scratchDoc = await PDFDocument.create();
+  const scratchFactory = createPdfColorSpaceFactory(scratchDoc, state.factoryOptions);
+  const scratchRef = scratchFactory.getSeparationRef({
+    spotName: canonical,
+    alternate: scratchAlternate,
+    ...(def.solidity !== undefined && { solidity: def.solidity }),
+    ...(def.inkType !== undefined && { inkType: def.inkType }),
+  });
+  const scratchArray = deref(scratchDoc, scratchRef);
+  return scratchArray instanceof PDFArray &&
+    pdfValuesEqual(state.doc, array, scratchArray, scratchDoc);
+};
+
+/**
  * Builds (and caches) the canonical `/Separation` colour-space ref for a spot.
  *
  * For `pdfx1a`, a Lab alternate is forced to `DeviceCMYK` using resolved weights.
@@ -1101,21 +1129,7 @@ const handleColorSpaceArray = async (
     }
     // Compare against an isolated scratch separation so already-canonical
     // resources don't register a new ref or flip state.changed.
-    let scratchAlternate: SpotAlternateSpec = def.alternate;
-    if (state.profile === 'pdfx1a' && scratchAlternate.model === 'lab') {
-      const cmyk = await resolveCmyk(def, canonical, state);
-      scratchAlternate = { model: 'cmyk', cmyk };
-    }
-    const scratchDoc = await PDFDocument.create();
-    const scratchFactory = createPdfColorSpaceFactory(scratchDoc, state.factoryOptions);
-    const scratchRef = scratchFactory.getSeparationRef({
-      spotName: canonical,
-      alternate: scratchAlternate,
-      ...(def.solidity !== undefined && { solidity: def.solidity }),
-      ...(def.inkType !== undefined && { inkType: def.inkType }),
-    });
-    const scratchArray = deref(scratchDoc, scratchRef);
-    if (scratchArray instanceof PDFArray && pdfValuesEqual(state.doc, array, scratchArray, scratchDoc)) {
+    if (await isCanonicalSeparationEqual(state, array, def, canonical)) {
       return null;
     }
     const ref = await canonicalSeparationRef(def, canonical, state);
@@ -1296,11 +1310,10 @@ const handleShadingColorSpace = async (
         `artworkSpotRewriter: process conversion of Shading spot colour space "${separation.name}" is not supported`,
       );
     }
-    const ref = await canonicalSeparationRef(def, canonical, state);
-    const canonicalArray = deref(state.doc, ref);
-    if (canonicalArray instanceof PDFArray && pdfValuesEqual(state.doc, cs, canonicalArray)) {
+    if (await isCanonicalSeparationEqual(state, cs, def, canonical)) {
       return;
     }
+    const ref = await canonicalSeparationRef(def, canonical, state);
     shadingDict.set(PDFName.of('ColorSpace'), ref);
     state.changed = true;
     return;
