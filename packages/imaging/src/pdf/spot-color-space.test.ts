@@ -1146,4 +1146,41 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).not.toThrow();
   });
+
+  it('detects multi-call transitive /PrintingOrder cycles across non-adjacent pairs', async () => {
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const mk = (name: string) => ({ name, type: 'spot' as const, alternate: alt });
+
+    // Case 1: ['SpotC', 'SpotA'] then ['SpotA', 'SpotB', 'SpotC'] forms SpotA -> SpotB -> SpotC -> SpotA
+    const doc1 = await PDFDocument.create();
+    const factory1 = createPdfColorSpaceFactory(doc1);
+    factory1.getDeviceNArray({
+      colorants: [mk('SpotC'), mk('SpotA')],
+      printingOrder: ['SpotC', 'SpotA'],
+    });
+    expect(() =>
+      factory1.getDeviceNArray({
+        colorants: [mk('SpotA'), mk('SpotB'), mk('SpotC')],
+        printingOrder: ['SpotA', 'SpotB', 'SpotC'],
+      }),
+    ).toThrow(/Conflicting \/PrintingOrder/);
+
+    // Case 2: ['B', 'C'] then ['D', 'A'] then ['A', 'B', 'C', 'D'] forms A -> B -> C -> D -> A
+    const doc2 = await PDFDocument.create();
+    const factory2 = createPdfColorSpaceFactory(doc2);
+    factory2.getDeviceNArray({
+      colorants: [mk('B'), mk('C')],
+      printingOrder: ['B', 'C'],
+    });
+    factory2.getDeviceNArray({
+      colorants: [mk('D'), mk('A')],
+      printingOrder: ['D', 'A'],
+    });
+    expect(() =>
+      factory2.getDeviceNArray({
+        colorants: [mk('A'), mk('B'), mk('C'), mk('D')],
+        printingOrder: ['A', 'B', 'C', 'D'],
+      }),
+    ).toThrow(/Conflicting \/PrintingOrder/);
+  });
 });

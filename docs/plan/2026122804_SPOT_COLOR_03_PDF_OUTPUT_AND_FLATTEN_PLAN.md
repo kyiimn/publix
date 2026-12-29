@@ -1041,3 +1041,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`spot-color-space`, `lab-conversion`, `icc-profile`, `acb-parser`, `acb-writer`) **188/188 PASS**
 * `@publix/pdf-renderer`: `tsc --noEmit` PASS, `vitest` (`resolve-ink-plan`) **48/48 PASS**
+
+---
+
+## Patch 17 후속 보완 로그 — `WU-P17-05` 비인접 쌍 순환 검출 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/pdf/spot-color-space.test.ts`
+* **원인**: `hasOrder` 검증 루프가 인접 쌍 `(printingOrder[i], printingOrder[i + 1])`만 갱신 전 `printingOrderAdj`에 대해 `hasDirectedPath(printingOrderAdj, v, u)`로 검사해, 동일 호출 내 비인접 정점 간 간접 순환(예: `['SpotC', 'SpotA']` → `['SpotA', 'SpotB', 'SpotC']`, `['B', 'C']` → `['D', 'A']` → `['A', 'B', 'C', 'D']`)을 놓침.
+* **조치**: 모든 `0 <= i < j < printingOrder.length` 쌍에 대해 `hasDirectedPath(printingOrderAdj, printingOrder[j]!, printingOrder[i]!)`를 검사하도록 수정(DAG에 단순 경로 추가 시 사이클 생성의 필요충분조건). `pendingEdges` 커밋은 인접 쌍만 검증 통과 후 원자적으로 유지.
+* **테스트**: 위 2개 회귀 케이스 추가 및 통과 확인.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **59/59 PASS**
+

@@ -741,16 +741,22 @@ export const createPdfColorSpaceFactory = (
             );
           }
         }
-        // Check transitive DAG acyclicity (including 3+ node cycles, ISO 15930-7 §6.4.3.4).
-        for (let i = 0; i + 1 < printingOrder.length; i += 1) {
+        // Adding a simple path P = (v_0 -> ... -> v_{k-1}) to a DAG G creates a cycle
+        // if and only if some 0 <= i < j < k already has a directed path v_j ~> v_i in G
+        // (ISO 15930-7 §6.4.3.4).
+        for (let i = 0; i < printingOrder.length; i += 1) {
           const u = printingOrder[i]!;
-          const v = printingOrder[i + 1]!;
-          if (hasDirectedPath(printingOrderAdj, v, u)) {
-            throw new Error(
-              'Conflicting /PrintingOrder across DeviceN MixingHints in the same PDF/X-4 document (ISO 15930-7 §6.4.3.4)',
-            );
+          for (let j = i + 1; j < printingOrder.length; j += 1) {
+            const v = printingOrder[j]!;
+            if (hasDirectedPath(printingOrderAdj, v, u)) {
+              throw new Error(
+                'Conflicting /PrintingOrder across DeviceN MixingHints in the same PDF/X-4 document (ISO 15930-7 §6.4.3.4)',
+              );
+            }
           }
-          pendingEdges.push([u, v]);
+          if (i + 1 < printingOrder.length) {
+            pendingEdges.push([u, printingOrder[i + 1]!]);
+          }
         }
       }
       if (hasSolidities) {
