@@ -602,6 +602,12 @@ describe('Patch 15 WU-P15-07~10: spotName, prototype keys, duplicate spotName, t
 
     const blackWithExtra = { ...blackBase, malicious: true } as unknown as BaseColorSwatch;
     expect(issueCodes({ [SYSTEM_SWATCH_BLACK]: blackWithExtra })).toContain('system-swatch-mutation');
+
+    const blackWithNestedExtra: BaseColorSwatch = {
+      ...blackBase,
+      cmyk: { c: 0, m: 0, y: 0, k: 255, extra: 1 } as unknown as CMYKColor,
+    };
+    expect(issueCodes({ [SYSTEM_SWATCH_BLACK]: blackWithNestedExtra })).toContain('system-swatch-mutation');
   });
 
   it('validates MixedInkGroupDef entries (P1-L6)', () => {

@@ -206,7 +206,7 @@ export const formatAcbBookId = (bookId: number): string => {
  * @throws {AcbError} When `bookId` is not a valid uint16 decimal string.
  */
 export const parseAcbBookId = (bookId: string): number => {
-  if (typeof bookId !== 'string' || !/^\d+$/.test(bookId)) {
+  if (typeof bookId !== 'string' || !/^(?:0|[1-9]\d*)$/.test(bookId)) {
     throw new AcbError('INVALID_BOOK_FIELD', `Invalid ACB bookId string: "${String(bookId)}"`);
   }
   const value = Number.parseInt(bookId, 10);

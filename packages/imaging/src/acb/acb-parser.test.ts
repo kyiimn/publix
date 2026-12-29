@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACB_MAX_FILE_BYTES, AcbError, type AcbErrorCode } from './acb-types.js';
+import { ACB_MAX_FILE_BYTES, AcbError, parseAcbBookId, type AcbErrorCode } from './acb-types.js';
 import { parseAcb } from './acb-parser.js';
 
 type RecordSpec = {
@@ -375,5 +375,12 @@ describe('parseAcb — error codes', () => {
       records: [{ name: 'Color', codeBytes: codeBytes('C1'), channels: [1, 2, 3, 4] }],
     });
     expectErrorCode(() => parseAcb(badOffset), 'INVALID_BOOK_FIELD');
+  });
+
+  it('rejects leading-zero non-canonical bookId strings in parseAcbBookId (WU-P15.1-03 / P15-L4)', () => {
+    expect(parseAcbBookId('0')).toBe(0);
+    expect(parseAcbBookId('3002')).toBe(3002);
+    expectErrorCode(() => parseAcbBookId('0007'), 'INVALID_BOOK_FIELD');
+    expectErrorCode(() => parseAcbBookId('00'), 'INVALID_BOOK_FIELD');
   });
 });

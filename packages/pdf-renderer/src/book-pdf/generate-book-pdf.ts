@@ -9,7 +9,7 @@
  * @file packages/pdf-renderer/src/book-pdf/generate-book-pdf.ts
  */
 
-import { createLogger, getTempDir } from '@publix/core';
+import { createLogger, getTempDir, validateSwatchGraph } from '@publix/core';
 import type { InkManagerConfig } from '@publix/core';
 import { stat } from 'node:fs/promises';
 import {
@@ -336,6 +336,15 @@ export const generateBookPdf = async (
           ...(input.outputMode !== undefined && { outputMode: input.outputMode }),
           ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
         };
+        if (preparedDoc.colors !== undefined) {
+          const issues = validateSwatchGraph(preparedDoc.colors);
+          if (issues.length > 0) {
+            const first = issues[0]!;
+            throw new Error(
+              `Invalid document swatch graph in document "${entry.id}" (${first.code} at "${first.swatchName}"): ${first.message}`,
+            );
+          }
+        }
         const preparedColorSet = await resolveColorSet(preparedDoc.colors, undefined, loadColors);
         const pageCountText =
           (book.numberingOptions?.pageCountScope ?? 'book') === 'document'

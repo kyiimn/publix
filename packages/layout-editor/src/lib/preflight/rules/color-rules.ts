@@ -104,43 +104,48 @@ export const isRichBlackSwatch = (
   name: string,
   colors: CMYKColorSet,
   visited: Set<string> = new Set(),
+  scale = 1,
 ): boolean => {
-  if (visited.has(name) || !Object.prototype.hasOwnProperty.call(colors, name)) {
+  if (scale <= 0 || visited.has(name) || !Object.prototype.hasOwnProperty.call(colors, name)) {
     return false;
   }
   const entry = colors[name];
   if (!entry || typeof entry !== 'object') return false;
   if (isLegacyCmykColor(entry)) {
-    return isRichBlackCmyk(entry);
+    return isRichBlackCmyk({
+      c: entry.c * scale,
+      m: entry.m * scale,
+      y: entry.y * scale,
+      k: entry.k * scale,
+    });
   }
   if (entry.kind === 'base') {
     if (entry.colorType === 'spot') return false;
-    return isFiniteCmykColor(entry.cmyk) && isRichBlackCmyk(entry.cmyk);
+    return (
+      isFiniteCmykColor(entry.cmyk) &&
+      isRichBlackCmyk({
+        c: entry.cmyk.c * scale,
+        m: entry.cmyk.m * scale,
+        y: entry.cmyk.y * scale,
+        k: entry.cmyk.k * scale,
+      })
+    );
   }
   if (entry.kind === 'tint') {
     const nextVisited = new Set(visited);
     nextVisited.add(name);
-    const parent = colors[entry.parentName];
-    if (!parent || typeof parent !== 'object') return false;
     const tintFactor = Number.isFinite(entry.tint)
       ? Math.max(0, Math.min(100, entry.tint)) / 100
       : 0;
-    const parentCmyk = isLegacyCmykColor(parent)
-      ? parent
-      : parent.kind === 'base' && parent.colorType === 'process' && isFiniteCmykColor(parent.cmyk)
-        ? parent.cmyk
-        : null;
-    if (!parentCmyk) return isRichBlackSwatch(entry.parentName, colors, nextVisited);
-    return isRichBlackCmyk({
-      c: parentCmyk.c * tintFactor,
-      m: parentCmyk.m * tintFactor,
-      y: parentCmyk.y * tintFactor,
-      k: parentCmyk.k * tintFactor,
-    });
+    return isRichBlackSwatch(entry.parentName, colors, nextVisited, scale * tintFactor);
   }
   if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
     const activePlates = entry.components.filter(
-      (comp) => comp && typeof comp === 'object' && Number.isFinite(comp.tint) && comp.tint >= 10,
+      (comp) =>
+        comp &&
+        typeof comp === 'object' &&
+        Number.isFinite(comp.tint) &&
+        comp.tint * scale >= 10,
     );
     return activePlates.length >= 2;
   }

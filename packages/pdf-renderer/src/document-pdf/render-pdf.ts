@@ -2,7 +2,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { createLogger } from '@publix/core';
-import type { InkManagerConfig, PrintColorSpec } from '@publix/core';
+import type { CMYKColorSet, InkManagerConfig, PrintColorSpec } from '@publix/core';
 import {
   drawBorder,
   drawBackground,
@@ -146,6 +146,8 @@ export type RenderPdfOptions = {
    * (ignored when `inkPlan` is supplied directly).
    */
   inkManager?: InkManagerConfig;
+  /** Optional document swatch set validated fail-closed via `validateSwatchGraph` before PDF output. */
+  colors?: CMYKColorSet;
   /**
    * Enables spot-colour preservation for placed external artwork (DTP only).
    * The actual artwork wiring (PSD/TIFF/PDF/EPS spot channel extraction and
@@ -2143,6 +2145,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       pages: pagePostDataArrays,
       ...(placedArtworks.length > 0 && { placedArtworks }),
       ...(options.inkManager !== undefined && { inkManager: options.inkManager }),
+      ...(options.colors !== undefined && { colors: options.colors }),
       spotColorPolicy,
       pdfStandard,
       ...(iccPath !== undefined && { outputIntentIccPath: iccPath }),

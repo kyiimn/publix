@@ -334,28 +334,21 @@ describe('resolveInkPlan — DeviceN', () => {
   });
 
   it('rejects a DeviceN where a canonical spot name collides with a process colourant', async () => {
-    const plan = await resolveInkPlan({
-      ...baseInput([
-        makePage(
-          { colorSpec: spotSpec('Cyan', 100, cmykAlt(CMYK_A)) },
-          {
-            colorSpec: devicenSpec([
-              { name: 'Cyan', type: 'spot', tint: 100, alternate: cmykAlt(CMYK_A) },
-              { name: 'Magenta', type: 'process', tint: 100 },
-            ]),
-          },
-        ),
-      ]),
-    });
-
-    expect(() =>
-      plan.resolveSpec(
-        devicenSpec([
-          { name: 'Cyan', type: 'spot', tint: 100, alternate: cmykAlt(CMYK_A) },
-          { name: 'Magenta', type: 'process', tint: 100 },
+    await expect(
+      resolveInkPlan({
+        ...baseInput([
+          makePage(
+            { colorSpec: spotSpec('Cyan', 100, cmykAlt(CMYK_A)) },
+            {
+              colorSpec: devicenSpec([
+                { name: 'Cyan', type: 'spot', tint: 100, alternate: cmykAlt(CMYK_A) },
+                { name: 'Magenta', type: 'process', tint: 100 },
+              ]),
+            },
+          ),
         ]),
-      ),
-    ).toThrow(/collision/);
+      }),
+    ).rejects.toThrow(/reserved/);
   });
 });
 
@@ -711,7 +704,7 @@ describe('resolveInkPlan — prototype-key safety (WU-13-13)', () => {
 });
 
 describe('Patch 15 WU-P15-20 & WU-P15-26: spotName & validateSwatchGraph fail-closed', () => {
-  it.each(['', '   ', ' PANTONE 185 C ', 'All', 'None'])('rejects invalid spotName %j', async (spotName) => {
+  it.each(['', '   ', ' PANTONE 185 C ', 'All', 'None', 'Cyan', 'Black'])('rejects invalid spotName %j', async (spotName) => {
     const pageSpec: PrintColorSpec = {
       kind: 'spot',
       spotName,

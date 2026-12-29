@@ -1,5 +1,6 @@
 import { Prisma, prisma, type Title } from "@publix/dtp-db";
 import {
+  cmykPercentToByte,
   createLogger,
   ErrorCode,
   HttpError,
@@ -384,10 +385,10 @@ export class TitleService {
         typeof item.k === "number"
       ) {
         candidateSwatches[item.swatchKey] = {
-          c: item.c,
-          m: item.m,
-          y: item.y,
-          k: item.k,
+          c: cmykPercentToByte(item.c),
+          m: cmykPercentToByte(item.m),
+          y: cmykPercentToByte(item.y),
+          k: cmykPercentToByte(item.k),
         };
       }
     }

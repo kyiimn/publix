@@ -537,4 +537,40 @@ describe('Patch 15 WU-P15-25: non-legacy swatch TAC and rich-black preflight che
     expect(isRichBlackSwatch('SpotBase', colors)).toBe(false);
     expect(isRichBlackSwatch('MixedHeavy', colors)).toBe(true);
   });
+
+  it('propagates tintFactor through nested tints and mixed-ink tints (WU-P15.1-06 / P15-M3)', () => {
+    const colors: CMYKColorSet = {
+      RichBlack: {
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+        cmyk: { c: 200, m: 200, y: 200, k: 255 },
+      },
+      Tint1_100: { kind: 'tint', parentName: 'RichBlack', tint: 100 },
+      Tint2_5: { kind: 'tint', parentName: 'Tint1_100', tint: 5 },
+      Tint1_90: { kind: 'tint', parentName: 'RichBlack', tint: 90 },
+      Tint2_90: { kind: 'tint', parentName: 'Tint1_90', tint: 90 },
+      SpotA: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 255, k: 0 },
+        spotName: 'PANTONE 185 C',
+      },
+      MixedCS: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 100 },
+          { name: 'SpotA', type: 'spot', tint: 100 },
+        ],
+      },
+      MixedTint5: { kind: 'tint', parentName: 'MixedCS', tint: 5 },
+      MixedTint50: { kind: 'tint', parentName: 'MixedCS', tint: 50 },
+    };
+
+    expect(isRichBlackSwatch('Tint2_5', colors)).toBe(false);
+    expect(isRichBlackSwatch('Tint2_90', colors)).toBe(true);
+    expect(isRichBlackSwatch('MixedTint5', colors)).toBe(false);
+    expect(isRichBlackSwatch('MixedTint50', colors)).toBe(true);
+  });
 });

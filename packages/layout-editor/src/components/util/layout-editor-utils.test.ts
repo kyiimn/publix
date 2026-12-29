@@ -12,6 +12,7 @@ import {
   colorOptionsToCmykColorSet,
   mergeAdminColorOptionsIntoCmykColorSet,
   renameColorInDocumentData,
+  renameSwatchReferencesInColorSet,
   normalizeStyleNameForMatch,
   styleNamesEqual,
   computeSelectionFrameStyle,
@@ -769,5 +770,14 @@ describe('Patch 15 WU-P15-22 & WU-P15-23: non-legacy swatches & cascading rename
     ).toBe('SpotB');
     expect(renamed.mixedInkGroups?.[0]?.inks[0]?.name).toBe('SpotB');
     expect(renamed.mixedInkGroups?.[0]?.inks[1]?.name).toBe('Cyan');
+  });
+
+  it('cascades renameSwatchReferencesInColorSet directly (WU-P15.1-07 / P15-M2)', () => {
+    const colors = {
+      BaseB: { c: 0, m: 255, y: 255, k: 0 },
+      TintOfBaseA: { kind: 'tint' as const, parentName: 'BaseA', tint: 50 },
+    };
+    const cascaded = renameSwatchReferencesInColorSet(colors, 'BaseA', 'BaseB');
+    expect((cascaded.TintOfBaseA as { parentName?: string })?.parentName).toBe('BaseB');
   });
 });

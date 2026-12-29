@@ -1920,6 +1920,40 @@ const renameColorInPage = (page: PageData, fromName: string, toName: string): Pa
  * @param toName - 변경 후 색상 이름
  * @returns 참조가 갱신된 새 문서 데이터
  */
+/**
+ * `CMYKColorSet` 내부의 `tint.parentName` 및 `mixed-ink.components[i].name`(`type === 'spot'`)
+ * 참조를 `fromName → toName`으로 불변 연쇄 갱신한다.
+ */
+export const renameSwatchReferencesInColorSet = (
+  colors: CMYKColorSet,
+  fromName: string,
+  toName: string,
+): CMYKColorSet => {
+  if (!fromName || !toName || fromName === toName) return colors;
+  return Object.fromEntries(
+    Object.entries(colors).map(([key, entry]) => {
+      if (typeof entry !== 'object' || entry === null || isLegacyCmykColor(entry)) {
+        return [key, entry];
+      }
+      if (entry.kind === 'tint' && entry.parentName === fromName) {
+        return [key, { ...entry, parentName: toName }];
+      }
+      if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
+        let changed = false;
+        const nextComponents = entry.components.map((comp) => {
+          if (comp && comp.type === 'spot' && comp.name === fromName) {
+            changed = true;
+            return { ...comp, name: toName };
+          }
+          return comp;
+        });
+        return [key, changed ? { ...entry, components: nextComponents } : entry];
+      }
+      return [key, entry];
+    }),
+  );
+};
+
 export const renameColorInDocumentData = (
   doc: DocumentData,
   fromName: string,
@@ -1927,28 +1961,7 @@ export const renameColorInDocumentData = (
 ): DocumentData => {
   if (!fromName || !toName || fromName === toName) return doc;
   const nextColors = doc.colors
-    ? Object.fromEntries(
-        Object.entries(doc.colors).map(([key, entry]) => {
-          if (typeof entry !== 'object' || entry === null || isLegacyCmykColor(entry)) {
-            return [key, entry];
-          }
-          if (entry.kind === 'tint' && entry.parentName === fromName) {
-            return [key, { ...entry, parentName: toName }];
-          }
-          if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
-            let changed = false;
-            const nextComponents = entry.components.map((comp) => {
-              if (comp && comp.type === 'spot' && comp.name === fromName) {
-                changed = true;
-                return { ...comp, name: toName };
-              }
-              return comp;
-            });
-            return [key, changed ? { ...entry, components: nextComponents } : entry];
-          }
-          return [key, entry];
-        }),
-      )
+    ? renameSwatchReferencesInColorSet(doc.colors, fromName, toName)
     : undefined;
 
   const nextMixedInkGroups = doc.mixedInkGroups?.map((group) => {

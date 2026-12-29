@@ -187,6 +187,18 @@ const isValidLab = (lab: unknown): boolean => {
  * @returns `true` when kind, colorType, colorModel, cmyk, spotName, systemRole and metadata all match.
  * @throws This function does not throw.
  */
+const ALLOWED_CMYK_KEYS: ReadonlySet<string> = new Set(['c', 'm', 'y', 'k']);
+const ALLOWED_LAB_KEYS: ReadonlySet<string> = new Set(['l', 'a', 'b']);
+const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
+  'bookId',
+  'bookName',
+  'code',
+  'acbVersion',
+]);
+
+const hasOnlyAllowedKeys = (obj: object, allowed: ReadonlySet<string>): boolean =>
+  Object.keys(obj).every((k) => allowed.has(k));
+
 const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch): boolean => {
   for (const key of Object.keys(entry)) {
     if (!ALLOWED_SYSTEM_SWATCH_KEYS.has(key)) return false;
@@ -200,6 +212,15 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
   if (entry.solidity !== expected.solidity || entry.linkedExternal !== expected.linkedExternal) {
     return false;
   }
+  if (entry.bookRef !== undefined) {
+    if (
+      typeof entry.bookRef !== 'object' ||
+      entry.bookRef === null ||
+      !hasOnlyAllowedKeys(entry.bookRef, ALLOWED_BOOK_REF_KEYS)
+    ) {
+      return false;
+    }
+  }
   if (entry.bookRef !== expected.bookRef && (
     !entry.bookRef || !expected.bookRef ||
     entry.bookRef.bookId !== expected.bookRef.bookId ||
@@ -207,12 +228,23 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
     entry.bookRef.code !== expected.bookRef.code ||
     entry.bookRef.acbVersion !== expected.bookRef.acbVersion
   )) return false;
+  if (entry.lab !== undefined) {
+    if (
+      typeof entry.lab !== 'object' ||
+      entry.lab === null ||
+      !hasOnlyAllowedKeys(entry.lab, ALLOWED_LAB_KEYS)
+    ) {
+      return false;
+    }
+  }
   if (entry.lab !== expected.lab && (
     !entry.lab || !expected.lab ||
     entry.lab.l !== expected.lab.l || entry.lab.a !== expected.lab.a || entry.lab.b !== expected.lab.b
   )) return false;
   const cmyk = entry.cmyk;
-  if (typeof cmyk !== 'object' || cmyk === null) return false;
+  if (typeof cmyk !== 'object' || cmyk === null || !hasOnlyAllowedKeys(cmyk, ALLOWED_CMYK_KEYS)) {
+    return false;
+  }
   return (
     cmyk.c === expected.cmyk.c &&
     cmyk.m === expected.cmyk.m &&

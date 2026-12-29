@@ -143,6 +143,7 @@ export const generateDocumentPdf = async (input: DocumentPdfInput): Promise<Docu
     pages: pagePostDataArrays,
     ...(placedArtworks.length > 0 && { placedArtworks }),
     ...(mergedInkManager !== undefined && { inkManager: mergedInkManager }),
+    ...(pageData.colors !== undefined && { colors: pageData.colors }),
     spotColorPolicy,
     pdfStandard,
     ...(iccPath !== undefined && { outputIntentIccPath: iccPath }),

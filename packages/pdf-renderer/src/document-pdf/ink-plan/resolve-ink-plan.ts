@@ -290,6 +290,15 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const rawDefs = new Map<string, RawSeparationDef>();
   const orderedRawDefs: RawSeparationDef[] = [];
 
+  const RESERVED_SPOT_PLATE_NAMES = new Set([
+    'all',
+    'none',
+    'cyan',
+    'magenta',
+    'yellow',
+    'black',
+  ]);
+
   const validateSpotPlateName = (rawName: string): void => {
     if (typeof rawName !== 'string' || rawName.trim().length === 0) {
       throw new Error('Spot colorant name must not be empty or whitespace-only');
@@ -298,8 +307,8 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
       throw new Error(`Spot colorant name "${rawName}" must not have leading or trailing whitespace`);
     }
     const lower = rawName.toLowerCase();
-    if (lower === 'all' || lower === 'none') {
-      throw new Error(`Spot colorant name "${rawName}" is reserved by PDF (ISO 32000-1)`);
+    if (RESERVED_SPOT_PLATE_NAMES.has(lower)) {
+      throw new Error(`Spot colorant name "${rawName}" is reserved by PDF/process inks (ISO 32000-1)`);
     }
   };
 

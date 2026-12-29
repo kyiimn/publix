@@ -32,6 +32,7 @@ import {
 import { EditorResourceRegistry } from '../../lib/editor-resources';
 import {
   mergeAdminColorOptionsIntoCmykColorSet,
+  renameSwatchReferencesInColorSet,
   resolveSwatchPreviewCmyk,
 } from '../util/layout-editor-utils';
 
@@ -212,10 +213,11 @@ export const CmykSwatchDialog = ({
     }
 
     const nextCmyk = percentStateToBytes(cmykPercent);
-    const nextStaged: CMYKColorSet = { ...stagedColors };
+    let nextStaged: CMYKColorSet = { ...stagedColors };
     const existingEntry = editingKey !== null ? stagedColors[editingKey] : undefined;
     if (editingKey && editingKey !== trimmed) {
       delete nextStaged[editingKey];
+      nextStaged = renameSwatchReferencesInColorSet(nextStaged, editingKey, trimmed);
       setRenames((prev) => [...prev, { from: editingKey, to: trimmed }]);
     }
     if (
@@ -267,7 +269,9 @@ export const CmykSwatchDialog = ({
       const items = await EditorResourceRegistry.loadColors();
       const mergedColors = mergeAdminColorOptionsIntoCmykColorSet(items, stagedColors);
       setStagedColors(mergedColors);
-      setRenames([]);
+      setRenames((prev) =>
+        prev.filter((r) => Object.prototype.hasOwnProperty.call(mergedColors, r.to)),
+      );
       const first = Object.keys(mergedColors)[0] ?? null;
       setIsCreating(first === null);
       setSelectedName(first);
@@ -309,6 +313,11 @@ export const CmykSwatchDialog = ({
   const previewBytes = percentStateToBytes(cmykPercent);
   const previewHex = cmykToHex(previewBytes.c, previewBytes.m, previewBytes.y, previewBytes.k);
   const hasSelection = isCreating || selectedName !== null;
+  const isSelectedProtected =
+    !isCreating &&
+    selectedName !== null &&
+    stagedColors[selectedName] !== undefined &&
+    isProtectedSwatch(selectedName, stagedColors[selectedName]!);
 
   return (
     <>
@@ -404,11 +413,20 @@ export const CmykSwatchDialog = ({
                 </div>
               ) : (
                 <>
+                  {isSelectedProtected && (
+                    <div
+                      className="rounded-none border border-border bg-muted/60 px-2.5 py-1.5 text-[11px] text-muted-foreground"
+                      data-testid="cmyk-swatch-readonly-notice"
+                    >
+                      이 스와치(별색/Lab/틴트/혼합잉크/시스템)는 읽기 전용으로 보호됩니다.
+                    </div>
+                  )}
                   <div className="space-y-1">
                     <Label htmlFor="cmyk-swatch-name" className="text-xs">색상 이름</Label>
                     <Input
                       id="cmyk-swatch-name"
                       data-testid="cmyk-swatch-name-input"
+                      disabled={isSelectedProtected}
                       value={draftName}
                       onChange={(e) => {
                         setDraftName(e.target.value);
@@ -425,14 +443,15 @@ export const CmykSwatchDialog = ({
                       magenta={previewBytes.m}
                       yellow={previewBytes.y}
                       black={previewBytes.k}
-                      onChange={({ cyan, magenta, yellow, black }) =>
+                      onChange={({ cyan, magenta, yellow, black }) => {
+                        if (isSelectedProtected) return;
                         setCmykPercent({
                           c: cmykByteToPercent(cyan),
                           m: cmykByteToPercent(magenta),
                           y: cmykByteToPercent(yellow),
                           k: cmykByteToPercent(black),
-                        })
-                      }
+                        });
+                      }}
                     />
 
                     <div className="min-w-0 flex-1 space-y-3">
@@ -454,13 +473,14 @@ export const CmykSwatchDialog = ({
                               type="range"
                               min={0}
                               max={100}
+                              disabled={isSelectedProtected}
                               value={cmykPercent[key]}
                               aria-label={`CMYK ${label} 슬라이더`}
                               onChange={(e) => setCmykPercent((prev) => ({
                                 ...prev,
                                 [key]: clampPercent(Number(e.target.value)),
                               }))}
-                              className="h-1.5 w-full cursor-pointer appearance-none rounded-full border border-black/10 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-foreground [&::-moz-range-thumb]:shadow-sm [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-foreground [&::-webkit-slider-thumb]:shadow-sm"
+                              className="h-1.5 w-full cursor-pointer appearance-none rounded-full border border-black/10 disabled:cursor-not-allowed disabled:opacity-50 [&::-moz-range-thumb]:size-3.5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-2 [&::-moz-range-thumb]:border-white [&::-moz-range-thumb]:bg-foreground [&::-moz-range-thumb]:shadow-sm [&::-webkit-slider-thumb]:size-3.5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:border-2 [&::-webkit-slider-thumb]:border-white [&::-webkit-slider-thumb]:bg-foreground [&::-webkit-slider-thumb]:shadow-sm"
                               style={{
                                 background: `linear-gradient(to right, #ffffff, ${endColor})`,
                               }}
@@ -472,6 +492,7 @@ export const CmykSwatchDialog = ({
                                 type="number"
                                 min={0}
                                 max={100}
+                                disabled={isSelectedProtected}
                                 value={cmykPercent[key]}
                                 onChange={(e) => setCmykPercent((prev) => ({
                                   ...prev,
@@ -498,6 +519,7 @@ export const CmykSwatchDialog = ({
                     <Button
                       type="button"
                       variant="outline"
+                      disabled={isSelectedProtected}
                       data-testid="cmyk-swatch-apply-btn"
                       onClick={handleApplyDraft}
                     >

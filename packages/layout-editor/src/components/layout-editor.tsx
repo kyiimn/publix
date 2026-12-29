@@ -190,6 +190,7 @@ import {
   sanitizePartialStyle,
   styleNamesEqual,
   renameColorInDocumentData,
+  renameSwatchReferencesInColorSet,
   renameListInDocumentData,
   applyProgressiveRendering,
   resolveEditableRootId,
@@ -1990,10 +1991,16 @@ export const LayoutEditor = React.forwardRef<LayoutEditorHandle, LayoutEditorPro
       }
       if (options?.renamedColors && options.renamedColors.length > 0) {
         let renamedData = readMergedDocumentData(element);
+        let cascadedNextColors = nextColors;
         for (const { from, to } of options.renamedColors) {
           renamedData = renameColorInDocumentData(renamedData, from, to);
+          cascadedNextColors = renameSwatchReferencesInColorSet(cascadedNextColors, from, to);
         }
-        const updatedData = applyStyleResources(renamedData, renamedData.styles ?? nextStyles, nextColors);
+        const updatedData = applyStyleResources(
+          renamedData,
+          renamedData.styles ?? nextStyles,
+          cascadedNextColors,
+        );
         const synced = writeDocumentToElement(element, updatedData, { progressive: false });
         pushSnapshot(synced);
       } else {
