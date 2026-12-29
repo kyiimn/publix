@@ -416,42 +416,47 @@ const deref = (doc: PDFDocument, raw: unknown): unknown => {
  * dictionaries, and indirect references), used to avoid marking already-
  * canonical separation image color spaces as changed.
  *
- * @param doc - Owning document for reference lookup.
+ * @param docA - Owning document for the first value.
  * @param left - First value.
  * @param right - Second value.
+ * @param docB - Owning document for the second value (defaults to `docA`).
  * @returns True when both values serialize equivalent structure.
  * @throws This function does not throw.
  */
-export const pdfValuesEqual = (doc: PDFDocument, left: unknown, right: unknown): boolean => {
-  if (left === right) return true;
-  if (left instanceof PDFRef && right instanceof PDFRef) {
-    if (left.toString() === right.toString()) return true;
-    return pdfValuesEqual(doc, doc.context.lookup(left), doc.context.lookup(right));
-  }
-  if (left instanceof PDFRef) return pdfValuesEqual(doc, doc.context.lookup(left), right);
-  if (right instanceof PDFRef) return pdfValuesEqual(doc, left, doc.context.lookup(right));
-  if (left instanceof PDFName && right instanceof PDFName) return left.decodeText() === right.decodeText();
-  if (left instanceof PDFNumber && right instanceof PDFNumber) return left.asNumber() === right.asNumber();
-  if (left instanceof PDFArray && right instanceof PDFArray) {
-    if (left.size() !== right.size()) return false;
-    for (let i = 0; i < left.size(); i += 1) {
-      if (!pdfValuesEqual(doc, left.lookup(i), right.lookup(i))) return false;
+export const pdfValuesEqual = (
+  docA: PDFDocument,
+  left: unknown,
+  right: unknown,
+  docB: PDFDocument = docA,
+): boolean => {
+  if (left === undefined && right === undefined) return true;
+  if (left === undefined || right === undefined) return false;
+  const a = deref(docA, left);
+  const b = deref(docB, right);
+  if (a === undefined || b === undefined) return false;
+  if (a === b) return true;
+  if (a instanceof PDFName && b instanceof PDFName) return a.decodeText() === b.decodeText();
+  if (a instanceof PDFNumber && b instanceof PDFNumber) return a.asNumber() === b.asNumber();
+  if (a instanceof PDFArray && b instanceof PDFArray) {
+    if (a.size() !== b.size()) return false;
+    for (let i = 0; i < a.size(); i += 1) {
+      if (!pdfValuesEqual(docA, a.lookup(i), b.lookup(i), docB)) return false;
     }
     return true;
   }
-  if (left instanceof PDFDict && right instanceof PDFDict) {
-    if (left.keys().length !== right.keys().length) return false;
-    for (const key of left.keys()) {
-      if (!right.has(key)) return false;
-      if (!pdfValuesEqual(doc, left.get(key), right.get(key))) return false;
+  if (a instanceof PDFDict && b instanceof PDFDict) {
+    if (a.keys().length !== b.keys().length) return false;
+    for (const key of a.keys()) {
+      if (!b.has(key)) return false;
+      if (!pdfValuesEqual(docA, a.get(key), b.get(key), docB)) return false;
     }
     return true;
   }
-  if (left instanceof PDFRawStream && right instanceof PDFRawStream) {
-    if (!pdfValuesEqual(doc, left.dict, right.dict)) return false;
+  if (a instanceof PDFRawStream && b instanceof PDFRawStream) {
+    if (!pdfValuesEqual(docA, a.dict, b.dict, docB)) return false;
     try {
-      const lb = decodePdfRawStreamBounded(left);
-      const rb = decodePdfRawStreamBounded(right);
+      const lb = decodePdfRawStreamBounded(a);
+      const rb = decodePdfRawStreamBounded(b);
       if (lb.length !== rb.length) return false;
       for (let i = 0; i < lb.length; i += 1) {
         if (lb[i] !== rb[i]) return false;
@@ -602,11 +607,19 @@ const createLabResolver = (iccPath: string | undefined): LabResolver => {
 /* Rewrite state                                                        */
 /* ------------------------------------------------------------------ */
 
+/** Factory options stored so readonly scratch comparisons can mirror them. */
+type ArtworkFactoryOptions = {
+  printingOrder: readonly string[];
+  solidities: Readonly<Record<string, number>>;
+  profile: 'pdfx4' | 'pdfx1a';
+};
+
 /** Shared mutable state for one {@link rewriteArtworkSpots} invocation. */
 type RewriteState = {
   doc: PDFDocument;
   inkPlan: ResolvedInkPlan;
   profile: 'pdfx4' | 'pdfx1a';
+  factoryOptions: ArtworkFactoryOptions;
   factory: PdfColorSpaceFactory;
   labResolver: LabResolver;
   changed: boolean;
@@ -1208,19 +1221,15 @@ const handleImageXObject = async (state: RewriteState, ref: PDFRef, stream: PDFR
       // Identity mapping means sample values need no re-encoding, but the
       // existing /DeviceN array may still be non-canonical (for example a
       // partial /Process /Components subset or conflicting /Colorants).
-      const beforeRefs = new Set(
-        state.doc.context.enumerateIndirectObjects().map(([ref]) => ref.toString()),
-      );
-      const canonicalArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
-      if (pdfValuesEqual(state.doc, cs, canonicalArray)) {
-        // Building a comparison array registers its internal Separation/tint
-        // objects; drop those temporary objects so an unchanged image leaves
-        // the document object count untouched.
-        for (const [ref] of state.doc.context.enumerateIndirectObjects()) {
-          if (!beforeRefs.has(ref.toString())) state.doc.context.delete(ref);
-        }
+      // Compare in a completely isolated scratch document/factory so neither
+      // state.doc.context nor state.factory's caches are mutated or poisoned.
+      const scratchDoc = await PDFDocument.create();
+      const scratchFactory = createPdfColorSpaceFactory(scratchDoc, state.factoryOptions);
+      const scratchCanonical = scratchFactory.getDeviceNArray({ colorants: rebuild.colorants });
+      if (pdfValuesEqual(state.doc, cs, scratchCanonical, scratchDoc)) {
         return;
       }
+      const canonicalArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
       stream.dict.set(PDFName.of('ColorSpace'), state.doc.context.register(canonicalArray));
       state.changed = true;
       return;
@@ -1832,15 +1841,17 @@ export const rewriteArtworkSpots = async (
 ): Promise<ArtworkSpotRewriteResult> => {
   const profile = options.profile ?? 'pdfx4';
   const runRewrite = async (iccPath?: string): Promise<ArtworkSpotRewriteResult> => {
+    const factoryOptions: ArtworkFactoryOptions = {
+      printingOrder: inkPlan.printingOrder,
+      solidities: inkPlan.solidities,
+      profile,
+    };
     const state: RewriteState = {
       doc,
       inkPlan,
       profile,
-      factory: createPdfColorSpaceFactory(doc, {
-        printingOrder: inkPlan.printingOrder,
-        solidities: inkPlan.solidities,
-        profile,
-      }),
+      factoryOptions,
+      factory: createPdfColorSpaceFactory(doc, factoryOptions),
       labResolver: createLabResolver(iccPath),
       changed: false,
       visitedImageRefs: new Set<string>(),

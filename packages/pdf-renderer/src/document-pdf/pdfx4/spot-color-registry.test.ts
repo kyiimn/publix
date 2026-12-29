@@ -960,4 +960,31 @@ describe('spot-color-registry — ISO 32000-1 Table 72 Process Components (WU-10
         .some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('missing process colorant "Cyan"')),
     ).toBe(true);
   });
+
+  it('WU-10.2-02: enforces standard DeviceRGB ordering symmetrically while allowing custom names', () => {
+    const acceptRgb = (node: RuleNode, loc: string): { valid: boolean; violations: RuleViolation[] } => ({
+      valid: node.kind === 'name' && node.value === 'DeviceRGB',
+      ...(node.kind !== 'name' ? { reason: `${loc} expected DeviceRGB` } : {}),
+      violations: [],
+    });
+    const checkRgb = (components: string[], names: string[] = ['Red']) => checkDeviceNColorSpace(createSpotColorRegistry(), {
+      names,
+      attributes: dict({
+        Process: dict({
+          ColorSpace: name('DeviceRGB'),
+          Components: { kind: 'array', items: components.map((v) => name(v)) },
+        }),
+      }),
+      alternateSpace: name('DeviceCMYK'),
+      location: 'rgb-order',
+      evaluateProcessColorSpace: acceptRgb,
+    });
+
+    expect(
+      checkRgb(['Blue', 'Green', 'Red'])
+        .some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('[/Red /Green /Blue]')),
+    ).toBe(true);
+    expect(checkRgb(['Red', 'Green', 'Blue']).filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+    expect(checkRgb(['R1', 'G1', 'B1'], ['R1']).filter((v) => v.ruleId === 'R-CS-DEVICEN')).toEqual([]);
+  });
 });

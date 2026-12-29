@@ -1531,6 +1531,12 @@ int main() {
     if (reset_res.unsupported) {
       return fail("WU-10.1-11: /BM /Normal did not reset blend state");
     }
+    // WU-10.2-04: a Do paint operator under a non-normal blend state must also
+    // route to rasterization even without an explicit alpha value.
+    auto do_blend = RewriteStream("q /GS1 gs /Im1 Do Q", {{"GS1", blend_only}}, cs);
+    if (!do_blend.unsupported || !do_blend.content.empty()) {
+      return fail("WU-10.2-04: Do under active non-normal blend was not rejected");
+    }
   }
   {
     // WU-10-17: FlattenRegions propagates opaque topmost overprint + OPM.

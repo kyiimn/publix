@@ -837,3 +837,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | WU-10.1-13 (`DEF-10.1-L4/L5`) | ✅ | `pdf_rewriter.cpp` 중복 `fn_start` dead statement 제거; `pdf_dom.cpp` `ScrubInlineExtGStateValue`에 `std::set<QPDFObjGen>` 방문 기록 + 깊이 32 상한을 추가해 간접 순환 참조 스택 오버플로우 방어. |
 | 최종 게이트 | ✅ | G-01 DOM-free exit 0; G-02 layout tsc 0 / **1,400 tests PASS**; G-03 core tsc 0 / **101 tests PASS**; G-04 imaging tsc 0 / **554 passed · 1 skipped**; G-05 renderer tsc 0 / **983 passed · 1 skipped**; G-06 CMake Release build + ctest **13/13 PASS**; G-07 `audit_fixes_regression.py` **ALL 46 CHECKS PASSED** (신규 WU-10.1-07/08 3건, WU-10.1-12 1건 포함); G-08 source/test `/home/` 0건, `apps/cts`·`packages/cts` diff 0건. |
 | 정직 비고 | ℹ️ | `packages/pdf-flatten/build`와 `test/__pycache__`는 G-06/G-07 실행 후 G-08 `/home/` grep 0건 조건을 위해 정리함(재실행 시 CMake rebuild 필요). 계획서의 `cmsAdaptToXYZ`는 로컬 lcms2.20에 없어 동일 기능의 실제 API `cmsAdaptToIlluminant`를 사용함. `spot-color-registry.test.ts` 기존 RGB wrong-name 기대는 WU-10.1-06 새 Table 72 커스텀 이름 허용 계약에 맞춰 wrong-length로 조정함. |
+
+### 6.22 별색 패치 10.2 최종 핫픽스 로그 — 2026-12-29 (WU-10.2-01~05)
+
+> **기준선:** 메인 `ab007e96` / 서브모듈 `be083fb` (서브모듈 변경 없음). 규격: ISO 32000-1:2008 Table 72, ISO 15930-1:2001, ISO 15930-7:2010.
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-10.2-01 (`DEF-10.2-H1`) | ✅ | 항등 이미지 비교를 `PDFDocument.create()` scratch 문서 + scratch `PdfColorSpaceFactory`로 격리(공유 문서/팩토리 캐시 무변형). `pdfValuesEqual(docA, left, right, docB=docA)`로 cross-document 참조 해석. 기존 `beforeRefs`/`context.delete` 롤백 삭제. 동일 페이지 canonical 항등 이미지 → 비정규 SpotA 이미지 순서의 Dangling `PDFRef` 회귀 테스트에서 `PDFDocument.load(await doc.save())` 후 `/Colorants /SpotA` 참조가 유효한 `/Separation` 배열임을 검증. |
+| WU-10.2-02 (`DEF-10.2-L1`) | ✅ | `DeviceRGB` 표준 프로세스명 순서(`Red,Green,Blue`)를 `DeviceCMYK`와 대칭 검증; 제3자 커스텀 3원소Names 허용. 테스트 추가·통과. |
+| WU-10.2-03 (`DEF-10.2-L2`) | ✅ | `PruneSpotColorSpacesForConvert`의 인라인 `/Shading` 순회에서 `spos + 1 < smap.size()` 및 `send >= spos + 4` 경계 검사, `while (spos + 2 <= send)`로 `size_t` 언더플로우 제거. CTest 13/13 통과. |
+| WU-10.2-04 (`DEF-10.2-L3`) | ✅ | `RewriteStream`의 `cur.has_blend` 페인트 연산자 목록에 `Do` 추가; `q /GS1 gs /Im1 Do Q` 비정상 blend 상태에서 `unsupported` 반환 테스트 추가·통과. |
+| WU-10.2-05 게이트 | ✅ | G-01 DOM-free exit 0; G-02 core 101 tests; G-03 renderer **985 passed · 1 skipped**, tsc 0; G-04 CMake Release build + **ctest 13/13 PASS**; G-05 `audit_fixes_regression.py` **ALL 46 CHECKS PASSED**; G-06 `apps/cts`·`packages/cts` diff 0 및 `/home/` grep 0. |
+| 정직 비고 | ℹ️ | G-05 실행 후 G-06 `/home/` grep 0건 조건을 위해 `packages/pdf-flatten/build`와 `test/__pycache__`를 정리함(재실행 시 CMake rebuild 필요). 서브모듈 `layout-element`는 변경하지 않음. WU-10.2-02 테스트에서 커스텀 RGB `/Names`가 `/Components`에 존재해야 한다는 Table 72 필수 조건에 맞춰 `['R1']` names 케이스로 검증함. |

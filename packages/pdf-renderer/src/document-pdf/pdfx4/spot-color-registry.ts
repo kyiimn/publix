@@ -854,17 +854,22 @@ export const checkDeviceNColorSpace = (
               objectRef: input.location,
             });
           }
-          if (processSpaceName === 'DeviceCMYK') {
-            const expected = ['Cyan', 'Magenta', 'Yellow', 'Black'];
-            const hasAllStandardCmyk = expected.every((value) => componentValues.includes(value));
+          const standardOrder: readonly string[] | undefined =
+            processSpaceName === 'DeviceCMYK'
+              ? ['Cyan', 'Magenta', 'Yellow', 'Black']
+              : processSpaceName === 'DeviceRGB'
+                ? ['Red', 'Green', 'Blue']
+                : undefined;
+          if (standardOrder !== undefined) {
+            const hasAllStandard = standardOrder.every((value) => componentValues.includes(value));
             if (
-              hasAllStandardCmyk
-              && (componentValues.length !== expected.length
-                || componentValues.some((value, index) => value !== expected[index]))
+              hasAllStandard
+              && (componentValues.length !== standardOrder.length
+                || componentValues.some((value, index) => value !== standardOrder[index]))
             ) {
               violations.push({
                 ruleId: 'R-CS-DEVICEN',
-                message: `DeviceN Process /Components must be [/Cyan /Magenta /Yellow /Black] for standard /DeviceCMYK names (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
+                message: `DeviceN Process /Components must be [${standardOrder.map((v) => `/${v}`).join(' ')}] for standard /${processSpaceName} names (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
                 objectRef: input.location,
               });
             }

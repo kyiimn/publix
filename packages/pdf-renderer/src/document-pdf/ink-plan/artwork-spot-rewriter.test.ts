@@ -888,6 +888,78 @@ describe('rewriteArtworkSpots', () => {
     expect(img.dict.get(PDFName.of('ColorSpace'))).toBe(dnRef);
   });
 
+  it('keeps the separation cache valid when an identity image comparison is followed by another SpotA image (WU-10.2-01)', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const cmyk = { c: 10, m: 20, y: 30, k: 40 };
+    const factory = createPdfColorSpaceFactory(doc, { printingOrder: ['SpotA'], solidities: {} });
+    const canonicalDnRef = ctx.register(factory.getDeviceNArray({
+      colorants: [
+        { name: 'Cyan', type: 'process' },
+        { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk }, cmyk },
+      ],
+    }));
+    const img1Ref = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: canonicalDnRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([128, 200])),
+    ));
+
+    // Second image uses the same spot and needs canonicalization (partial
+    // /Process /Components), but is processed only after the first image's
+    // identity comparison has run.
+    const nonCanonicalDnRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['Cyan', 'SpotA'],
+      'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1, 0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.2, 0.3, 0.4] },
+      {
+        Subtype: 'NChannel',
+        Colorants: {},
+        Process: { ColorSpace: 'DeviceCMYK', Components: ['Cyan'] },
+      },
+    ]));
+    const img2Ref = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: nonCanonicalDnRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([80, 160])),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: img1Ref, Im2: img2Ref } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 1 0 0 1 0 0 cm /Im1 Do /Im2 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', cmyk)]]),
+      printingOrder: ['SpotA'],
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    // First canonical image must have been recognized as equal and left alone.
+    const img1 = doc.context.lookup(img1Ref) as PDFRawStream;
+    expect(img1.dict.get(PDFName.of('ColorSpace'))).toBe(canonicalDnRef);
+
+    const reloaded = await PDFDocument.load(await doc.save());
+    const reloadedPage = reloaded.getPages()[0]!;
+    const reloadedXObjects = reloadedPage.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+    const reloadedImg2Ref = reloadedXObjects.get(PDFName.of('Im2'));
+    expect(reloadedImg2Ref).toBeInstanceOf(PDFRef);
+    const reloadedImg2 = reloaded.context.lookup(reloadedImg2Ref) as PDFRawStream;
+    const reloadedCs = reloaded.context.lookup(reloadedImg2.dict.get(PDFName.of('ColorSpace')));
+    expect(reloadedCs).toBeInstanceOf(PDFArray);
+    const colorants = (reloadedCs as PDFArray).lookup(4, PDFDict).lookup(PDFName.of('Colorants'), PDFDict);
+    const spotARef = colorants.get(PDFName.of('SpotA'));
+    expect(spotARef).toBeInstanceOf(PDFRef);
+    const resolvedSpot = reloaded.context.lookup(spotARef);
+    expect(resolvedSpot).toBeInstanceOf(PDFArray);
+    expect((resolvedSpot as PDFArray).lookup(0)).toEqual(PDFName.of('Separation'));
+    expect((resolvedSpot as PDFArray).lookup(1)).toEqual(PDFName.of('SpotA'));
+    expect(Array.from(decodePdfRawStreamBounded(reloadedImg2))).toEqual([80, 160]);
+  });
+
   it('leaves an already-canonical identity DeviceN resource and its content unchanged', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([100, 100]);

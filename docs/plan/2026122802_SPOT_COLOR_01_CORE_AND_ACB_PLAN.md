@@ -675,3 +675,14 @@ pnpm --dir packages/pdf-renderer test
 | WU-10.1-05 (`DEF-10.1-L1`) | ✅ | `handleImageXObject` identity 분기에서 `getDeviceNArray` 정규 배열과 `pdfValuesEqual` 비교 후 비정규 `/Process /Components`/`Colorants`만 교체하고 픽셀은 재인코딩하지 않음. 비교 빌드 중 임시 등록된 Separation/tint 객체는 `context.delete`로 제거해 unchanged 시 객체 수 불변. 또한 `computeDeviceNRebuild`가 process subset을 보존(`hasConvert`일 때만 4채널 확장)하고 `newChannels = rebuild.colorants.length`로 정합해 literal `[/DeviceN [/Cyan /SpotA]]` identity image가 pixel 재인코딩 없이 4원소 Process Components로 교체되도록 함. 테스트 2건 추가. |
 | WU-10.1-06 (`DEF-10.1-L2`) | ✅ | `spot-color-registry.ts` `/Process /Components` 검증을 ISO 32000-1 Table 72 계층으로 정교화: 필수 count(DeviceCMYK=4/RGB=3/Gray=1/ICCBased `/N`), PDF Name/중복 금지, DeviceN `names`의 process colorant 존재 검사. 표준 CMYK 4원소가 모두 있으면서 순서가 뒤바뀐 경우만 순서 오류로 차단하고 커스텀 4원소 프로세스명은 허용. `Process`에 선언된 커스텀 이름을 process colorant로 분류. `spot-color-registry.test.ts`에 custom 4원소 PASS/부분 count FAIL/표준 순서 뒤바뀜 FAIL/missing process FAIL 테스트 추가; 기존 RGB wrong-name 테스트는 새 계약에 맞게 wrong-length 케이스로 조정. |
 | Phase C 게이트 | ✅ | G-04 imaging tsc 0 / **37 files / 554 passed · 1 skipped**; G-05 renderer tsc 0 / **77 files / 983 passed · 1 skipped**; GS 10.08.1에서 게이팅 8건 실행·통과. |
+
+### 7.23 별색 패치 10.2 최종 핫픽스 로그 — 2026-12-29 (WU-10.2-01~05)
+
+> **기준선:** 메인 `ab007e96` / 서브모듈 `be083fb` (본 패치 10.2 서브모듈 변경 없음).
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-10.2-01 (`DEF-10.2-H1`) | ✅ | `artwork-spot-rewriter.ts`의 `RewriteState`에 `factoryOptions` (`printingOrder`/`solidities`/`profile`)를 보관. `pdfValuesEqual`에 선택적 4번째 인자 `docB = docA`를 추가하고 `deref(docA, …)`/`deref(docB, …)` 및 모든 PDFArray/PDFDict/PDFRawStream 재귀 호출에 양쪽 문서를 전달하도록 수정. `handleImageXObject` identity 비교에서 `beforeRefs`·`context.delete` 롤백을 완전히 제거하고, `PDFDocument.create()` scratch 문서 + `createPdfColorSpaceFactory(scratchDoc, state.factoryOptions)`로 무부수효과 비교 수행. 동일 문서에서 기존 정규 이미지 비교 후 두 번째 SpotA 이미지를 처리하는 회귀 테스트(`keeps the separation cache valid...`) 추가 및 reload 검증 통과. |
+| WU-10.2-02 (`DEF-10.2-L1`) | ✅ | `spot-color-registry.ts` `/Process /Components` 표준 순서 검증을 공통 `standardOrder` 테이블로 대칭화: `DeviceCMYK` `[Cyan/Magenta/Yellow/Black]` + `DeviceRGB` `[Red/Green/Blue]`; 두 공간 모두 커스텀 프로세스명은 허용하되 DeviceN `/Names`의 프로세스 이름은 `/Components`에 존재해야 함. `DeviceRGB` 순서 위반/정상/커스텀 테스트 추가. |
+| WU-10.2-05 게이트 | ✅ | G-01 DOM-free exit 0; G-02 core tsc 0 / **14 files / 101 tests PASS**; G-03 renderer tsc 0 / **77 files / 985 passed · 1 skipped**; G-04 CMake Release build + ctest **13/13 PASS**; G-05 Python 회귀 **46/46 PASS**; G-06 CTS diff 0 및 `/home/` grep 0. |
+| Git | ✅ | 서브모듈 변경 없음(`be083fb` 유지), 메인 후속 커밋에 패치 반영. |

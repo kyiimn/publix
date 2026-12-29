@@ -587,3 +587,13 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | WU-10.1-02 드리프트 수정 | ✅ | 교차 SSOT 파리티 테스트가 `systemRole: "black"` 스와치가 `colorType:'spot'`일 때 `ColorResolver.isSpot`은 false지만 `getPrintColorSpec`은 spot을 반환하는 드리프트를 발견; `_resolveBasePrintSpec`에 black systemRole 프로세스 처리 추가, `_resolveSpotBaseAndTint`는 모든 `systemRole !== undefined` 제외. |
 | 검증 | ✅ | G-01 DOM-free exit 0, layout tsc 0, **126 files / 1,400 tests PASS**. |
 | Git | ✅ | 서브모듈 커밋 `4998c64` (`fix(spot-color): preserve explicit columnRule paint defaults`), `be083fb` (`fix(spot-color): treat black systemRole as non-spot paint`); 메인 포인터 갱신. |
+
+### 6.11.12 별색 패치 10.2 최종 핫픽스 로그 — 2026-12-29
+
+> **기준선:** 서브모듈 `be083fb` 유지 — **본 패치 10.2에서는 `packages/layout-element` 변경 없음.**
+
+| 항목 | 결과 | 상세 |
+| --- | --- | --- |
+| DOM-Free 불변식 | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 서브모듈 상태 | ✅ | 변경/커밋 없음 (`be083fb` clean) |
+| 비고 | ℹ️ | WU-10.2-01~04는 모두 `pdf-renderer`·`pdf-flatten` 영역이며 layout-element 수정은 없음. |

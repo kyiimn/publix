@@ -1440,8 +1440,8 @@ RewriteResult RewriteStream(
     if (cur.has_blend &&
         (tok == "f" || tok == "F" || tok == "f*" || tok == "B" ||
          tok == "B*" || tok == "b" || tok == "b*" || tok == "S" ||
-         tok == "s" || tok == "sh" || tok == "Tj" || tok == "TJ" ||
-         tok == "'" || tok == "\"")) {
+         tok == "s" || tok == "sh" || tok == "Do" || tok == "Tj" ||
+         tok == "TJ" || tok == "'" || tok == "\"")) {
       result.unsupported = true;
       return result;
     }
@@ -5447,11 +5447,12 @@ bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
               if (st != nullptr) smap = st->dict;
             }
           }
-          const size_t send = smap.empty() ? 0 : SkipPdfValue(smap, 0);
           size_t spos = smap.empty() ? 0 : SkipPdfSpacesAndComments(smap, 0);
-          if (smap.size() >= 2 && smap[spos] == '<' && smap[spos + 1] == '<') {
+          const size_t send = (spos < smap.size()) ? SkipPdfValue(smap, spos) : 0;
+          if (spos + 1 < smap.size() && smap[spos] == '<' &&
+              smap[spos + 1] == '<' && send >= spos + 4) {
             spos = SkipPdfSpacesAndComments(smap, spos + 2);
-            while (spos < send - 2) {
+            while (spos + 2 <= send) {
               if (smap[spos] != '/') break;
               const size_t key_end = SkipPdfValue(smap, spos);
               if (key_end <= spos) break;
