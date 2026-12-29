@@ -1358,6 +1358,73 @@ int main() {
   }
 
   {
+    // WU-P9.1-04: multi-hop indirect /ColorSpace dictionary references are
+    // traversed to the final dictionary instead of stopping after one hop.
+    std::vector<Obj> objs;
+    Obj root;
+    root.oid = 1;
+    root.dict = "<< /Resources << /ColorSpace 10 0 R >> >>";
+    Obj hop;
+    hop.oid = 10;
+    hop.dict = "11 0 R";
+    Obj bad_space;
+    bad_space.oid = 11;
+    bad_space.dict = "<< /CS1 /DeviceRGB >>";
+    objs = {root, hop, bad_space};
+    std::string out;
+    std::string err;
+    if (NormalizeInlineColorSpaces(root.dict, &objs, nullptr, &out, &err)) {
+      return fail("WU-P9.1-04: multi-hop indirect /DeviceRGB dictionary was accepted");
+    }
+    if (err.find("DeviceRGB") == std::string::npos) {
+      return fail("WU-P9.1-04: multi-hop color-space diagnostic was unclear");
+    }
+    objs[2].dict = "<< /CS1 /DeviceCMYK >>";
+    out.clear();
+    err.clear();
+    if (!NormalizeInlineColorSpaces(root.dict, &objs, nullptr, &out, &err)) {
+      return fail("WU-P9.1-04: valid multi-hop /DeviceCMYK dictionary was rejected");
+    }
+  }
+
+  {
+    // WU-P9.1-05: DeviceN tint-function /Range clipping rejection must set a
+    // non-empty diagnostic on the error output.
+    Obj function;
+    function.oid = 7;
+    function.dict =
+        "<< /FunctionType 2 /Domain [0 1] /N 1 /C0 [0 0 0 0] "
+        "/C1 [1 0 0 0] /Range [0 0.5 0 1 0 1 0 1] >>";
+    ColorSpaceInfo info;
+    info.sep_fn_oid = function.oid;
+    info.tint_c0 = {0, 0, 0, 0};
+    info.tint_c1 = {1, 0, 0, 0};
+    std::vector<Obj> objs{function};
+    std::map<std::string, ColorSpaceInfo> inks{{"Spot", info}};
+    std::map<std::string, std::string> cache;
+    std::string err;
+    const std::string result = RegisterDeviceNColorSpace(
+        1, &objs, {"Spot"}, inks, &cache, true, nullptr, nullptr, nullptr, &err);
+    if (!result.empty() || err.empty() ||
+        err.find("/Range") == std::string::npos) {
+      return fail("WU-P9.1-05: clipped /Range rejection lacked a diagnostic");
+    }
+  }
+
+  {
+    // WU-P9.1-06: EvalType4Tint rejects an undersized domain vector without OOB.
+    std::vector<double> out;
+    const std::vector<double> one_domain{0.0};
+    if (EvalType4Tint("{ 0 }", 0.5, 1, &out, &one_domain)) {
+      return fail("WU-P9.1-06: one-element domain was accepted");
+    }
+    const std::vector<double> empty_domain;
+    if (EvalType4Tint("{ 0 }", 0.5, 1, &out, &empty_domain)) {
+      return fail("WU-P9.1-06: empty domain was accepted");
+    }
+  }
+
+  {
     // WU-P8.1-06: indirect /Contents array objects with leading whitespace are
     // still traversed for inline-image validation.
     Obj page;

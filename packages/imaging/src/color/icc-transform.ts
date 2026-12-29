@@ -107,12 +107,52 @@ const QUANTUM_MAX = 65535;
 const CMYK_BYTE_TO_QUANTUM_SCALE = 257;
 const BYTES_PER_QUANTUM = 2;
 const LAB_CHROMA_SCALE = 255;
-const LAB_PIXEL_BYTES = 3 * Float32Array.BYTES_PER_ELEMENT;
-const LAB_RAW_ARGS = ['-define', 'quantum:format=floating-point', '-depth', '32', '-endian', 'MSB'] as const;
-const LAB_RAW_OUTPUT_ARGS = ['-set', 'colorspace', 'RGB', ...LAB_RAW_ARGS, 'rgb:-'] as const;
+const LAB_FLOAT_PIXEL_BYTES = 3 * Float32Array.BYTES_PER_ELEMENT;
+const LAB_Q16_PIXEL_BYTES = 3 * BYTES_PER_QUANTUM;
+const LAB_FLOAT_RAW_ARGS = ['-define', 'quantum:format=floating-point', '-depth', '32', '-endian', 'MSB'] as const;
+const LAB_Q16_RAW_ARGS = ['-depth', '16', '-endian', 'MSB'] as const;
+const LAB_FLOAT_RAW_OUTPUT_ARGS = ['-set', 'colorspace', 'RGB', ...LAB_FLOAT_RAW_ARGS, 'rgb:-'] as const;
+const LAB_Q16_RAW_OUTPUT_ARGS = ['-set', 'colorspace', 'RGB', ...LAB_Q16_RAW_ARGS, 'rgb:-'] as const;
 const ICC_HIGH_RES = 'profile:highres-transform=true';
 
 type LabChromaOffset = 0 | 0.5;
+
+/** Lab raw transport mode selected from the actual ImageMagick build. */
+export type MagickLabTransportMode = 'hdri-float' | 'q16-integer';
+
+/** Detected ImageMagick build capabilities used by the ICC bridge. */
+export interface MagickBuildInfo {
+  readonly majorVersion: number | null;
+  readonly minorVersion: number | null;
+  readonly patchVersion: number | null;
+  readonly quantumDepth: number | null;
+  readonly isHdri: boolean;
+  readonly transportMode: MagickLabTransportMode;
+}
+
+/** Parsed `magick -version` facts driving Lab raw transport selection. */
+export const parseMagickVersionInfo = (versionOutput: string): MagickBuildInfo => {
+  const versionMatch = /Version:\s+ImageMagick\s+(\d+)\.(\d+)\.(\d+)/i.exec(versionOutput);
+  const quantumMatch = /\bQ(\d+)(?:-HDRI)?\b/i.exec(versionOutput);
+  const isHdri =
+    /\bQ\d+-HDRI\b/i.test(versionOutput) ||
+    /^Features:[^\r\n]*\bHDRI\b/im.test(versionOutput);
+  return {
+    majorVersion: versionMatch?.[1] !== undefined ? Number(versionMatch[1]) : null,
+    minorVersion: versionMatch?.[2] !== undefined ? Number(versionMatch[2]) : null,
+    patchVersion: versionMatch?.[3] !== undefined ? Number(versionMatch[3]) : null,
+    quantumDepth: quantumMatch?.[1] !== undefined ? Number(quantumMatch[1]) : null,
+    isHdri,
+    transportMode: isHdri ? 'hdri-float' : 'q16-integer',
+  };
+};
+
+/** Lab raw transport configuration established once per process. */
+export interface LabTransportConfig {
+  readonly mode: MagickLabTransportMode;
+  readonly chromaOffset: LabChromaOffset;
+}
+
 const CMYK_CHANNELS = 4;
 
 /**
@@ -379,23 +419,64 @@ const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string):
   }
 };
 
-/** Encodes one Lab pixel for ImageMagick's ICC bridge as big-endian floats. */
+/** Encodes one Lab pixel for ImageMagick's ICC bridge in the detected transport mode. */
 const writeEncodedLabPixel = (
   view: DataView,
   offset: number,
   lab: LabColor,
-  chromaOffset: LabChromaOffset,
+  config: LabTransportConfig,
 ): void => {
-  view.setFloat32(offset, clamp(lab.l, 0, 100) / 100);
-  view.setFloat32(offset + 4, clamp(lab.a, -128, 127) / LAB_CHROMA_SCALE + chromaOffset);
-  view.setFloat32(offset + 8, clamp(lab.b, -128, 127) / LAB_CHROMA_SCALE + chromaOffset);
+  if (config.mode === 'hdri-float') {
+    view.setFloat32(offset, clamp(lab.l, 0, 100) / 100);
+    view.setFloat32(
+      offset + 4,
+      clamp(lab.a, -128, 127) / LAB_CHROMA_SCALE + config.chromaOffset,
+    );
+    view.setFloat32(
+      offset + 8,
+      clamp(lab.b, -128, 127) / LAB_CHROMA_SCALE + config.chromaOffset,
+    );
+    return;
+  }
+  const lNorm = clamp(lab.l, 0, 100) / 100;
+  const aNorm = clamp(
+    clamp(lab.a, -128, 127) / LAB_CHROMA_SCALE + config.chromaOffset,
+    0,
+    1,
+  );
+  const bNorm = clamp(
+    clamp(lab.b, -128, 127) / LAB_CHROMA_SCALE + config.chromaOffset,
+    0,
+    1,
+  );
+  view.setUint16(
+    offset,
+    clamp(Math.round(lNorm * QUANTUM_MAX), 0, QUANTUM_MAX),
+    false,
+  );
+  view.setUint16(
+    offset + 2,
+    clamp(Math.round(aNorm * QUANTUM_MAX), 0, QUANTUM_MAX),
+    false,
+  );
+  view.setUint16(
+    offset + 4,
+    clamp(Math.round(bNorm * QUANTUM_MAX), 0, QUANTUM_MAX),
+    false,
+  );
 };
 
-const encodeLabInput = (labs: readonly LabColor[], chromaOffset: LabChromaOffset): Uint8Array => {
-  const buffer = new Uint8Array(labs.length * LAB_PIXEL_BYTES);
+/** Encodes Lab pixels into the raw transport layout of the detected ImageMagick build. */
+export const encodeLabInput = (
+  labs: readonly LabColor[],
+  config: LabTransportConfig,
+): Uint8Array => {
+  const pixelBytes =
+    config.mode === 'hdri-float' ? LAB_FLOAT_PIXEL_BYTES : LAB_Q16_PIXEL_BYTES;
+  const buffer = new Uint8Array(labs.length * pixelBytes);
   const view = new DataView(buffer.buffer);
   labs.forEach((lab, index) => {
-    writeEncodedLabPixel(view, index * LAB_PIXEL_BYTES, lab, chromaOffset);
+    writeEncodedLabPixel(view, index * pixelBytes, lab, config);
   });
   return buffer;
 };
@@ -460,26 +541,42 @@ const decodeCmykOutput = (
   return result;
 };
 
-/** Decodes the Lab samples from the ICC bridge before clamping to the public Lab range. */
-const decodeLabOutput = (
-  output: Buffer,
+/** Decodes Lab samples from the ICC bridge before clamping to the public Lab range. */
+export const decodeLabOutput = (
+  output: Uint8Array,
   count: number,
-  chromaOffset: LabChromaOffset,
+  config: LabTransportConfig,
   profilePath: string,
 ): LabColor[] => {
-  const expectedBytes = count * LAB_PIXEL_BYTES;
+  const pixelBytes =
+    config.mode === 'hdri-float' ? LAB_FLOAT_PIXEL_BYTES : LAB_Q16_PIXEL_BYTES;
+  const expectedBytes = count * pixelBytes;
   if (output.byteLength !== expectedBytes) {
     throw new IccTransformError(
       `ImageMagick Lab output size mismatch: expected ${expectedBytes} bytes, got ${output.byteLength}`,
       { code: 'INVALID_OUTPUT', profilePath },
     );
   }
+  const view = new DataView(output.buffer, output.byteOffset, output.byteLength);
   const result: LabColor[] = [];
   for (let index = 0; index < count; index++) {
-    const offset = index * LAB_PIXEL_BYTES;
-    const l = output.readFloatBE(offset) * 100;
-    const a = (output.readFloatBE(offset + 4) - chromaOffset) * LAB_CHROMA_SCALE;
-    const b = (output.readFloatBE(offset + 8) - chromaOffset) * LAB_CHROMA_SCALE;
+    const offset = index * pixelBytes;
+    let l: number;
+    let a: number;
+    let b: number;
+    if (config.mode === 'hdri-float') {
+      l = view.getFloat32(offset, false) * 100;
+      a = (view.getFloat32(offset + 4, false) - config.chromaOffset) * LAB_CHROMA_SCALE;
+      b = (view.getFloat32(offset + 8, false) - config.chromaOffset) * LAB_CHROMA_SCALE;
+    } else {
+      l = (view.getUint16(offset, false) / QUANTUM_MAX) * 100;
+      a =
+        (view.getUint16(offset + 2, false) / QUANTUM_MAX - config.chromaOffset) *
+        LAB_CHROMA_SCALE;
+      b =
+        (view.getUint16(offset + 4, false) / QUANTUM_MAX - config.chromaOffset) *
+        LAB_CHROMA_SCALE;
+    }
     if (!Number.isFinite(l) || !Number.isFinite(a) || !Number.isFinite(b)) {
       throw new IccTransformError(`ImageMagick returned non-finite Lab channels at index ${index}`, {
         code: 'INVALID_OUTPUT',
@@ -532,6 +629,28 @@ const execMagick = (args: readonly string[], profilePath: string): Promise<Buffe
     );
   });
 
+let magickBuildInfoPromise: Promise<MagickBuildInfo> | undefined;
+
+/** Detects and caches the actual ImageMagick build's quantum/HDRI capabilities. */
+export const detectMagickBuildInfo = (profilePath: string): Promise<MagickBuildInfo> => {
+  magickBuildInfoPromise ??= execMagick(['-version'], profilePath)
+    .then((stdout) => {
+      const info = parseMagickVersionInfo(stdout.toString('utf8'));
+      logger.debug('Detected ImageMagick build capabilities', {
+        majorVersion: info.majorVersion,
+        quantumDepth: info.quantumDepth,
+        isHdri: info.isHdri,
+        transportMode: info.transportMode,
+      });
+      return info;
+    })
+    .catch((error: unknown) => {
+      magickBuildInfoPromise = undefined;
+      throw error;
+    });
+  return magickBuildInfoPromise;
+};
+
 /**
  * Writes input data and the embedded Lab identity profile to unique temporary
  * files, runs one ImageMagick conversion batch, and always cleans both files.
@@ -580,47 +699,81 @@ const runMagickBatch = async (
 };
 
 /**
- * ImageMagick builds differ in whether the ICC bridge stores normalized Lab
- * chroma as signed samples or centered at 0.5. Detect the convention once by
- * converting reference white and cyan from a known sRGB profile into D50 Lab.
+ * Detects the ImageMagick build's Lab raw transport and validates its channel
+ * layout once by converting reference white and cyan from a known sRGB profile
+ * into D50 Lab.
  */
-let labChromaOffset: Promise<LabChromaOffset> | undefined;
+let labTransportConfig: Promise<LabTransportConfig> | undefined;
 
-const getLabChromaOffset = (profilePath: string): Promise<LabChromaOffset> => {
-  labChromaOffset ??= runMagickBatch(
-    getStandardSrgbIccProfile(),
-    (srgbPath, labPath) => [
-      'xc:white', 'xc:cyan', '+append',
-      '-type', 'TrueColor',
-      '-intent', 'Relative',
-      '-define', ICC_HIGH_RES,
-      '-profile', `icc:${srgbPath}`,
-      '-profile', labPath,
-      ...LAB_RAW_OUTPUT_ARGS,
-    ],
-    profilePath,
-  ).then((output) => {
-    // Allow one 16-bit quantum at white. Cyan must retain a negative a*.
+const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig> => {
+  labTransportConfig ??= (async (): Promise<LabTransportConfig> => {
+    const build = await detectMagickBuildInfo(profilePath);
+    const rawOutputArgs =
+      build.transportMode === 'hdri-float'
+        ? LAB_FLOAT_RAW_OUTPUT_ARGS
+        : LAB_Q16_RAW_OUTPUT_ARGS;
+    const output = await runMagickBatch(
+      getStandardSrgbIccProfile(),
+      (srgbPath, labPath) => [
+        'xc:white', 'xc:cyan', '+append',
+        '-type', 'TrueColor',
+        '-intent', 'Relative',
+        '-define', ICC_HIGH_RES,
+        '-profile', `icc:${srgbPath}`,
+        '-profile', labPath,
+        ...rawOutputArgs,
+      ],
+      profilePath,
+    );
     const tolerance = 1 / QUANTUM_MAX;
-    if (output.length === 2 * LAB_PIXEL_BYTES && Math.abs(output.readFloatBE(0) - 1) <= tolerance) {
+    if (build.transportMode === 'q16-integer') {
+      if (
+        output.length === 2 * LAB_Q16_PIXEL_BYTES &&
+        Math.abs(readUint16BE(output, 0) / QUANTUM_MAX - 1) <= tolerance
+      ) {
+        const whiteA = readUint16BE(output, 2) / QUANTUM_MAX;
+        const whiteB = readUint16BE(output, 4) / QUANTUM_MAX;
+        const cyanA = readUint16BE(output, LAB_Q16_PIXEL_BYTES + 2) / QUANTUM_MAX;
+        if (
+          Math.abs(whiteA - 0.5) <= tolerance &&
+          Math.abs(whiteB - 0.5) <= tolerance &&
+          cyanA < 0.5 - tolerance
+        ) {
+          return { mode: 'q16-integer', chromaOffset: 0.5 };
+        }
+      }
+      throw new IccTransformError(
+        'ImageMagick ICC bridge returned an unsupported Q16 Lab channel layout',
+        { code: 'INVALID_OUTPUT', profilePath },
+      );
+    }
+    if (
+      output.length === 2 * LAB_FLOAT_PIXEL_BYTES &&
+      Math.abs(output.readFloatBE(0) - 1) <= tolerance
+    ) {
       const whiteA = output.readFloatBE(4);
       const whiteB = output.readFloatBE(8);
-      const cyanA = output.readFloatBE(LAB_PIXEL_BYTES + 4);
+      const cyanA = output.readFloatBE(LAB_FLOAT_PIXEL_BYTES + 4);
       for (const offset of [0, 0.5] as const) {
-        if (Math.abs(whiteA - offset) <= tolerance && Math.abs(whiteB - offset) <= tolerance &&
-            Number.isFinite(cyanA) && cyanA < offset - tolerance) return offset;
+        if (
+          Math.abs(whiteA - offset) <= tolerance &&
+          Math.abs(whiteB - offset) <= tolerance &&
+          Number.isFinite(cyanA) &&
+          cyanA < offset - tolerance
+        ) {
+          return { mode: 'hdri-float', chromaOffset: offset };
+        }
       }
     }
     throw new IccTransformError('ImageMagick ICC bridge returned an unsupported Lab channel layout', {
       code: 'INVALID_OUTPUT',
       profilePath,
     });
-  }).catch((error: unknown) => {
-    // A transient subprocess or temporary-file failure must not poison later batches.
-    labChromaOffset = undefined;
+  })().catch((error: unknown) => {
+    labTransportConfig = undefined;
     throw error;
   });
-  return labChromaOffset;
+  return labTransportConfig;
 };
 
 const runLabToCmykBatch = (
@@ -630,13 +783,14 @@ const runLabToCmykBatch = (
   bpc: boolean,
   targetPath: string,
   profilePath: string,
+  config: LabTransportConfig,
 ): Promise<Buffer> => runMagickBatch(
   rawInput,
   (rawPath, labPath) => [
     '-size', size,
-    ...LAB_RAW_ARGS,
-    `rgb:${rawPath}`,
-    '+define', 'quantum:format',
+    ...(config.mode === 'hdri-float'
+      ? [...LAB_FLOAT_RAW_ARGS, `rgb:${rawPath}`, '+define', 'quantum:format']
+      : [...LAB_Q16_RAW_ARGS, `rgb:${rawPath}`]),
     '-set', 'colorspace', 'Lab',
     '-intent', magickIntent,
     formatMagickBpcArg(bpc),
@@ -707,10 +861,11 @@ export const transformLabToCmykWithIcc = async (
     return results;
   }
 
-  const chromaOffset = await getLabChromaOffset(iccProfilePath);
-  const rawInput = encodeLabInput(uniqueMisses.map((miss) => miss.lab), chromaOffset);
+  const transportConfig = await getLabTransportConfig(iccProfilePath);
+  const rawInput = encodeLabInput(uniqueMisses.map((miss) => miss.lab), transportConfig);
   const stdout = await runLabToCmykBatch(
     rawInput, `${uniqueMisses.length}x1`, magickIntent, bpc, profile.safePath, iccProfilePath,
+    transportConfig,
   );
 
   const converted = decodeCmykOutput(stdout, uniqueMisses.length, iccProfilePath);
@@ -787,8 +942,12 @@ export const transformCmykToLabWithIcc = async (
     return results;
   }
 
-  const chromaOffset = await getLabChromaOffset(iccProfilePath);
+  const transportConfig = await getLabTransportConfig(iccProfilePath);
   const rawInput = encodeCmykInput(uniqueMisses.map((miss) => miss.cmyk));
+  const rawOutputArgs =
+    transportConfig.mode === 'hdri-float'
+      ? LAB_FLOAT_RAW_OUTPUT_ARGS
+      : LAB_Q16_RAW_OUTPUT_ARGS;
   const stdout = await runMagickBatch(
     rawInput,
     (rawPath, labProfilePath) => [
@@ -810,12 +969,12 @@ export const transformCmykToLabWithIcc = async (
       profile.safePath,
       '-profile',
       labProfilePath,
-      ...LAB_RAW_OUTPUT_ARGS,
+      ...rawOutputArgs,
     ],
     iccProfilePath,
   );
 
-  const converted = decodeLabOutput(stdout, uniqueMisses.length, chromaOffset, iccProfilePath);
+  const converted = decodeLabOutput(stdout, uniqueMisses.length, transportConfig, iccProfilePath);
   uniqueMisses.forEach((miss, missIndex) => {
     const value = converted[missIndex];
     if (value === undefined) {
@@ -1060,9 +1219,9 @@ export const transformRgbPlanesToCmykWithIcc = async (
  *
  * 16-bit input planes use the Adobe Photoshop 16-bit Lab storage layout:
  * L = lv/65535·100, a = (av−32768)/256, b = (bv−32768)/256. 8-bit input uses
- * L = lv/255·100, a = av−128, b = bv−128. The Lab samples are encoded into the
- * same floating-point Lab transport as {@link transformLabToCmykWithIcc}
- * and converted to the destination CMYK `prtr` profile.
+ * L = lv/255·100, a = av−128, b = bv−128. The Lab samples use the same
+ * build-dependent raw Lab transport as {@link transformLabToCmykWithIcc}
+ * and are converted to the destination CMYK `prtr` profile.
  *
  * @param planes - Planar Lab samples (all same depth/length).
  * @param width - Image width in pixels.
@@ -1105,8 +1264,10 @@ export const transformLabPlanesToCmykWithIcc = async (
   const { magickIntent } = resolveIntent(options, iccProfilePath);
   const useBpc = resolveBpcFlag(options);
 
-  const chromaOffset = await getLabChromaOffset(iccProfilePath);
-  const rawInput = new Uint8Array(pixelCount * LAB_PIXEL_BYTES);
+  const transportConfig = await getLabTransportConfig(iccProfilePath);
+  const pixelBytes =
+    transportConfig.mode === 'hdri-float' ? LAB_FLOAT_PIXEL_BYTES : LAB_Q16_PIXEL_BYTES;
+  const rawInput = new Uint8Array(pixelCount * pixelBytes);
   const view = new DataView(rawInput.buffer);
   for (let i = 0; i < pixelCount; i += 1) {
     const lv = planes.l[i] as number;
@@ -1115,10 +1276,11 @@ export const transformLabPlanesToCmykWithIcc = async (
     const lab: LabColor = is16Bit
       ? { l: (lv / 65535) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 }
       : { l: (lv / 255) * 100, a: av - 128, b: bv - 128 };
-    writeEncodedLabPixel(view, i * LAB_PIXEL_BYTES, lab, chromaOffset);
+    writeEncodedLabPixel(view, i * pixelBytes, lab, transportConfig);
   }
   const stdout = await runLabToCmykBatch(
     rawInput, `${width}x${height}`, magickIntent, useBpc, profile.safePath, iccProfilePath,
+    transportConfig,
   );
   return decodeCmykPlanes(stdout, pixelCount, is16Bit, iccProfilePath);
 };

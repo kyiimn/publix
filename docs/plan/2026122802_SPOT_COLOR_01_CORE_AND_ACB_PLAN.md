@@ -536,3 +536,26 @@ pnpm --dir packages/imaging test
 pnpm --dir packages/imaging typecheck
 pnpm --dir packages/pdf-renderer test
 ```
+
+### 7.18 별색 교차 검증 Patch 9.1 로그 — 2026-12-29 (WU-P9.1-01~03, 08)
+
+> **기준 커밋:** 메인 `0b2fece6` / 서브모듈 `09bcdcd` → 서브모듈 `1fb9183`. 로컬 ImageMagick: `7.1.2-38 Q16-HDRI x86_64` (`Features: ... HDRI ...`).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P9.1-01 (MEDIUM, M9-1 Part 1) | ✅ 완료 | `packages/imaging/src/color/icc-transform.ts`에 `MagickLabTransportMode`·`MagickBuildInfo`·`parseMagickVersionInfo()`·`detectMagickBuildInfo()` 추가. `execMagick(['-version'])` 결과를 모듈 스코프 promise에 1회 캐시하고 실패 시 `magickBuildInfoPromise`를 reset; 감지 결과를 `logger.debug`로 1회 기록. `icc-transform.test.ts`에 HDRI Q16, non-HDRI Q16(Features HDRI 없음), Features HDRI, ImageMagick 6.9 Q16 4종 파서 테스트 추가. |
+| WU-P9.1-02 (MEDIUM/LOW, M9-1 Part 2, L9-4) | ✅ 완료 | `LAB_FLOAT_PIXEL_BYTES=12` / `LAB_Q16_PIXEL_BYTES=6`·`LAB_FLOAT_RAW_ARGS`·`LAB_Q16_RAW_ARGS` 분리, `LabTransportConfig` 기반 `getLabTransportConfig`로 프로브 일원화. HDRI는 기존 32-bit float 경로 유지, non-HDRI `q16-integer`는 16-bit big-endian 정수 경로(`encodeLabInput`·`decodeLabOutput`·`runLabToCmykBatch`·`transformCmykToLabWithIcc`·`transformLabPlanesToCmykWithIcc` 모두 config 분기)로 전환. q16 인코딩에서 `clamp(..., 0, 1)`로 `lab.a=-128`의 `-0.00196` 언더플로우를 차단. HDRI float 및 Q16 integer 라운드트립(경계 `a=-128, b=127`) 테스트 추가. 실제 로컬 실행은 HDRI 경로로 검증했고 non-HDRI 실기 바이너리는 없어 Q16 런타임은 순수 파서/인코딩·디코딩 라운드트립으로 검증했다(정직한 한계). |
+| WU-P9.1-03 (LOW, L9-5) | ✅ 완료 | `packages/imaging/src/image/spot-raster-to-pdf.ts`의 pdfx1a RGB/Lab associated alpha 무조건 throw 제거. RGB/Lab+associated alpha일 때 베이스 3평면과 spot 평면을 straight 복사본으로 복원(RGB/Lab `alpha=0`은 paper/neutral, Lab chroma는 `mid + (v-mid)*max/a` 클램프) 후 ICC CMYK 변환, 변환된 CMYK·spot 평면 전체에 `buildInterleavedSamples(..., unpremultiply=false, flattenToPaper)`를 일관 적용해 백지 합성. `spot-raster-to-pdf.test.ts`에 PDF/X-1a `rgb`/`lab` associated-alpha 테스트 추가(alpha=0 → 전 채널 0, alpha=0.5 → 8-bit 백지 합성, `/SMask` 부재 확인). 테스트 경로를 위해 internal `emitSpotRasterPdf` export 추가. |
+| WU-P9.1-08 (LOW, L9-7) | ✅ 완료 | `packages/core/src/lib/color-swatch-graph.ts` `matchesSystemSwatch`가 `description`과 `bookRef`의 실제 필드(`bookId`·`bookName`·`code`·`acbVersion`)를 비교하도록 보강. `color-swatch-graph.test.ts`에 `[Black]`의 `description: 'hacked'` 및 `bookRef` 주입 시 `system-swatch-mutation` 검증 추가. |
+
+#### 7.18.1 검증 결과 (Core / Imaging)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| ImageMagick 확인 | `magick -version` | ✅ `Version: ImageMagick 7.1.2-38 Q16-HDRI x86_64`, Features `Cipher DPC HDRI Modules OpenCL OpenMP(5.2)` |
+| `@publix/core` | `pnpm --filter @publix/core typecheck` / `pnpm --filter @publix/core test` | ✅ typecheck exit 0, **13 files / 96 tests PASS** |
+| `@publix/imaging` 대상 | `pnpm --filter @publix/imaging exec vitest run src/color/icc-transform.test.ts src/image/spot-raster-to-pdf.test.ts` | ✅ ICC **35 tests PASS**, spot-raster **21 tests PASS** |
+| `@publix/imaging` 전체/typecheck | `pnpm --filter @publix/imaging test` / `pnpm --filter @publix/imaging typecheck` | ✅ **34 files / 527 tests PASS**, typecheck exit 0 |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 972 passed · 1 skipped** |
+| 루트 타입체크 | `pnpm -r typecheck` | ⚠️ **실패(기존 환경 차단)** — `packages/layout-element/dist` 부재로 `pdf-renderer`/`layout-editor`가 `layout-element`·`layout-element/engine`·`layout-element/react` 배포 선언을 찾지 못해 866개 `error TS` 발생. `layout-element`/`core`/`imaging` 패키지 단위 typecheck는 모두 exit 0이며 `dist/`는 계획 불변식에 따라 생성하지 않음 |
+| CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` (커밋 후) | ✅ 0줄 |

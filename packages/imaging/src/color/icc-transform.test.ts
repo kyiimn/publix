@@ -7,11 +7,15 @@ import { cmykByteToPercent, type CMYKColor, type LabColor } from '@publix/core';
 import {
   IccTransformError,
   clearIccTransformCache,
+  decodeLabOutput,
+  encodeLabInput,
+  parseMagickVersionInfo,
   transformCmykToLabWithIcc,
   transformLabPlanesToCmykWithIcc,
   transformLabToCmykWithIcc,
   transformRgbPlanesToCmykWithIcc,
   type IccTransformIntent,
+  type LabTransportConfig,
 } from './icc-transform.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -36,6 +40,69 @@ afterAll(async () => {
 
 beforeEach(() => {
   clearIccTransformCache();
+});
+
+describe('ImageMagick build detection and Lab raw transport', () => {
+  it.each([
+    [
+      'Version: ImageMagick 7.1.1-39 Q16-HDRI x86_64 2024-01-01 https://imagemagick.org',
+      true,
+      'hdri-float',
+      16,
+    ],
+    [
+      'Version: ImageMagick 7.1.1-39 Q16 x86_64 2024-01-01\nFeatures: Cipher DPC OpenMP',
+      false,
+      'q16-integer',
+      16,
+    ],
+    [
+      'Version: ImageMagick 7.1.0-62 Q16 x86_64 2024-01-01\nFeatures: Cipher DPC HDRI OpenMP',
+      true,
+      'hdri-float',
+      16,
+    ],
+    [
+      'Version: ImageMagick 6.9.12-98 Q16 x86_64 2024-01-01',
+      false,
+      'q16-integer',
+      16,
+    ],
+  ] as const)('parses magick -version output: %s', (output, isHdri, transportMode, quantumDepth) => {
+    const info = parseMagickVersionInfo(output);
+    expect(info.isHdri).toBe(isHdri);
+    expect(info.transportMode).toBe(transportMode);
+    expect(info.quantumDepth).toBe(quantumDepth);
+  });
+
+  it('round-trips HDRI float and Q16 integer Lab raw layouts including boundary chroma', () => {
+    const hdri: LabTransportConfig = { mode: 'hdri-float', chromaOffset: 0.5 };
+    const hdriInput: LabColor[] = [{ l: 50, a: -128, b: 127 }];
+    const hdriRaw = encodeLabInput(hdriInput, hdri);
+    expect(hdriRaw.byteLength).toBe(12);
+    const hdriDecoded = decodeLabOutput(hdriRaw, 1, hdri, 'test.icc');
+    expect(hdriDecoded[0]?.l).toBeCloseTo(50, 4);
+    expect(hdriDecoded[0]?.a).toBeCloseTo(-128, 4);
+    expect(hdriDecoded[0]?.b).toBeCloseTo(127, 4);
+
+    const q16: LabTransportConfig = { mode: 'q16-integer', chromaOffset: 0.5 };
+    const q16Input: LabColor[] = [
+      { l: 50, a: -128, b: 127 },
+      { l: 50, a: 0, b: 0 },
+    ];
+    const q16Raw = encodeLabInput(q16Input, q16);
+    expect(q16Raw.byteLength).toBe(12);
+    const q16View = new DataView(q16Raw.buffer, q16Raw.byteOffset, q16Raw.byteLength);
+    expect(q16View.getUint16(0, false)).toBe(32768);
+    expect(q16View.getUint16(2, false)).toBe(0);
+    expect(q16View.getUint16(4, false)).toBe(Math.round((127 / 255 + 0.5) * 65535));
+    const q16Decoded = decodeLabOutput(q16Raw, q16Input.length, q16, 'test.icc');
+    expect(q16Decoded[0]?.l).toBeCloseTo(50, 2);
+    expect(q16Decoded[0]?.a).toBeCloseTo(-127.5, 2);
+    expect(q16Decoded[0]?.b).toBeCloseTo(127, 2);
+    expect(q16Decoded[1]?.a).toBeCloseTo(0, 2);
+    expect(q16Decoded[1]?.b).toBeCloseTo(0, 2);
+  });
 });
 
 describe('transformLabToCmykWithIcc', () => {

@@ -1528,6 +1528,7 @@ bool EvalType4Tint(std::string_view code, double t, int n_out,
                    const std::vector<double>* domain = nullptr,
                    const std::vector<double>* range = nullptr) {
   if (n_out <= 0 || !std::isfinite(t)) return false;
+  if (domain != nullptr && domain->size() < 2) return false;
   const double input = domain == nullptr ? t : SafeClamp(t, (*domain)[0], (*domain)[1]);
   const size_t start = SkipPdfSpacesAndComments(code, 0);
   if (start >= code.size() || code[start] != '{') return false;
@@ -3705,10 +3706,22 @@ std::string RegisterDeviceNColorSpace(
     }
     if (!range.empty()) {
       const size_t channels = info->tint_c0.size();
-      if (range.size() != channels * 2 || info->tint_c1.size() != channels) return "";
+      if (range.size() != channels * 2 || info->tint_c1.size() != channels) {
+        if (error_out != nullptr) {
+          *error_out =
+              "Cannot synthesize DeviceN: invalid /Range or /C1 channel count for /" + spot;
+        }
+        return "";
+      }
       for (size_t i = 0; i < channels; ++i) {
         if (std::min(info->tint_c0[i], info->tint_c1[i]) < range[2 * i] ||
-            std::max(info->tint_c0[i], info->tint_c1[i]) > range[2 * i + 1]) return "";
+            std::max(info->tint_c0[i], info->tint_c1[i]) > range[2 * i + 1]) {
+          if (error_out != nullptr) {
+            *error_out =
+                "Cannot synthesize DeviceN without approximating clipped /Range for /" + spot;
+          }
+          return "";
+        }
       }
     }
   }
@@ -4258,9 +4271,19 @@ bool NormalizeInlineColorSpaces(std::string_view text, std::vector<Obj>* objs,
     }
   };
   const auto validate_space = [&](std::string_view value) {
-    const int oid = ParseRefToken(value);
-    if (oid >= 0 && objs != nullptr) {
-      if (const Obj* target = FindObj(objs, oid)) value = target->dict;
+    std::vector<int> chain;
+    while (true) {
+      const int oid = ParseRefToken(value);
+      if (oid < 0 || objs == nullptr) break;
+      const Obj* target = FindObj(objs, oid);
+      if (target == nullptr ||
+          std::find(chain.begin(), chain.end(), oid) != chain.end() ||
+          chain.size() >= kMaxColorSpaceNesting) {
+        if (error_out != nullptr) *error_out = "Invalid PDF/X-1a color-space reference chain";
+        return false;
+      }
+      chain.push_back(oid);
+      value = target->dict;
     }
     size_t pos = SkipPdfSpacesAndComments(value, 0);
     if (value.substr(pos, 2) != "<<") return validate_name_or_ref(value);

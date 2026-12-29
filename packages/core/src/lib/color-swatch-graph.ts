@@ -146,7 +146,7 @@ const isValidLab = (lab: unknown): boolean => {
  *
  * @param entry - Base swatch found in the set.
  * @param expected - Canonical system swatch definition.
- * @returns `true` when kind, colorType, colorModel, cmyk, spotName and systemRole all match.
+ * @returns `true` when kind, colorType, colorModel, cmyk, spotName, systemRole and metadata all match.
  * @throws This function does not throw.
  */
 const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch): boolean => {
@@ -154,8 +154,16 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
   if (entry.colorType !== expected.colorType) return false;
   if (entry.colorModel !== expected.colorModel) return false;
   if ((entry.spotName ?? undefined) !== (expected.spotName ?? undefined)) return false;
+  if ((entry.description ?? undefined) !== (expected.description ?? undefined)) return false;
   if (entry.inkType !== expected.inkType || entry.solidity !== expected.solidity ||
       entry.linkedExternal !== expected.linkedExternal) return false;
+  if (entry.bookRef !== expected.bookRef && (
+    !entry.bookRef || !expected.bookRef ||
+    entry.bookRef.bookId !== expected.bookRef.bookId ||
+    entry.bookRef.bookName !== expected.bookRef.bookName ||
+    entry.bookRef.code !== expected.bookRef.code ||
+    entry.bookRef.acbVersion !== expected.bookRef.acbVersion
+  )) return false;
   if (entry.lab !== expected.lab && (
     !entry.lab || !expected.lab ||
     entry.lab.l !== expected.lab.l || entry.lab.a !== expected.lab.a || entry.lab.b !== expected.lab.b

@@ -18,9 +18,9 @@ import {
 } from 'pdf-lib';
 import { getIccProfileId } from '../color/icc-profile.js';
 import { encodePdfSpotName } from '../pdf/spot-color-space.js';
-import { evaluateDuotoneCurve } from './psd-tiff-spot-parser.js';
+import { evaluateDuotoneCurve, type ParsedSpotRaster } from './psd-tiff-spot-parser.js';
 import { convertImageToPdf } from './image-to-pdf.js';
-import { convertSpotRasterToPdfToFile } from './spot-raster-to-pdf.js';
+import { convertSpotRasterToPdfToFile, emitSpotRasterPdf } from './spot-raster-to-pdf.js';
 
 /* ------------------------------------------------------------------ */
 /* Byte-encoding helpers (minimal copies from the parser test)          */
@@ -674,6 +674,60 @@ describe('convertSpotRasterToPdfToFile — alpha / SMask', () => {
       expect([...decodeImageSamples(image)]).toEqual([0, 0, 0, 0, 0, 128, 64, 0, 1, 128]);
     });
   });
+
+  it.each(['rgb', 'lab'] as const)(
+    'flattens associated-alpha %s base + spot raster to paper for PDF/X-1a',
+    async (mode) => {
+      const raster: ParsedSpotRaster = {
+        format: 'psd',
+        width: 2,
+        height: 1,
+        dpi: 72,
+        bitsPerComponent: 8,
+        mode,
+        planes: [
+          new Uint8Array([0, 128]),
+          new Uint8Array([0, 128]),
+          new Uint8Array([0, 128]),
+          new Uint8Array([0, 128]),
+        ],
+        spots: [
+          {
+            spotName: 'PANTONE 185 C',
+            alternate: { model: 'cmyk', cmyk: PANTONE_185_CMYK },
+            planeIndex: 3,
+          },
+        ],
+        alphaChannels: [
+          {
+            data: new Uint8Array([0, 128]),
+            isTransparency: true,
+            associated: true,
+          },
+        ],
+      };
+      const outputPath = join(testOutDir, `associated-${mode}-pdfx1a.pdf`);
+      expect(
+        await emitSpotRasterPdf(raster, outputPath, outputPath, {
+          dpi: 72,
+          profile: 'pdfx1a',
+          pdfx4: {
+            outputIntentProfileId: ICC_ID,
+            outputIntentIccProfile: ICC_BYTES,
+            spotColorPolicy: 'preserve',
+            profile: 'pdfx1a',
+          },
+        }),
+      ).toBe(true);
+      const doc = await PDFDocument.load(await readFile(outputPath), {
+        updateMetadata: false,
+      });
+      const image = getPageImageXObjects(doc)[0] as PDFRawStream;
+      expect(image.dict.get(PDFName.of('SMask'))).toBeUndefined();
+      expect(image.dict.lookup(PDFName.of('BitsPerComponent'), PDFNumber).asNumber()).toBe(8);
+      expect([...decodeImageSamples(image)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 128]);
+    },
+  );
 
   it('separates a transparency alpha into a grayscale /SMask XObject', async () => {
     const spotComponents = cmykToComponents(PANTONE_185_CMYK);

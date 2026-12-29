@@ -690,15 +690,15 @@ const preScanResources = (
   }
   const xObjects = resources.lookupMaybe(PDFName.of('XObject'), PDFDict);
   if (xObjects !== undefined) {
-    for (const [key, rawValue] of xObjects.entries()) {
+    for (const [, rawValue] of xObjects.entries()) {
       const xObject = deref(state.doc, rawValue);
       if (!(xObject instanceof PDFRawStream)) continue;
       const subtype = xObject.dict.lookup(PDFName.of('Subtype'));
       if (subtype === PDFName.of('Image')) {
         if (rawValue instanceof PDFRef) {
-          const key = rawValue.toString();
-          if (visitedImages.has(key)) continue;
-          visitedImages.add(key);
+          const refKey = rawValue.toString();
+          if (visitedImages.has(refKey)) continue;
+          visitedImages.add(refKey);
         }
         const csRaw = xObject.dict.get(PDFName.of('ColorSpace'));
         if (csRaw !== undefined) scanColorSpaceValue(csRaw);
@@ -706,9 +706,9 @@ const preScanResources = (
       }
       if (subtype === PDFName.of('Form')) {
         if (rawValue instanceof PDFRef) {
-          const key = rawValue.toString();
-          if (visitedStreams.has(key)) continue;
-          visitedStreams.add(key);
+          const refKey = rawValue.toString();
+          if (visitedStreams.has(refKey)) continue;
+          visitedStreams.add(refKey);
         }
         const childResources = xObject.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
         if (childResources !== undefined) preScanResources(state, childResources, visitedStreams, visitedImages);
@@ -717,13 +717,13 @@ const preScanResources = (
   }
   const patterns = resources.lookupMaybe(PDFName.of('Pattern'), PDFDict);
   if (patterns !== undefined) {
-    for (const [key, rawValue] of patterns.entries()) {
+    for (const [, rawValue] of patterns.entries()) {
       const pattern = deref(state.doc, rawValue);
       if (pattern instanceof PDFRawStream) {
         if (rawValue instanceof PDFRef) {
-          const key = rawValue.toString();
-          if (visitedStreams.has(key)) continue;
-          visitedStreams.add(key);
+          const refKey = rawValue.toString();
+          if (visitedStreams.has(refKey)) continue;
+          visitedStreams.add(refKey);
         }
         const childResources = pattern.dict.lookupMaybe(PDFName.of('Resources'), PDFDict);
         if (childResources !== undefined) preScanResources(state, childResources, visitedStreams, visitedImages);

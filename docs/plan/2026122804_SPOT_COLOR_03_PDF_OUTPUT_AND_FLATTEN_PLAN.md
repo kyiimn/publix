@@ -722,3 +722,27 @@ cd apps/cts/pdf-gen && pnpm tsc --noEmit && pnpm vitest run
 Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 손실을 수정했다. 기준 커밋에서도 실패했던 7건이 해결되어 Imaging 전체 520건과 패키지 타입체크가 통과했다. PDF 렌더러 재실행은 972건 통과, 기존 1건 건너뜀이다. 원인, 실측값, 재현 명령은 Core·ACB 설계 §7.17.1에 기록했다. [Core·ACB 설계](./2026122802_SPOT_COLOR_01_CORE_AND_ACB_PLAN.md)
 
 후속 사용자 지시에 따라 `layout-element` 변경을 `09bcdcd`로 먼저 로컬 커밋하고, 메인 커밋에 서브모듈 포인터와 나머지 구현·검증 기록을 포함했다. 워크스페이스 타입체크와 외부 PDF/X 적합성 검증의 상태는 위 통합 게이트 기록을 따른다.
+
+### 6.17 별색 교차 검증 Patch 9.1 로그 — 2026-12-29 (WU-P9.1-04~07, WU-P9.1-11)
+
+> **기준 커밋:** 메인 `0b2fece6` / 서브모듈 `09bcdcd` → 서브모듈 `1fb9183`.
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P9.1-04 (LOW, L9-1) | ✅ 완료 | `pdf_rewriter.cpp` `NormalizeInlineColorSpaces`의 `validate_space`를 `kMaxColorSpaceNesting`·순환 감지 체인 루프로 교체해 `/ColorSpace 10 0 R` → `10 0 obj 11 0 R` → `11 0 obj << /CS1 /DeviceRGB >>` 같은 다단 간접 참조의 최종 dictionary를 검증. `pdf_rewriter_test.cpp`에 2-hop `/DeviceRGB` 거부 및 `/DeviceCMYK` 허용 회귀 추가. |
+| WU-P9.1-05 (LOW, L9-2) | ✅ 완료 | `RegisterDeviceNColorSpace`의 `/Range` 채널 수 불일치 및 `/C0`/`/C1` 클리핑 거부 두 경로 모두 `*error_out`에 명확한 진단 메시지(`Cannot synthesize DeviceN...`)를 설정. `pdf_rewriter_test.cpp`에 `/Range [0 0.5 ...]` 클리핑 Type 2 함수 거부 시 비어 있지 않은 `/Range` 진단 검증 추가. |
+| WU-P9.1-06 (LOW, L9-3) | ✅ 완료 | `EvalType4Tint`에 `domain != nullptr && domain->size() < 2`이면 `false`를 반환하는 방어 가드 복원. `pdf_rewriter_test.cpp`에 1원소·빈 `domain` 벡터 OOB 없이 거부 검증 추가. |
+| WU-P9.1-07 (LOW, L9-6) | ✅ 완료 | `artwork-spot-rewriter.ts` `preScanResources`에서 xObjects/patterns 루프의 미사용 `key` 구조분해를 제거하고 내부 섀도잉 `const key`를 `refKey`로 변경. `artwork-spot-rewriter.test.ts` 28 tests PASS. |
+| WU-P9.1-11 (게이트) | ✅ 완료(환경 차단 1건 정직 기록) | 아래 통합 검증 참조. |
+
+#### 6.17.1 검증 결과 (PDF Renderer / Flatten)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| C++ 일반 빌드·ctest | `cmake --build packages/pdf-flatten/build` / `ctest --test-dir packages/pdf-flatten/build --output-on-failure` | ✅ **13/13 passed** |
+| C++ ASan/UBSan 빌드·ctest | `cmake -S packages/pdf-flatten -B packages/pdf-flatten/build-asan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"` / `cmake --build packages/pdf-flatten/build-asan -j` / `ctest --test-dir packages/pdf-flatten/build-asan --output-on-failure` | ✅ 전체 타깃 빌드 성공, **13/13 tests passed** |
+| `pdf-flatten` 전체 회귀 | `packages/pdf-flatten/test/run-tests.sh` | ✅ exit 0 — `ALL TESTS PASSED` (`audit_fixes_regression.py` **41/41 PASS**, `pdfx1a_regression.py` 20-scenario ALL PASSED) |
+| ASan 빌드 정리 | `rm -rf packages/pdf-flatten/build-asan` | ✅ 제거 완료 |
+| `@publix/pdf-renderer` 테스트 | `pnpm --filter @publix/pdf-renderer test` | ✅ **77 files / 972 passed · 1 skipped** (`artwork-spot-rewriter.test.ts` 28 tests PASS) |
+| 정적 불변식 | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` / `test ! -d packages/layout-element/dist` / CTS diff | ✅ DOM-free 통과, `dist` 부재, CTS 변경 0줄 |
+| 루트 `pnpm -r typecheck` | `pnpm -r typecheck` | ⚠️ 실패(기존 환경 차단): `layout-element/dist` 부재로 `pdf-renderer`(77 errors)·`layout-editor` 등이 `layout-element` 배포 선언을 찾지 못함(총 866 `error TS`). `layout-element`·`core`·`imaging` 패키지 단위 typecheck는 모두 exit 0; 계획상 `dist` 생성 금지로 우회하지 않음 |

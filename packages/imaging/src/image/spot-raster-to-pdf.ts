@@ -190,6 +190,82 @@ const buildInterleavedSamples = (
 };
 
 /**
+ * Rebuilds associated-alpha RGB/Lab base planes as straight samples before ICC
+ * conversion. Alpha-zero pixels use opaque paper/neutral values so CMYK
+ * conversion produces no ink; Lab chroma is unpremultiplied around its mid.
+ *
+ * @param raster - Parsed RGB/Lab raster carrying associated alpha.
+ * @param alpha - Associated alpha plane.
+ * @returns Straight base planes matching the source sample depth.
+ * @throws {Error} When a base plane is missing.
+ */
+const straightBasePlanesForAssociatedAlpha = (
+  raster: ParsedSpotRaster,
+  alpha: Uint8Array | Uint16Array,
+): Array<Uint8Array | Uint16Array> => {
+  const max = maxSample(raster.bitsPerComponent);
+  const mid = Math.ceil(max / 2);
+  const result: Array<Uint8Array | Uint16Array> = [];
+  for (let planeIndex = 0; planeIndex < 3; planeIndex += 1) {
+    const plane = raster.planes[planeIndex];
+    if (plane === undefined) {
+      throw new Error(`${raster.mode.toUpperCase()} PSD is missing a base colour plane`);
+    }
+    const straight = plane instanceof Uint16Array
+      ? new Uint16Array(plane.length)
+      : new Uint8Array(plane.length);
+    for (let i = 0; i < plane.length; i += 1) {
+      const a = alpha[i] ?? 0;
+      const sample = plane[i] as number;
+      if (raster.mode === 'rgb') {
+        const value = a === 0 ? max : unpremultiplySample(sample, a, max);
+        (straight as Uint8Array | Uint16Array)[i] = value;
+      } else if (planeIndex === 0) {
+        const value = a === 0 ? max : unpremultiplySample(sample, a, max);
+        (straight as Uint8Array | Uint16Array)[i] = value;
+      } else {
+        const value = a === 0
+          ? mid
+          : Math.min(max, Math.max(0, Math.round(mid + ((sample - mid) * max) / a)));
+        (straight as Uint8Array | Uint16Array)[i] = value;
+      }
+    }
+    result.push(straight);
+  }
+  return result;
+};
+
+/**
+ * Rebuilds associated-alpha spot tint planes as straight ink samples.
+ *
+ * @param raster - Parsed raster carrying associated alpha.
+ * @param alpha - Associated alpha plane.
+ * @returns Straight spot planes matching the source sample depth.
+ * @throws {Error} When a spot plane is missing.
+ */
+const straightSpotPlanesForAssociatedAlpha = (
+  raster: ParsedSpotRaster,
+  alpha: Uint8Array | Uint16Array,
+): Array<Uint8Array | Uint16Array> => {
+  const max = maxSample(raster.bitsPerComponent);
+  return raster.spots.map((spot) => {
+    const plane = raster.planes[spot.planeIndex];
+    if (plane === undefined) {
+      throw new Error(`Spot channel "${spot.spotName}" is missing a plane`);
+    }
+    const straight = plane instanceof Uint16Array
+      ? new Uint16Array(plane.length)
+      : new Uint8Array(plane.length);
+    for (let i = 0; i < plane.length; i += 1) {
+      const a = alpha[i] ?? 0;
+      (straight as Uint8Array | Uint16Array)[i] =
+        a === 0 ? 0 : unpremultiplySample(plane[i] as number, a, max);
+    }
+    return straight;
+  });
+};
+
+/**
  * Builds interleaved duotone ink samples from the tone/density plane.
  *
  * For each pixel `d = tone / max` (0 = white, 1 = black); each ink channel is
@@ -474,9 +550,6 @@ const embedRasterImage = async (
   const unpremultiply = alpha?.associated === true;
   const flattenToPaper = profile === 'pdfx1a';
   const outBpc = flattenToPaper ? 8 : bpc;
-  if (flattenToPaper && unpremultiply && (raster.mode === 'rgb' || raster.mode === 'lab')) {
-    throw new Error('Associated alpha must be resolved before converting RGB or Lab spot raster planes to CMYK');
-  }
 
   let sampleBytes: Uint8Array;
   let colorSpace: PDFRef;
@@ -511,8 +584,25 @@ const embedRasterImage = async (
     const orderedPlanes: Array<Uint8Array | Uint16Array> = [];
     const spotNames: string[] = [];
 
+    let rasterForCmyk = raster;
+    let straightSpotPlanes: Array<Uint8Array | Uint16Array> | undefined;
+    let unpremultiplyForSamples = unpremultiply;
+    if (
+      (raster.mode === 'rgb' || raster.mode === 'lab') &&
+      unpremultiply &&
+      alpha !== undefined
+    ) {
+      const straightBase = straightBasePlanesForAssociatedAlpha(raster, alpha.data);
+      rasterForCmyk = {
+        ...raster,
+        planes: [...straightBase, ...raster.planes.slice(3)],
+      };
+      straightSpotPlanes = straightSpotPlanesForAssociatedAlpha(raster, alpha.data);
+      unpremultiplyForSamples = false;
+    }
+
     if (raster.mode === 'rgb' || raster.mode === 'lab') {
-      const converted = await convertBasePlanesToCmyk(raster, pdfx4);
+      const converted = await convertBasePlanesToCmyk(rasterForCmyk, pdfx4);
       orderedPlanes.push(...converted);
     } else if (hasProcess) {
       for (let i = 0; i < basePlaneCount; i += 1) {
@@ -525,7 +615,7 @@ const embedRasterImage = async (
     }
 
     raster.spots.forEach((spot, index) => {
-      const plane = raster.planes[spot.planeIndex];
+      const plane = straightSpotPlanes?.[index] ?? raster.planes[spot.planeIndex];
       const ink = resolved[index];
       if (plane === undefined || ink === undefined) {
         throw new Error(`Spot channel "${spot.spotName}" is missing a plane or resolved ink`);
@@ -534,7 +624,13 @@ const embedRasterImage = async (
       spotNames.push(spot.spotName);
     });
 
-    sampleBytes = buildInterleavedSamples(orderedPlanes, bpc, alpha?.data, unpremultiply, flattenToPaper);
+    sampleBytes = buildInterleavedSamples(
+      orderedPlanes,
+      bpc,
+      alpha?.data,
+      unpremultiplyForSamples,
+      flattenToPaper,
+    );
     const colorantOrder = hasProcess ? [...Array.from(PDF_PROCESS_COLORANT_NAMES), ...spotNames] : [...spotNames];
     colorSpace = buildDeviceNColorSpace(doc, factory, resolved, colorantOrder);
   }
@@ -607,7 +703,7 @@ const drawImageOnPage = (
  * @returns True when a spot/duotone PDF was written.
  * @throws {Error} On unsupported mode, missing ICC for Lab alternates, or missing output.
  */
-const emitSpotRasterPdf = async (
+export const emitSpotRasterPdf = async (
   raster: ParsedSpotRaster,
   inputPath: string | Uint8Array,
   outputPath: string,

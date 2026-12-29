@@ -506,3 +506,23 @@ node scripts/verify-canvas-parity.mjs
 #### 6.11.6.1 Lab 별색 출력 연계 검증 — 2026-12-29
 
 Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡았다. 엔진이 전달하는 Lab 별색의 출력 변환을 포함해 Imaging 520건과 PDF 렌더러 972건이 통과했다. 원인, 실측값, 재현 명령은 Core·ACB 설계 §7.17.1에 기록했다. [Core·ACB 설계](./2026122802_SPOT_COLOR_01_CORE_AND_ACB_PLAN.md)
+
+### 6.11.7 별색 교차 검증 Patch 9.1 로그 — 2026-12-29 (WU-P9.1-09~10)
+
+> **기준 커밋:** 메인 `0b2fece6` / 서브모듈 `09bcdcd` → 서브모듈 `1fb9183` (`fix(spot-color): block reserved spot names and tidy engine imports`).
+
+| WU | 상태 | 구현 내역 및 테스트 |
+| --- | --- | --- |
+| WU-P9.1-09 (LOW, L9-8) | ✅ 완료 | `color-resolver.ts` `_resolveSpotBaseAndTint` Base 가드에 `PDF_RESERVED_SPOT_NAMES.has(entry.spotName)` 조건을 추가해 `spotName: "All"`/`"None"`인 비정상 Base를 거부(단일 소스 상수 사용). `color-resolver.test.ts`에 커스텀 키 `FakeAll`/`FakeNone`을 mixed-ink가 참조할 때 `PrintColorSpec`이 성분을 제외하고 `{ kind: "none" }`을 반환하는 테스트 추가. |
+| WU-P9.1-10 (LOW, L9-9) | ✅ 완료 | `paragraph-print.ts`의 `resolveTextRunPaintColor`/`resolveTextOutlineOverprint` import를 최상단에서 JSDoc 헤더 아래 기존 import 블록으로 이동. `text-frame-engine.ts`의 `resolveTextRunPaintColor` import도 최상단에서 JSDoc 아래 로컬 `./*` import 블록으로 이동해 헤더·import 순서를 정돈. |
+
+#### 6.11.7.1 검증 결과 (Layout)
+
+| 항목 | 명령/범위 | 결과 |
+| --- | --- | --- |
+| 엔진 DOM-free | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` | ✅ 통과 (exit 0) |
+| 타입체크 | `pnpm --dir packages/layout-element typecheck` | ✅ exit 0 |
+| 전체 Vitest | `pnpm --filter layout-element test` | ✅ **125 files / 1,392 tests PASS** (`color-resolver.test.ts` 26 tests PASS) |
+| 서브모듈 커밋/푸시 | `1fb9183` (`fix(spot-color): block reserved spot names and tidy engine imports`) | ✅ 커밋·push 완료 |
+| `dist/` 상태 | `test ! -d packages/layout-element/dist` | ✅ 부재 확인 (본 패치에서 생성·커밋하지 않음) |
+| CTS 무변경 | `git diff --name-only 0b2fece..HEAD -- apps/cts packages/cts` (커밋 후) | ✅ 0줄 |

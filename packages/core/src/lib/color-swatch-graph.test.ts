@@ -151,6 +151,8 @@ describe('validateSwatchGraph — all 15 SwatchGraphIssueCode cases', () => {
     for (const fields of [
       { solidity: 0.5 }, { inkType: 'opaque' as const },
       { linkedExternal: true }, { lab: { l: 50, a: 0, b: 0 } },
+      { description: 'hacked' },
+      { bookRef: { bookId: 'book', bookName: 'Book', code: 'CODE' } },
     ]) {
       expect(issueCodes({ [SYSTEM_SWATCH_BLACK]: { ...black, ...fields } }))
         .toEqual(['system-swatch-mutation']);
