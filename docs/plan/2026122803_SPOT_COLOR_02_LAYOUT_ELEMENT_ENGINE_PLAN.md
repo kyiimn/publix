@@ -736,3 +736,20 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * `packages/layout-element`: `tsc --noEmit` PASS
 * `vitest` (`swatch-core-parity`, `spot-color-engine`, `color-resolver`): **55/55 PASS**
 * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS
+
+---
+
+## Patch 16 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/layout-element` 서브모듈 (`HEAD: aeb325c`, 미커밋 — 사용자 명시 지시 시 커밋)
+* `WU-P16-01` (`T1-H1`): `src/engine/color-resolver.ts` — `hasValidCmyk` 가드 추가로 Lab 별색 `cmyk` 누락 시 `ColorResolver.get()` `TypeError` 크래시 및 `fallbackCmyk: {}` 오염 근절.
+* `WU-P16-02` (`T1-H2`, `T1-M3`): `normalizeSpotColorantName`에서 앞뒤 공백·제어문자(`\x00`–`\x1F`, `\x7F`)·PDF 구분자(`/`, `#`) 거부 및 `_isSpotInternal` 단일 함수 통일.
+* `WU-P16-03` (`T1-H3`): `src/engine/document-normalize.ts` — `normalizeMixedInkGroups`에 `MAX_DEVICEN_CHANNELS(16)`, 중복 잉크 제거, 최소 1개 별색 필수, 시스템명/예약어 `spot` 거부 적용.
+* `WU-P16-04` (`T1-M1`): `[Registration]` `PrintColorSpec`에 `overprintMode` 전파.
+* `WU-P16-05` (`T1-M2`): `_collectMergedMixedInkComponents` 헬퍼로 `_resolveCmyk`/`_resolveRgb`와 `_resolveMixedInkPrintSpec` 간 동일 `spotName` 병합 수치 일치.
+* `WU-P16-06` (`T1-M4`): `sanitizeSwatchForSerialization` 전 타입 화이트리스팅(`ColorBookRef` 키: `bookId`, `bookName`, `code`, `acbVersion`)·배열 차단·비유한 CMYK `RangeError` fail-closed.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS
+* `vitest` (`swatch-core-parity`, `color-resolver`, `spot-color-engine`): **59/59 PASS**
+* `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS

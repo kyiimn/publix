@@ -1,5 +1,6 @@
 import { Prisma, prisma, type Title } from "@publix/dtp-db";
 import {
+  FORBIDDEN_SWATCH_KEYS,
   cmykPercentToByte,
   createLogger,
   ErrorCode,
@@ -8,13 +9,6 @@ import {
   validateSwatchGraph,
   type CMYKColorSet,
 } from "@publix/core";
-
-const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
-  "__proto__",
-  "constructor",
-  "prototype",
-  "default",
-]);
 import { throwPrismaAsHttpError } from "@/lib/db-error";
 import {
   assertCompanyPlanner,
@@ -389,6 +383,7 @@ export class TitleService {
         typeof item.swatchKey !== "string" ||
         item.swatchKey.trim().length === 0 ||
         item.swatchKey !== item.swatchKey.trim() ||
+        item.swatchKey === "default" ||
         FORBIDDEN_SWATCH_KEYS.has(item.swatchKey) ||
         isSystemSwatchName(item.swatchKey)
       ) {

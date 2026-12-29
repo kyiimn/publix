@@ -657,4 +657,14 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       }),
     ).not.toThrow();
   });
+
+  it('defaults omitted isSpot to true (spflspot) matching parseAcb (WU-P16-14 / T2-L2)', () => {
+    const bytes = serializeAcb({
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: undefined as unknown as boolean,
+      entries: [{ name: 'DefaultSpot', code: 'DS1', channels: { r: 10, g: 20, b: 30 } }],
+    });
+    expect(parseAcb(bytes).isSpot).toBe(true);
+  });
 });

@@ -239,7 +239,7 @@ describe('buildDeviceNTintTransformPs', () => {
   });
 
   it('normalizes -0 and sub-1e-8 weights to literal 0 without scientific notation', () => {
-    const program = buildDeviceNTintTransformPs([[-0, -1e-12, 1e-12, 1]]);
+    const program = buildDeviceNTintTransformPs([[-0, 0, 1e-12, 1]]);
     expect(program).not.toContain('-0');
     const numericTokens = program
       .slice(1, -1)
@@ -353,11 +353,16 @@ describe('createPdfColorSpaceFactory', () => {
     const process = attributes.lookup(PDFName.of('Process'), PDFDict);
     expect(process.lookup(PDFName.of('ColorSpace'), PDFName).decodeText()).toBe('DeviceCMYK');
     const components = process.lookup(PDFName.of('Components'), PDFArray);
-    expect(components.size()).toBe(1);
-    expect(components.lookup(0, PDFName).decodeText()).toBe('Cyan');
+    expect(components.size()).toBe(4);
+    expect([0, 1, 2, 3].map((i) => components.lookup(i, PDFName).decodeText())).toEqual([
+      'Cyan',
+      'Magenta',
+      'Yellow',
+      'Black',
+    ]);
   });
 
-  it('lists only present process colourants in /Process /Components (Black + spot subset)', async () => {
+  it('emits canonical 4-component CMYK list in /Process /Components (Black + spot subset, ISO 32000-1 Table 72)', async () => {
     const doc = await PDFDocument.create();
     const factory = createPdfColorSpaceFactory(doc);
     const alternate = { model: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 255 } } as const;
@@ -371,8 +376,13 @@ describe('createPdfColorSpaceFactory', () => {
     expect(attributes.lookup(PDFName.of('Subtype'), PDFName).decodeText()).toBe('NChannel');
     const process = attributes.lookup(PDFName.of('Process'), PDFDict);
     const components = process.lookup(PDFName.of('Components'), PDFArray);
-    expect(components.size()).toBe(1);
-    expect(components.lookup(0, PDFName).decodeText()).toBe('Black');
+    expect(components.size()).toBe(4);
+    expect([0, 1, 2, 3].map((i) => components.lookup(i, PDFName).decodeText())).toEqual([
+      'Cyan',
+      'Magenta',
+      'Yellow',
+      'Black',
+    ]);
     const colorants = attributes.lookup(PDFName.of('Colorants'), PDFDict);
     expect([...colorants.keys()].map((key) => key.decodeText())).toEqual(['SpotA']);
   });
@@ -444,8 +454,8 @@ describe('createPdfColorSpaceFactory', () => {
     });
     const array = factory.getDeviceNArray({
       colorants: [{ name: 'SpotA', type: 'spot', alternate }],
-      printingOrder: ['Ignored'],
-      solidities: { Ignored: 1 },
+      printingOrder: ['SpotA', 'Other'],
+      solidities: { SpotA: 1 },
     });
     const attributes = array.lookup(4, PDFDict);
     const mixingHints = attributes.lookup(PDFName.of('MixingHints'), PDFDict);
@@ -453,10 +463,10 @@ describe('createPdfColorSpaceFactory', () => {
     expect(mixingHints.has(PDFName.of('PrintingOrder'))).toBe(true);
     expect(mixingHints.has(PDFName.of('Solidities'))).toBe(true);
     const order = mixingHints.lookup(PDFName.of('PrintingOrder'), PDFArray);
-    expect(order.lookup(0, PDFName).decodeText()).toBe('Ignored');
+    expect(order.lookup(0, PDFName).decodeText()).toBe('SpotA');
+    expect(order.lookup(1, PDFName).decodeText()).toBe('Other');
     const solidities = mixingHints.lookup(PDFName.of('Solidities'), PDFDict);
-    expect(solidities.lookup(PDFName.of('Ignored'), PDFNumber).asNumber()).toBe(1);
-    expect(solidities.has(PDFName.of('SpotA'))).toBe(false);
+    expect(solidities.lookup(PDFName.of('SpotA'), PDFNumber).asNumber()).toBe(1);
   });
 
   it('throws when a Lab spot colourant lacks resolved cmyk weights', async () => {
@@ -770,13 +780,31 @@ describe('WU-XP3-05/06 — registry override precedence, frozen defaults, and PD
       hintsA.lookup(PDFName.of('Solidities'), PDFDict).lookup(PDFName.of('SpotA'), PDFNumber).asNumber(),
     ).toBe(0.9);
 
-    const keyB = registry.registerDeviceN({
+    // ISO 15930-7 §6.4.3.4: conflicting /PrintingOrder or /Solidities within one doc is rejected
+    expect(() =>
+      registry.registerDeviceN({
+        colorants,
+        printingOrder: ['Cyan', 'SpotA'],
+        solidities: { SpotA: 0.1 },
+      }),
+    ).toThrow(/Conflicting \/PrintingOrder/);
+
+    // On a fresh document, definition-level overrides beat registry/factory defaults
+    const docB = await PDFDocument.create();
+    const pageB = docB.addPage([100, 100]);
+    const factoryB = createPdfColorSpaceFactory(docB, {
+      printingOrder: ['SpotA', 'Cyan'],
+      solidities: { SpotA: 0.9 },
+    });
+    const registryB = createPdfColorSpaceRegistry(pageB, { factory: factoryB });
+    const keyB = registryB.registerDeviceN({
       colorants,
       printingOrder: ['Cyan', 'SpotA'],
       solidities: { SpotA: 0.1 },
     });
-    expect(keyB).not.toBe(keyA);
-    const hintsB = attrsFor(keyB).lookup(PDFName.of('MixingHints'), PDFDict);
+    const csDictB = pageB.node.Resources()?.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const arrayB = docB.context.lookup(csDictB?.get(keyB) as PDFRef, PDFArray);
+    const hintsB = arrayB.lookup(4, PDFDict).lookup(PDFName.of('MixingHints'), PDFDict);
     const orderB = hintsB.lookup(PDFName.of('PrintingOrder'), PDFArray);
     expect([0, 1].map((index) => orderB.lookup(index, PDFName).decodeText())).toEqual([
       'Cyan',
@@ -962,5 +990,81 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       alternate: alt,
       inkType: 'invalid' as 'normal',
     })).toThrow(/inkType/);
+  });
+
+  it('emits canonical 4-component /Process /Components and validates /PrintingOrder & /Solidities (WU-P16-10, WU-P16-11)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc);
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const arr = factory.getDeviceNArray({
+      colorants: [
+        { name: 'Black', type: 'process' },
+        { name: 'Cyan', type: 'process' },
+        { name: 'SpotGold', type: 'spot', alternate: alt },
+      ],
+      printingOrder: ['Cyan', 'Black', 'SpotGold'],
+    });
+    const attrs = arr.get(4) as import('pdf-lib').PDFDict;
+    const proc = attrs.get(PDFName.of('Process')) as import('pdf-lib').PDFDict;
+    const comps = proc.get(PDFName.of('Components')) as import('pdf-lib').PDFArray;
+    expect(comps.asArray().map((c) => c.toString())).toEqual(['/Cyan', '/Magenta', '/Yellow', '/Black']);
+
+    expect(() => factory.getDeviceNArray({
+      colorants: [
+        { name: 'SpotA', type: 'spot', alternate: alt },
+        { name: 'SpotB', type: 'spot', alternate: alt },
+      ],
+      printingOrder: ['SpotA'],
+    })).toThrow(/must include every colorant/);
+
+    expect(() => factory.getDeviceNArray({
+      colorants: [
+        { name: 'SpotA', type: 'spot', alternate: alt },
+        { name: 'SpotB', type: 'spot', alternate: alt },
+      ],
+      printingOrder: ['SpotA', 'SpotA', 'SpotB'],
+    })).toThrow(/duplicate/);
+
+    const doc2 = await PDFDocument.create();
+    const factory2 = createPdfColorSpaceFactory(doc2);
+    factory2.getDeviceNArray({
+      colorants: [
+        { name: 'SpotA', type: 'spot', alternate: alt },
+        { name: 'SpotB', type: 'spot', alternate: alt },
+      ],
+      printingOrder: ['SpotA', 'SpotB'],
+      solidities: { SpotA: 0.2 },
+    });
+    expect(() => factory2.getDeviceNArray({
+      colorants: [
+        { name: 'SpotA', type: 'spot', alternate: alt },
+        { name: 'SpotB', type: 'spot', alternate: alt },
+      ],
+      printingOrder: ['SpotB', 'SpotA'],
+    })).toThrow(/Conflicting \/PrintingOrder/);
+    expect(() => factory2.getDeviceNArray({
+      colorants: [
+        { name: 'SpotA', type: 'spot', alternate: alt },
+        { name: 'SpotB', type: 'spot', alternate: alt },
+      ],
+      printingOrder: ['SpotA', 'SpotB'],
+      solidities: { SpotA: 0.8 },
+    })).toThrow(/Conflicting \/Solidities/);
+  });
+
+  it('ignores fallbackCmyk in pdfx4 separationSignature and validates tint transform weights [0, 1] (WU-P16-12)', async () => {
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+    const ref1 = factory.getSeparationRef({
+      spotName: 'LabSpot',
+      alternate: { model: 'lab', lab: { l: 50, a: 20, b: 30 }, fallbackCmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    });
+    const ref2 = factory.getSeparationRef({
+      spotName: 'LabSpot',
+      alternate: { model: 'lab', lab: { l: 50, a: 20, b: 30 }, fallbackCmyk: { c: 10, m: 200, y: 180, k: 5 } },
+    });
+    expect(ref1).toBe(ref2);
+    expect(() => buildDeviceNTintTransformPs([[-0.5, 0, 0, 0]])).toThrow(RangeError);
+    expect(() => buildDeviceNTintTransformPs([[2, 0, 0, 0]])).toThrow(RangeError);
   });
 });

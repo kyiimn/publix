@@ -21,10 +21,30 @@ import {
   type SystemSwatchRole,
 } from './color-swatch.js';
 
-const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
+export const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
   '__proto__',
   'constructor',
   'prototype',
+]);
+
+const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
+
+const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  'kind',
+  'parentName',
+  'tint',
+  'description',
+]);
+const ALLOWED_MIXED_INK_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  'kind',
+  'components',
+  'groupId',
+  'description',
+]);
+const ALLOWED_MIXED_INK_COMPONENT_KEYS: ReadonlySet<string> = new Set([
+  'name',
+  'type',
+  'tint',
 ]);
 
 const ALLOWED_SYSTEM_SWATCH_KEYS: ReadonlySet<string> = new Set([
@@ -319,7 +339,7 @@ const pushIssue = (
  */
 const VALID_COLOR_TYPES: ReadonlySet<string> = new Set(['process', 'spot']);
 const VALID_COLOR_MODELS: ReadonlySet<string> = new Set(['cmyk', 'lab']);
-const VALID_INK_TYPES: ReadonlySet<string> = new Set([
+export const VALID_INK_TYPES: ReadonlySet<string> = new Set([
   'normal',
   'opaque',
   'opaque-ignore',
@@ -331,6 +351,38 @@ const validateBaseSwatch = (
   entry: BaseColorSwatch,
   issues: SwatchGraphIssue[],
 ): void => {
+  if (!hasOnlyAllowedKeys(entry, ALLOWED_SYSTEM_SWATCH_KEYS)) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Base swatch "${swatchName}" contains unexpected extra properties`,
+    );
+  }
+  if (
+    typeof entry.cmyk === 'object' &&
+    entry.cmyk !== null &&
+    !hasOnlyAllowedKeys(entry.cmyk, ALLOWED_CMYK_KEYS)
+  ) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Base swatch "${swatchName}" cmyk contains unexpected extra properties`,
+    );
+  }
+  if (
+    typeof entry.lab === 'object' &&
+    entry.lab !== null &&
+    !hasOnlyAllowedKeys(entry.lab, ALLOWED_LAB_KEYS)
+  ) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Base swatch "${swatchName}" lab contains unexpected extra properties`,
+    );
+  }
   if (!VALID_COLOR_TYPES.has(entry.colorType)) {
     pushIssue(
       issues,
@@ -435,12 +487,12 @@ const validateBaseSwatch = (
         swatchName,
         'Spot name must not be empty or whitespace-only',
       );
-    } else if (rawSpotName !== rawSpotName.trim()) {
+    } else if (rawSpotName !== rawSpotName.trim() || INVALID_SPOT_NAME_CHAR_RE.test(rawSpotName)) {
       pushIssue(
         issues,
         'invalid-spot-name',
         swatchName,
-        `Spot name "${rawSpotName}" must not have leading or trailing whitespace`,
+        `Spot name "${rawSpotName}" must not have leading/trailing whitespace, control characters, or PDF delimiters (/ or #)`,
       );
     } else if (isReservedSpotNameInsensitive(rawSpotName)) {
       pushIssue(
@@ -473,6 +525,14 @@ const validateTintSwatch = (
   set: CMYKColorSet,
   issues: SwatchGraphIssue[],
 ): void => {
+  if (!hasOnlyAllowedKeys(entry, ALLOWED_TINT_SWATCH_KEYS)) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Tint swatch "${swatchName}" contains unexpected extra properties`,
+    );
+  }
   if (!isFiniteInRange(entry.tint, 0, 100)) {
     pushIssue(issues, 'invalid-tint', swatchName, 'Tint must be a finite number in 0–100');
   }
@@ -524,6 +584,14 @@ const validateMixedInkSwatch = (
   set: CMYKColorSet,
   issues: SwatchGraphIssue[],
 ): void => {
+  if (!hasOnlyAllowedKeys(entry, ALLOWED_MIXED_INK_SWATCH_KEYS)) {
+    pushIssue(
+      issues,
+      'invalid-swatch-entry',
+      swatchName,
+      `Mixed ink swatch "${swatchName}" contains unexpected extra properties`,
+    );
+  }
   const components = Array.isArray(entry.components) ? entry.components : [];
   if (
     !Array.isArray(entry.components) ||
@@ -548,6 +616,14 @@ const validateMixedInkSwatch = (
     if (typeof component !== 'object' || component === null) {
       pushIssue(issues, 'invalid-mixed-component-ref', swatchName, 'Mixed ink component is malformed');
       continue;
+    }
+    if (!hasOnlyAllowedKeys(component, ALLOWED_MIXED_INK_COMPONENT_KEYS)) {
+      pushIssue(
+        issues,
+        'invalid-swatch-entry',
+        swatchName,
+        `Mixed ink component in "${swatchName}" contains unexpected extra properties`,
+      );
     }
     const name = typeof component.name === 'string' ? component.name : '';
     const type = component.type;
@@ -816,6 +892,7 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
   while (queue.length > 0) {
     const current = queue.shift() as string;
     for (const [key, entry] of entries) {
+      if (FORBIDDEN_SWATCH_KEYS.has(key)) continue;
       if (key === targetName || visited.has(key)) continue;
       if (typeof entry !== 'object' || entry === null) continue;
       if (isLegacyCmykColor(entry)) continue;
@@ -888,6 +965,7 @@ export const isValidMixedInkSpotComponent = (
   if (typeof effectiveSpotName !== 'string') return false;
   if (effectiveSpotName.trim().length === 0) return false;
   if (effectiveSpotName !== effectiveSpotName.trim()) return false;
+  if (INVALID_SPOT_NAME_CHAR_RE.test(effectiveSpotName)) return false;
   return !isReservedSpotNameInsensitive(effectiveSpotName);
 };
 
@@ -914,8 +992,8 @@ export const validateMixedInkGroups = (
     }
     const groupId = typeof group.id === 'string' ? group.id : '';
     const groupName = typeof group.name === 'string' ? group.name : '';
-    if (groupId.trim().length === 0) {
-      pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group id must not be empty');
+    if (groupId.trim().length === 0 || groupId !== groupId.trim()) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group id must not be empty or padded');
     } else if (seenIds.has(groupId)) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Duplicate mixed ink group id "${groupId}"`);
     } else {
@@ -1057,6 +1135,7 @@ const isSpotEntry = (
         entry.systemRole === undefined &&
         trimmed.length > 0 &&
         effectiveSpotName === trimmed &&
+        !INVALID_SPOT_NAME_CHAR_RE.test(trimmed) &&
         !isReservedSpotNameInsensitive(trimmed)
       );
     }

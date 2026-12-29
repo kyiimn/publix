@@ -398,7 +398,11 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
   const deltaTheta = 30 * Math.exp(-(((hBarPrime - 275) / 25) ** 2));
   const rC = 2 * computeChromaFactor(cBarPrime);
   const lBarMinus50 = lBarPrime - 50;
-  const sL = 1 + (0.015 * lBarMinus50 * lBarMinus50) / Math.sqrt(20 + lBarMinus50 * lBarMinus50);
+  const absL = Math.abs(lBarMinus50);
+  const sL =
+    absL === 0
+      ? 1
+      : 1 + 0.015 * absL * (absL / Math.hypot(absL, Math.sqrt(20)));
   const sC = 1 + 0.045 * cBarPrime;
   const sH = 1 + 0.015 * cBarPrime * t;
   const rT = -Math.sin(2 * deltaTheta * RAD_PER_DEG) * rC;

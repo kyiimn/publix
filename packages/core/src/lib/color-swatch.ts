@@ -337,6 +337,57 @@ export const normalizeSwatchEntry = (
  * sanitizeSwatchForSerialization(normalized); // { c: 0, m: 255, y: 255, k: 0 }
  * ```
  */
+const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  'kind',
+  'parentName',
+  'tint',
+  'description',
+]);
+const ALLOWED_MIXED_INK_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  'kind',
+  'components',
+  'groupId',
+  'description',
+]);
+const ALLOWED_MIXED_INK_COMPONENT_KEYS: ReadonlySet<string> = new Set([
+  'name',
+  'type',
+  'tint',
+]);
+const ALLOWED_LAB_KEYS: ReadonlySet<string> = new Set(['l', 'a', 'b']);
+const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
+  'bookId',
+  'bookName',
+  'code',
+  'acbVersion',
+]);
+
+const hasValidCmyk = (cmyk: unknown): cmyk is CMYKColor =>
+  typeof cmyk === 'object' &&
+  cmyk !== null &&
+  typeof (cmyk as CMYKColor).c === 'number' && Number.isFinite((cmyk as CMYKColor).c) &&
+  typeof (cmyk as CMYKColor).m === 'number' && Number.isFinite((cmyk as CMYKColor).m) &&
+  typeof (cmyk as CMYKColor).y === 'number' && Number.isFinite((cmyk as CMYKColor).y) &&
+  typeof (cmyk as CMYKColor).k === 'number' && Number.isFinite((cmyk as CMYKColor).k);
+
+const pickAllowedPlainObject = (
+  raw: unknown,
+  allowed: ReadonlySet<string>,
+): Record<string, unknown> | undefined => {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined;
+  const src = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(src)) {
+    if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
+    if (!allowed.has(key)) continue;
+    const value = src[key];
+    if (value !== undefined) {
+      out[key] = value;
+    }
+  }
+  return out;
+};
+
 export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSwatchEntry => {
   if (isLegacyCmykColor(entry)) {
     return { c: entry.c, m: entry.m, y: entry.y, k: entry.k };
@@ -346,38 +397,37 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   }
   if (!('kind' in entry) || entry.kind === undefined) {
     const candidate = entry as Partial<CMYKColor>;
-    return {
-      c: typeof candidate.c === 'number' && Number.isFinite(candidate.c) ? candidate.c : 0,
-      m: typeof candidate.m === 'number' && Number.isFinite(candidate.m) ? candidate.m : 0,
-      y: typeof candidate.y === 'number' && Number.isFinite(candidate.y) ? candidate.y : 0,
-      k: typeof candidate.k === 'number' && Number.isFinite(candidate.k) ? candidate.k : 0,
-    };
+    if (!hasValidCmyk(candidate)) {
+      throw new RangeError(
+        `sanitizeSwatchForSerialization requires finite CMYK channels, got (${String(candidate.c)}, ${String(candidate.m)}, ${String(candidate.y)}, ${String(candidate.k)})`,
+      );
+    }
+    return { c: candidate.c, m: candidate.m, y: candidate.y, k: candidate.k };
   }
   if (entry.kind === 'tint') {
-    return { ...entry };
+    return (pickAllowedPlainObject(entry, ALLOWED_TINT_SWATCH_KEYS) ?? {
+      kind: 'tint',
+      parentName: '',
+      tint: 0,
+    }) as ColorSwatchEntry;
   }
   if (entry.kind === 'mixed-ink') {
-    return {
-      ...entry,
-      components: Array.isArray(entry.components)
-        ? entry.components.map((comp) =>
-            typeof comp === 'object' && comp !== null ? { ...comp } : comp,
-          )
-        : [],
+    const cleaned = pickAllowedPlainObject(entry, ALLOWED_MIXED_INK_SWATCH_KEYS) ?? {
+      kind: 'mixed-ink',
     };
+    cleaned.components = Array.isArray(entry.components)
+      ? entry.components
+          .map((comp) => pickAllowedPlainObject(comp, ALLOWED_MIXED_INK_COMPONENT_KEYS))
+          .filter((comp): comp is Record<string, unknown> => comp !== undefined)
+      : [];
+    return cleaned as unknown as ColorSwatchEntry;
   }
   if (entry.kind !== 'base') {
     return { ...(entry as Record<string, unknown>) } as ColorSwatchEntry;
   }
 
   const rawRecord = entry as unknown as Record<string, unknown>;
-  const hasValidCmyk =
-    entry.cmyk !== null &&
-    typeof entry.cmyk === 'object' &&
-    typeof entry.cmyk.c === 'number' && Number.isFinite(entry.cmyk.c) &&
-    typeof entry.cmyk.m === 'number' && Number.isFinite(entry.cmyk.m) &&
-    typeof entry.cmyk.y === 'number' && Number.isFinite(entry.cmyk.y) &&
-    typeof entry.cmyk.k === 'number' && Number.isFinite(entry.cmyk.k);
+  const validCmyk = hasValidCmyk(entry.cmyk);
 
   const normalizedBase: Record<string, unknown> = {};
   for (const key of Object.keys(rawRecord)) {
@@ -391,19 +441,39 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     }
     if (key === 'cmyk') {
       if (entry.cmyk !== null && typeof entry.cmyk === 'object') {
+        if (!hasValidCmyk(entry.cmyk)) {
+          const rawCmyk = entry.cmyk as Partial<CMYKColor>;
+          throw new RangeError(
+            `sanitizeSwatchForSerialization requires finite Base CMYK channels, got (${String(rawCmyk.c)}, ${String(rawCmyk.m)}, ${String(rawCmyk.y)}, ${String(rawCmyk.k)})`,
+          );
+        }
         normalizedBase.cmyk = {
-          c: typeof entry.cmyk.c === 'number' && Number.isFinite(entry.cmyk.c) ? entry.cmyk.c : 0,
-          m: typeof entry.cmyk.m === 'number' && Number.isFinite(entry.cmyk.m) ? entry.cmyk.m : 0,
-          y: typeof entry.cmyk.y === 'number' && Number.isFinite(entry.cmyk.y) ? entry.cmyk.y : 0,
-          k: typeof entry.cmyk.k === 'number' && Number.isFinite(entry.cmyk.k) ? entry.cmyk.k : 0,
+          c: entry.cmyk.c,
+          m: entry.cmyk.m,
+          y: entry.cmyk.y,
+          k: entry.cmyk.k,
         };
+      }
+      continue;
+    }
+    if (key === 'lab') {
+      const cleanedLab = pickAllowedPlainObject(rawRecord.lab, ALLOWED_LAB_KEYS);
+      if (cleanedLab !== undefined) {
+        normalizedBase.lab = cleanedLab;
+      }
+      continue;
+    }
+    if (key === 'bookRef') {
+      const cleanedBookRef = pickAllowedPlainObject(rawRecord.bookRef, ALLOWED_BOOK_REF_KEYS);
+      if (cleanedBookRef !== undefined) {
+        normalizedBase.bookRef = cleanedBookRef;
       }
       continue;
     }
     const value = rawRecord[key];
     if (value !== undefined) {
       normalizedBase[key] =
-        typeof value === 'object' && value !== null
+        typeof value === 'object' && value !== null && !Array.isArray(value)
           ? { ...(value as Record<string, unknown>) }
           : value;
     }
@@ -411,7 +481,7 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
 
   const base = normalizedBase as unknown as BaseColorSwatch;
   if (
-    hasValidCmyk &&
+    validCmyk &&
     base.colorType === 'process' &&
     base.colorModel === 'cmyk' &&
     base.lab === undefined &&

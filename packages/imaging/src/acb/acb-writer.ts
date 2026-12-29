@@ -598,6 +598,6 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   }
 
   writeAscii(state, SPFL_SIGNATURE);
-  writeAscii(state, book.isSpot ? SPOT_TRAILER : PROC_TRAILER);
+  writeAscii(state, (book.isSpot ?? true) ? SPOT_TRAILER : PROC_TRAILER);
   return state.buffer;
 };

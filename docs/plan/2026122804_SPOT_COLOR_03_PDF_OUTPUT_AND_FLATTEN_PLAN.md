@@ -1013,3 +1013,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **51/51 PASS**
 * `@publix/pdf-renderer`: `tsc --noEmit` PASS, `resolve-ink-plan.test.ts` **45/45 PASS**
+
+---
+
+## Patch 16 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/pdf-renderer/src/document-pdf/ink-plan/resolve-ink-plan.ts`
+* `WU-P16-10` (`T2-H1`): `/NChannel` `/Process /Components`를 정규 4채널(`[/Cyan /Magenta /Yellow /Black]`, ISO 32000-1 Table 72)로 고정 출력.
+* `WU-P16-11` (`T2-H2`): `/MixingHints` `/PrintingOrder` 완전성·중복 검증(ISO 32000-1 Table 73) 및 동일 문서 내 `/PrintingOrder` 순서 역전·`/Solidities` 값 충돌 검증(ISO 15930-7 §6.4.3.4).
+* `WU-P16-12` (`T2-M1`, `T2-M2`, `T2-L3`, `T2-L4`): `pdfx4` `separationSignature`에서 미출력 `fallbackCmyk` 제외, `buildDeviceNTintTransformPs` 가중치 `[0, 1]` 범위 검증, `@publix/core` 상수(`MAX_DEVICEN_CHANNELS`, `PDF_RESERVED_SPOT_NAMES`, `VALID_INK_TYPES`) SSOT 재사용 및 PDF Name 대소문자 구분 정책 JSDoc 명시.
+* `WU-P16-18` (`T3-L1`): `resolve-ink-plan.ts`의 `RESERVED_SPOT_PLATE_NAMES`를 `@publix/core` `PDF_RESERVED_SPOT_NAMES` + `PDF_PROCESS_COLORANT_NAMES`로부터 파생 생성.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `spot-color-space.test.ts` **56/56 PASS**
+* `@publix/pdf-renderer`: `tsc --noEmit` PASS, `resolve-ink-plan.test.ts` **47/47 PASS**

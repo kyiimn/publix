@@ -40,7 +40,6 @@ import {
   isSpotSwatch,
   isSystemSwatchName,
 } from '@publix/core';
-import { rgbToCmyk } from '@publix/ui';
 import {
   LayoutTextFrameElement,
   LayoutFrameElement,
@@ -48,7 +47,12 @@ import {
   LayoutTableCellElement,
   Z_INDEX_MAX_LAYOUT,
 } from 'layout-element';
-import { areStructuredValuesEqual, labD50ToSrgb } from 'layout-element/engine';
+import {
+  ColorResolver,
+  areStructuredValuesEqual,
+  labD50ToSrgb,
+  rgbToHex,
+} from 'layout-element/engine';
 import {
   DEFAULT_COLUMN_SETTING,
   type ColumnSetting,
@@ -610,13 +614,17 @@ const isFiniteCmyk = (cmyk: unknown): cmyk is CMYKColor => {
 };
 
 /**
- * 레거시/Base(CMYK·Lab)/Tint/Mixed-Ink 모든 스와치 엔트리를
- * 유한한 화면 미리보기용 CMYK(0~255 정수)로 안전하게 해석한다.
+ * 레거시/Base(CMYK·ICC 폴백이 있는 Lab)/Tint/Mixed-Ink 스와치를
+ * CMYK(0~255 정수)로 해석한다.
+ *
+ * - 무프로필 간이 `Lab → sRGB → rgbToCmyk` 근사는 절대 사용하지 않는다 (WU-P16-15).
+ * - `mixed-ink` 감산 혼합은 `layout-element` `ColorResolver` 단일소스에 위임한다.
  */
 export const resolveSwatchPreviewCmyk = (
   entry: ColorSwatchEntry | undefined,
   allColors: CMYKColorSet,
   visited: Set<string> = new Set(),
+  resolver?: ColorResolver,
 ): CMYKColor => {
   if (!entry || typeof entry !== 'object') {
     return { ...FALLBACK_PREVIEW_CMYK };
@@ -630,16 +638,6 @@ export const resolveSwatchPreviewCmyk = (
     };
   }
   if (entry.kind === 'base') {
-    if (
-      entry.colorModel === 'lab' &&
-      entry.lab &&
-      Number.isFinite(entry.lab.l) &&
-      Number.isFinite(entry.lab.a) &&
-      Number.isFinite(entry.lab.b)
-    ) {
-      const rgb = labD50ToSrgb(entry.lab);
-      return rgbToCmyk(rgb.r, rgb.g, rgb.b);
-    }
     if (isFiniteCmyk(entry.cmyk)) {
       return {
         c: Math.round(Math.max(0, Math.min(255, entry.cmyk.c))),
@@ -662,7 +660,7 @@ export const resolveSwatchPreviewCmyk = (
     }
     const nextVisited = new Set(visited);
     nextVisited.add(entry.parentName);
-    const parentCmyk = resolveSwatchPreviewCmyk(parent, allColors, nextVisited);
+    const parentCmyk = resolveSwatchPreviewCmyk(parent, allColors, nextVisited, resolver);
     const factor = Number.isFinite(entry.tint)
       ? Math.max(0, Math.min(100, entry.tint)) / 100
       : 0;
@@ -673,46 +671,25 @@ export const resolveSwatchPreviewCmyk = (
       k: Math.round(parentCmyk.k * factor),
     };
   }
-  if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
-    let cRem = 1;
-    let mRem = 1;
-    let yRem = 1;
-    let kRem = 1;
-    let applied = false;
-    for (const comp of entry.components) {
-      if (!comp || typeof comp !== 'object') continue;
-      const factor = Number.isFinite(comp.tint)
-        ? Math.max(0, Math.min(100, comp.tint)) / 100
-        : 0;
-      let compCmyk: CMYKColor | undefined;
-      if (comp.type === 'process') {
-        compCmyk = PROCESS_COLORANT_PREVIEW_CMYK[comp.name];
-      } else if (comp.type === 'spot' && !visited.has(comp.name)) {
-        const target = Object.prototype.hasOwnProperty.call(allColors, comp.name)
-          ? allColors[comp.name]
-          : undefined;
-        if (target) {
-          const nextVisited = new Set(visited);
-          nextVisited.add(comp.name);
-          compCmyk = resolveSwatchPreviewCmyk(target, allColors, nextVisited);
-        }
+  if (entry.kind === 'mixed-ink') {
+    const activeResolver = resolver ?? (() => {
+      const r = new ColorResolver();
+      r.init(allColors);
+      return r;
+    })();
+    const key = Object.entries(allColors).find(([, value]) => value === entry)?.[0];
+    if (key !== undefined && key !== 'default') {
+      const cmyk = activeResolver.get(key);
+      if (isFiniteCmyk(cmyk)) {
+        return {
+          c: Math.round(Math.max(0, Math.min(255, cmyk.c))),
+          m: Math.round(Math.max(0, Math.min(255, cmyk.m))),
+          y: Math.round(Math.max(0, Math.min(255, cmyk.y))),
+          k: Math.round(Math.max(0, Math.min(255, cmyk.k))),
+        };
       }
-      if (!compCmyk) continue;
-      cRem *= 1 - (compCmyk.c / 255) * factor;
-      mRem *= 1 - (compCmyk.m / 255) * factor;
-      yRem *= 1 - (compCmyk.y / 255) * factor;
-      kRem *= 1 - (compCmyk.k / 255) * factor;
-      applied = true;
     }
-    if (!applied) {
-      return { ...FALLBACK_PREVIEW_CMYK };
-    }
-    return {
-      c: Math.round((1 - cRem) * 255),
-      m: Math.round((1 - mRem) * 255),
-      y: Math.round((1 - yRem) * 255),
-      k: Math.round((1 - kRem) * 255),
-    };
+    return { ...FALLBACK_PREVIEW_CMYK };
   }
   return { ...FALLBACK_PREVIEW_CMYK };
 };
@@ -725,19 +702,25 @@ export type SwatchColorOption = {
   black: number;
   isSpot?: boolean;
   swatchKind?: 'process' | 'spot' | 'tint' | 'mixed-ink' | 'lab';
+  colorModel?: 'cmyk' | 'lab';
+  lab?: { l: number; a: number; b: number };
+  spotName?: string;
+  previewCss?: string;
 };
 
 /**
  * 문서의 `CMYKColorSet`(0~255)을 UI 컴포넌트용 `ColorOption[]`으로 변환한다.
- * 비레거시(Spot/Lab/Tint/Mixed-Ink) 스와치도 `resolveSwatchPreviewCmyk`를 통해
- * 유한한 미리보기 CMYK 채널로 안전하게 변환한다.
+ * `ColorResolver`를 단일소스로 사용해 화면 칩 색상(`previewCss`)과
+ * `colorModel`/`lab`/`spotName`/`isSpot` 메타데이터를 손실 없이 보존한다.
  */
 export const cmykColorSetToOptions = (
   colors: CMYKColorSet | undefined,
 ): SwatchColorOption[] => {
   if (!colors) return [];
+  const resolver = new ColorResolver();
+  resolver.init(colors);
   return Object.entries(colors).map(([name, entry]) => {
-    const preview = resolveSwatchPreviewCmyk(entry, colors);
+    const preview = resolveSwatchPreviewCmyk(entry, colors, new Set(), resolver);
     if (isLegacyCmykColor(entry)) {
       return {
         name,
@@ -758,6 +741,23 @@ export const cmykColorSetToOptions = (
               ? 'spot'
               : 'process';
     const isSpot = isSpotSwatch(name, colors);
+    let previewCss: string | undefined;
+    if (name !== 'default') {
+      try {
+        previewCss = resolver.getCSSColor(name);
+      } catch {
+        if (
+          entry.kind === 'base' &&
+          entry.colorModel === 'lab' &&
+          entry.lab &&
+          Number.isFinite(entry.lab.l) &&
+          Number.isFinite(entry.lab.a) &&
+          Number.isFinite(entry.lab.b)
+        ) {
+          previewCss = rgbToHex(labD50ToSrgb(entry.lab));
+        }
+      }
+    }
     return {
       name,
       cyan: preview.c,
@@ -766,13 +766,18 @@ export const cmykColorSetToOptions = (
       black: preview.k,
       ...(isSpot && { isSpot: true }),
       swatchKind,
+      ...(entry.kind === 'base' && { colorModel: entry.colorModel }),
+      ...(entry.kind === 'base' && entry.lab !== undefined && { lab: { ...entry.lab } }),
+      ...(entry.kind === 'base' && entry.spotName !== undefined && { spotName: entry.spotName }),
+      ...(previewCss !== undefined && { previewCss }),
     };
   });
 };
 
 /**
  * 어드민 기본 `ColorOption[]`을 기존 문서 스와치셋과 병합한다.
- * 기존 문서의 비레거시(Spot/Lab/Tint/Mixed-Ink) 및 시스템 스와치를 손실 없이 보존한다.
+ * 기존 문서의 비레거시(Spot/Lab/Tint/Mixed-Ink)·시스템 스와치 및
+ * 그들이 재귀적으로 참조하는 레거시 CMYK 부모 스와치를 모두 보존한다 (WU-P16-17).
  */
 export const mergeAdminColorOptionsIntoCmykColorSet = (
   options: readonly { name: string; cyan: number; magenta: number; yellow: number; black: number }[],
@@ -780,8 +785,32 @@ export const mergeAdminColorOptionsIntoCmykColorSet = (
 ): CMYKColorSet => {
   const next: CMYKColorSet = {};
   if (existingColors) {
+    const referencedParents = new Set<string>();
+    const collectRefs = (entry: ColorSwatchEntry | undefined, visited: Set<string>): void => {
+      if (!entry || typeof entry !== 'object' || isLegacyCmykColor(entry)) return;
+      if (entry.kind === 'tint' && typeof entry.parentName === 'string' && !visited.has(entry.parentName)) {
+        visited.add(entry.parentName);
+        referencedParents.add(entry.parentName);
+        if (Object.prototype.hasOwnProperty.call(existingColors, entry.parentName)) {
+          collectRefs(existingColors[entry.parentName], visited);
+        }
+      } else if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
+        for (const comp of entry.components) {
+          if (comp && comp.type === 'spot' && typeof comp.name === 'string' && !visited.has(comp.name)) {
+            visited.add(comp.name);
+            referencedParents.add(comp.name);
+            if (Object.prototype.hasOwnProperty.call(existingColors, comp.name)) {
+              collectRefs(existingColors[comp.name], visited);
+            }
+          }
+        }
+      }
+    };
+    for (const entry of Object.values(existingColors)) {
+      collectRefs(entry, new Set());
+    }
     for (const [name, entry] of Object.entries(existingColors)) {
-      if (!isLegacyCmykColor(entry) || isSystemSwatchName(name)) {
+      if (!isLegacyCmykColor(entry) || isSystemSwatchName(name) || referencedParents.has(name)) {
         next[name] = entry;
       }
     }

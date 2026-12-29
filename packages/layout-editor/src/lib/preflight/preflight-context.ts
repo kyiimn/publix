@@ -1,3 +1,4 @@
+import { createDefaultSystemSwatches } from '@publix/core';
 import {
   ColorRegistryEngineImpl,
   DEFAULT_FONT_STYLE,
@@ -272,6 +273,7 @@ export const buildPreflightContext = (
   const thresholds = resolvePreflightThresholds(profile, options?.thresholds);
 
   const registeredColors: CMYKColorSet = {
+    ...createDefaultSystemSwatches(),
     ...(normalizedDoc.colors ?? {}),
     ...(options?.registeredColors ?? {}),
   };

@@ -12,7 +12,14 @@
 
 import { PDFArray, PDFDict, PDFName } from 'pdf-lib';
 import type { PDFDocument, PDFPage, PDFRef } from 'pdf-lib';
-import type { CMYKColor, InkType, SpotAlternateSpec } from '@publix/core';
+import {
+  MAX_DEVICEN_CHANNELS,
+  PDF_RESERVED_SPOT_NAMES,
+  VALID_INK_TYPES,
+  type CMYKColor,
+  type InkType,
+  type SpotAlternateSpec,
+} from '@publix/core';
 import { D50_WHITE_POINT } from '../color/lab-conversion.js';
 import { PROCESS_COLORANT_VECTORS } from './process-colorants.js';
 
@@ -143,8 +150,10 @@ const MAX_PRINTABLE_NAME_BYTE = 0x7e;
 const HEX_RADIX = 16;
 /** Channel count for CMYK. */
 const CMYK_CHANNELS = 4;
-/** Maximum colourant count supported by the Type 4 tint transform. */
-const MAX_DEVICE_N_COLORANTS = 16;
+/** Canonical CMYK process component order per ISO 32000-1 Table 72. */
+const CANONICAL_CMYK_COMPONENTS = ['Cyan', 'Magenta', 'Yellow', 'Black'] as const;
+/** Maximum colourant count supported by the Type 4 tint transform (SSOT: `@publix/core`). */
+const MAX_DEVICE_N_COLORANTS = MAX_DEVICEN_CHANNELS;
 
 /** Standard `[Registration]` alternate colour: all process channels at 100%. */
 export const REGISTRATION_CMYK: Readonly<CMYKColor> = Object.freeze({
@@ -182,13 +191,6 @@ const LAB_RANGE = [-128, 127, -128, 127];
  * @returns PostScript-compatible decimal literal (`-0` normalized to `'0'`).
  * @throws This function does not throw.
  */
-const VALID_INK_TYPES: ReadonlySet<string> = new Set([
-  'normal',
-  'opaque',
-  'opaque-ignore',
-  'transparent',
-]);
-
 const validateSpotMetadata = (
   solidity: number | undefined,
   inkType: string | undefined,
@@ -281,8 +283,10 @@ export const buildDeviceNTintTransformPs = (
   for (const row of weights) {
     for (let k = 0; k < CMYK_CHANNELS; k += 1) {
       const w = row[k];
-      if (typeof w !== 'number' || !Number.isFinite(w)) {
-        throw new Error('DeviceN tint transform weights must be finite numbers');
+      if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || w > 1) {
+        throw new RangeError(
+          `DeviceN tint transform weights must be finite numbers in [0, 1], got ${String(w)}`,
+        );
       }
     }
   }
@@ -353,9 +357,7 @@ const separationSignature = (
   const alt = def.alternate;
   const altSig = alt.model === 'cmyk'
     ? `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`
-    : alt.fallbackCmyk !== undefined
-      ? `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b};${alt.fallbackCmyk.c},${alt.fallbackCmyk.m},${alt.fallbackCmyk.y},${alt.fallbackCmyk.k})`
-      : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
+    : `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
   if (profile === 'pdfx1a') return altSig;
   return `${altSig}|solidity=${def.solidity ?? ''}|inkType=${def.inkType ?? ''}`;
 };
@@ -397,14 +399,23 @@ const validateAlternateLab = (
   }
 };
 
-const validateSpotColorantName = (rawName: string, context: 'Separation' | 'DeviceN'): void => {
+/**
+ * Validates a PDF `/Separation` or `/DeviceN` colorant name.
+ * Note: PDF Names are case-sensitive per ISO 32000-1 §7.3.5, so DeviceN checks
+ * exact `PDF_RESERVED_SPOT_NAMES` (`'All'`, `'None'`), whereas `@publix/core`
+ * applies stricter case-insensitive checks at swatch authoring time.
+ */
+const validateSpotColorantName = (
+  rawName: string,
+  context: 'Separation' | 'DeviceN' | 'DeviceN PrintingOrder',
+): void => {
   if (typeof rawName !== 'string' || rawName.trim().length === 0) {
     throw new Error(`${context} colorant name must not be empty or whitespace-only`);
   }
   if (rawName !== rawName.trim()) {
     throw new Error(`${context} colorant name "${rawName}" must not have leading or trailing whitespace`);
   }
-  if (context === 'DeviceN' && (rawName === 'All' || rawName === 'None')) {
+  if (context === 'DeviceN' && PDF_RESERVED_SPOT_NAMES.has(rawName)) {
     throw new Error(`DeviceN colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
   }
   if (Buffer.byteLength(encodePdfSpotName(rawName), 'ascii') > MAX_PDF_NAME_ENCODED_BYTES) {
@@ -591,6 +602,8 @@ export const createPdfColorSpaceFactory = (
   });
   const profile: PdfSpotProfile = defaultOptions.profile ?? 'pdfx4';
   const separations = new Map<string, { ref: PDFRef; signature: string }>();
+  const recordedSolidities = new Map<string, number>();
+  const recordedPrintingOrderPairs = new Set<string>();
 
   const getSeparationRef = (def: PdfSeparationDefinition): PDFRef => {
     validateSpotColorantName(def.spotName, 'Separation');
@@ -698,9 +711,10 @@ export const createPdfColorSpaceFactory = (
       if (hasProcess) {
         const processDict = PDFDict.withContext(doc.context);
         processDict.set(PDFName.of('ColorSpace'), PDFName.of('DeviceCMYK'));
+        // ISO 32000-1 Table 72: always emit all four canonical CMYK component names in order.
         processDict.set(
           PDFName.of('Components'),
-          doc.context.obj(processColorants.map((name) => PDFName.of(name))),
+          doc.context.obj(CANONICAL_CMYK_COMPONENTS.map((name) => PDFName.of(name))),
         );
         attributesDict.set(PDFName.of('Process'), processDict);
       }
@@ -708,6 +722,37 @@ export const createPdfColorSpaceFactory = (
       if (hasOrder || hasSolidities) {
         const mixingHints = PDFDict.withContext(doc.context);
         if (hasOrder) {
+          const seenOrder = new Set<string>();
+          for (const name of printingOrder) {
+            validateSpotColorantName(name, 'DeviceN PrintingOrder');
+            if (seenOrder.has(name)) {
+              throw new Error(`DeviceN MixingHints /PrintingOrder contains duplicate colorant "${name}"`);
+            }
+            seenOrder.add(name);
+          }
+          for (const c of def.colorants) {
+            if (!seenOrder.has(c.name)) {
+              throw new Error(
+                'DeviceN MixingHints /PrintingOrder must include every colorant in DeviceN names array (ISO 32000-1 Table 73)',
+              );
+            }
+          }
+          for (let i = 0; i < printingOrder.length; i += 1) {
+            for (let j = i + 1; j < printingOrder.length; j += 1) {
+              const first = printingOrder[i]!;
+              const second = printingOrder[j]!;
+              if (recordedPrintingOrderPairs.has(`${second}\0${first}`)) {
+                throw new Error(
+                  'Conflicting /PrintingOrder across DeviceN MixingHints in the same PDF/X-4 document (ISO 15930-7 §6.4.3.4)',
+                );
+              }
+            }
+          }
+          for (let i = 0; i < printingOrder.length; i += 1) {
+            for (let j = i + 1; j < printingOrder.length; j += 1) {
+              recordedPrintingOrderPairs.add(`${printingOrder[i]!}\0${printingOrder[j]!}`);
+            }
+          }
           mixingHints.set(
             PDFName.of('PrintingOrder'),
             doc.context.obj(printingOrder.map((name) => PDFName.of(encodePdfSpotName(name)))),
@@ -716,11 +761,19 @@ export const createPdfColorSpaceFactory = (
         if (hasSolidities) {
           const soliditiesDict = PDFDict.withContext(doc.context);
           for (const [name, value] of Object.entries(solidities ?? {})) {
+            validateSpotColorantName(name, 'DeviceN PrintingOrder');
             if (!Number.isFinite(value) || value < 0 || value > 1) {
               throw new RangeError(
                 `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
               );
             }
+            const prev = recordedSolidities.get(name);
+            if (prev !== undefined && prev !== value) {
+              throw new Error(
+                `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
+              );
+            }
+            recordedSolidities.set(name, value);
             soliditiesDict.set(PDFName.of(encodePdfSpotName(name)), doc.context.obj(value));
           }
           if (!hasOrder) {

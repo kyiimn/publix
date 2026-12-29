@@ -571,6 +571,45 @@ describe('Patch 15 WU-P15-25: non-legacy swatch TAC and rich-black preflight che
     expect(isRichBlackSwatch('Tint2_5', colors)).toBe(false);
     expect(isRichBlackSwatch('Tint2_90', colors)).toBe(true);
     expect(isRichBlackSwatch('MixedTint5', colors)).toBe(false);
-    expect(isRichBlackSwatch('MixedTint50', colors)).toBe(true);
+    // WU-P16-16 (T3-L2): non-black 2-plate mixed ink (Cyan + Spot) is NOT rich black
+    expect(isRichBlackSwatch('MixedTint50', colors)).toBe(false);
+
+    const blackMixed: CMYKColorSet = {
+      ...colors,
+      RichBlackMix: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Black', type: 'process', tint: 100 },
+          { name: 'Cyan', type: 'process', tint: 40 },
+          { name: 'SpotA', type: 'spot', tint: 20 },
+        ],
+      },
+    };
+    expect(isRichBlackSwatch('RichBlackMix', blackMixed)).toBe(true);
+  });
+
+  it('seeds system swatches in preflight context so [Paper]/[Black]/[Registration] do not emit color-missing-swatch (WU-P16-16 / T3-H2)', () => {
+    const doc = makeDoc(
+      [
+        {
+          id: 'tf-sys',
+          x: 10,
+          y: 10,
+          width: 80,
+          height: 20,
+          children: {
+            type: 'text',
+            content: [{ content: '시스템 스와치', textInlineStyle: { color: '[Black]' } }],
+          },
+          backgroundColor: '[Paper]',
+        } as unknown as FrameData,
+      ],
+      { colors: { UserRed: { c: 0, m: 255, y: 255, k: 0 } } },
+    );
+    const report = runPreflight(doc, {
+      profileId: 'dtp',
+      enabledRuleIds: ['color-missing-swatch'],
+    });
+    expect(report.issues).toEqual([]);
   });
 });

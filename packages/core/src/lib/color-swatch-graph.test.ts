@@ -775,4 +775,38 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
       }),
     ).toContain('invalid-swatch-entry');
   });
+
+  it('rejects control chars and PDF delimiters in spotName and padded group.id (WU-P16-07)', () => {
+    for (const bad of ['Spot\x00Null', 'Spot\nLine', 'Spot/Slash', 'Spot#Hash']) {
+      expect(issueCodes({ Bad: makeSpotBase(bad) })).toContain('invalid-spot-name');
+      expect(isSpotSwatch('Bad', { Bad: makeSpotBase(bad) })).toBe(false);
+    }
+    const groupIssues = validateMixedInkGroups(
+      [{ id: ' g1 ', name: 'Padded', inks: [{ name: 'SpotA', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 }] }],
+      { SpotA: makeSpotBase('PANTONE 185 C') },
+    );
+    expect(groupIssues.map((i) => i.code)).toContain('invalid-mixed-ink-group');
+  });
+
+  it('rejects extra keys on base, cmyk, lab, tint, mixed-ink, and component and skips __proto__ in collectSwatchDependents (WU-P16-09)', () => {
+    expect(
+      issueCodes({
+        BadTint: { kind: 'tint', parentName: 'Base', tint: 50, extra: 1 } as unknown as TintColorSwatch,
+        Base: makeSpotBase('PANTONE 185 C'),
+      }),
+    ).toContain('invalid-swatch-entry');
+    expect(
+      issueCodes({
+        Base: makeSpotBase('PANTONE 185 C'),
+        BadMix: {
+          kind: 'mixed-ink',
+          components: [{ name: 'Base', type: 'spot', tint: 50, extra: 1 }],
+        } as unknown as MixedInkColorSwatch,
+      }),
+    ).toContain('invalid-swatch-entry');
+    const parsed = JSON.parse(
+      '{"Spot":{"kind":"base","colorType":"spot","colorModel":"cmyk","cmyk":{"c":0,"m":255,"y":255,"k":0}},"__proto__":{"kind":"tint","parentName":"Spot","tint":50}}',
+    ) as CMYKColorSet;
+    expect(collectSwatchDependents('Spot', parsed)).not.toContain('__proto__');
+  });
 });

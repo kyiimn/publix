@@ -706,6 +706,10 @@ describe('Patch 15 WU-P15-22 & WU-P15-23: non-legacy swatches & cascading rename
     }
     expect(options.find((o) => o.name === 'SpotCmyk')?.isSpot).toBe(true);
     expect(options.find((o) => o.name === 'SpotLab')?.swatchKind).toBe('lab');
+    expect(options.find((o) => o.name === 'SpotLab')?.colorModel).toBe('lab');
+    expect(options.find((o) => o.name === 'SpotLab')?.lab).toEqual({ l: 50, a: 60, b: 30 });
+    expect(options.find((o) => o.name === 'SpotLab')?.spotName).toBe('PANTONE Lab');
+    expect(options.find((o) => o.name === 'SpotLab')?.previewCss).toMatch(/^#[0-9a-fA-F]{6}$/);
     expect(options.find((o) => o.name === 'SpotTint')?.swatchKind).toBe('tint');
     expect(options.find((o) => o.name === 'SpotTint')?.isSpot).toBe(true);
     expect(options.find((o) => o.name === 'Mixed')?.swatchKind).toBe('mixed-ink');
@@ -733,6 +737,17 @@ describe('Patch 15 WU-P15-22 & WU-P15-23: non-legacy swatches & cascading rename
     expect(merged.SpotA).toMatchObject({ kind: 'base', spotName: 'PANTONE 185 C' });
     expect(merged.AdminBlue).toEqual({ c: 255, m: 100, y: 0, k: 0 });
     expect(merged.OldLegacy).toBeUndefined();
+
+    // WU-P16-17 (T3-M2): legacy parent referenced by a preserved tint must NOT be orphaned
+    const withParent = mergeAdminColorOptionsIntoCmykColorSet(
+      [{ name: 'AdminBlue', cyan: 255, magenta: 100, yellow: 0, black: 0 }],
+      {
+        MyRed: { c: 0, m: 255, y: 255, k: 0 },
+        MyRed50: { kind: 'tint', parentName: 'MyRed', tint: 50 },
+      },
+    );
+    expect(withParent.MyRed).toEqual({ c: 0, m: 255, y: 255, k: 0 });
+    expect(withParent.MyRed50).toMatchObject({ kind: 'tint', parentName: 'MyRed' });
   });
 
   it('cascades renameColorInDocumentData into doc.colors and doc.mixedInkGroups (P1-H5)', () => {

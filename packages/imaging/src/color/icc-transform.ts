@@ -753,6 +753,61 @@ let labTransportConfigSync: LabTransportConfig | undefined;
  * Uses the same raw binary Lab pipeline and validates the actual channel layout
  * once via the reference sRGB white/cyan probe.
  */
+/**
+ * Interprets the 2-pixel white+cyan Lab probe buffer emitted by ImageMagick
+ * and resolves the active raw Lab transport layout (Q16 integer or HDRI float).
+ */
+export const interpretLabProbeOutput = (
+  output: Buffer,
+  transportMode: MagickBuildInfo['transportMode'],
+  profilePath: string,
+): LabTransportConfig => {
+  const tolerance = 1 / QUANTUM_MAX;
+  if (transportMode === 'q16-integer') {
+    if (
+      output.length === 2 * LAB_Q16_PIXEL_BYTES &&
+      Math.abs(readUint16BE(output, 0) / QUANTUM_MAX - 1) <= tolerance
+    ) {
+      const whiteA = readUint16BE(output, 2) / QUANTUM_MAX;
+      const whiteB = readUint16BE(output, 4) / QUANTUM_MAX;
+      const cyanA = readUint16BE(output, LAB_Q16_PIXEL_BYTES + 2) / QUANTUM_MAX;
+      if (
+        Math.abs(whiteA - 0.5) <= tolerance &&
+        Math.abs(whiteB - 0.5) <= tolerance &&
+        cyanA < 0.5 - tolerance
+      ) {
+        return { mode: 'q16-integer', chromaOffset: 0.5 };
+      }
+    }
+    throw new IccTransformError(
+      'ImageMagick ICC bridge returned an unsupported Q16 Lab channel layout',
+      { code: 'INVALID_OUTPUT', profilePath },
+    );
+  }
+  if (
+    output.length === 2 * LAB_FLOAT_PIXEL_BYTES &&
+    Math.abs(output.readFloatBE(0) - 1) <= tolerance
+  ) {
+    const whiteA = output.readFloatBE(4);
+    const whiteB = output.readFloatBE(8);
+    const cyanA = output.readFloatBE(LAB_FLOAT_PIXEL_BYTES + 4);
+    for (const offset of [0, 0.5] as const) {
+      if (
+        Math.abs(whiteA - offset) <= tolerance &&
+        Math.abs(whiteB - offset) <= tolerance &&
+        Number.isFinite(cyanA) &&
+        cyanA < offset - tolerance
+      ) {
+        return { mode: 'hdri-float', chromaOffset: offset };
+      }
+    }
+  }
+  throw new IccTransformError('ImageMagick ICC bridge returned an unsupported Lab channel layout', {
+    code: 'INVALID_OUTPUT',
+    profilePath,
+  });
+};
+
 const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
   if (labTransportConfigSync !== undefined) return labTransportConfigSync;
   try {
@@ -784,52 +839,8 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
         ],
         { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
       );
-      const tolerance = 1 / QUANTUM_MAX;
-      if (build.transportMode === 'q16-integer') {
-        if (
-          output.length === 2 * LAB_Q16_PIXEL_BYTES &&
-          Math.abs(readUint16BE(output, 0) / QUANTUM_MAX - 1) <= tolerance
-        ) {
-          const whiteA = readUint16BE(output, 2) / QUANTUM_MAX;
-          const whiteB = readUint16BE(output, 4) / QUANTUM_MAX;
-          const cyanA = readUint16BE(output, LAB_Q16_PIXEL_BYTES + 2) / QUANTUM_MAX;
-          if (
-            Math.abs(whiteA - 0.5) <= tolerance &&
-            Math.abs(whiteB - 0.5) <= tolerance &&
-            cyanA < 0.5 - tolerance
-          ) {
-            labTransportConfigSync = { mode: 'q16-integer', chromaOffset: 0.5 };
-            return labTransportConfigSync;
-          }
-        }
-        throw new IccTransformError(
-          'ImageMagick ICC bridge returned an unsupported Q16 Lab channel layout',
-          { code: 'INVALID_OUTPUT', profilePath },
-        );
-      }
-      if (
-        output.length === 2 * LAB_FLOAT_PIXEL_BYTES &&
-        Math.abs(output.readFloatBE(0) - 1) <= tolerance
-      ) {
-        const whiteA = output.readFloatBE(4);
-        const whiteB = output.readFloatBE(8);
-        const cyanA = output.readFloatBE(LAB_FLOAT_PIXEL_BYTES + 4);
-        for (const offset of [0, 0.5] as const) {
-          if (
-            Math.abs(whiteA - offset) <= tolerance &&
-            Math.abs(whiteB - offset) <= tolerance &&
-            Number.isFinite(cyanA) &&
-            cyanA < offset - tolerance
-          ) {
-            labTransportConfigSync = { mode: 'hdri-float', chromaOffset: offset };
-            return labTransportConfigSync;
-          }
-        }
-      }
-      throw new IccTransformError('ImageMagick ICC bridge returned an unsupported Lab channel layout', {
-        code: 'INVALID_OUTPUT',
-        profilePath,
-      });
+      labTransportConfigSync = interpretLabProbeOutput(output, build.transportMode, profilePath);
+      return labTransportConfigSync;
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }
@@ -871,50 +882,7 @@ const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig>
       ],
       profilePath,
     );
-    const tolerance = 1 / QUANTUM_MAX;
-    if (build.transportMode === 'q16-integer') {
-      if (
-        output.length === 2 * LAB_Q16_PIXEL_BYTES &&
-        Math.abs(readUint16BE(output, 0) / QUANTUM_MAX - 1) <= tolerance
-      ) {
-        const whiteA = readUint16BE(output, 2) / QUANTUM_MAX;
-        const whiteB = readUint16BE(output, 4) / QUANTUM_MAX;
-        const cyanA = readUint16BE(output, LAB_Q16_PIXEL_BYTES + 2) / QUANTUM_MAX;
-        if (
-          Math.abs(whiteA - 0.5) <= tolerance &&
-          Math.abs(whiteB - 0.5) <= tolerance &&
-          cyanA < 0.5 - tolerance
-        ) {
-          return { mode: 'q16-integer', chromaOffset: 0.5 };
-        }
-      }
-      throw new IccTransformError(
-        'ImageMagick ICC bridge returned an unsupported Q16 Lab channel layout',
-        { code: 'INVALID_OUTPUT', profilePath },
-      );
-    }
-    if (
-      output.length === 2 * LAB_FLOAT_PIXEL_BYTES &&
-      Math.abs(output.readFloatBE(0) - 1) <= tolerance
-    ) {
-      const whiteA = output.readFloatBE(4);
-      const whiteB = output.readFloatBE(8);
-      const cyanA = output.readFloatBE(LAB_FLOAT_PIXEL_BYTES + 4);
-      for (const offset of [0, 0.5] as const) {
-        if (
-          Math.abs(whiteA - offset) <= tolerance &&
-          Math.abs(whiteB - offset) <= tolerance &&
-          Number.isFinite(cyanA) &&
-          cyanA < offset - tolerance
-        ) {
-          return { mode: 'hdri-float', chromaOffset: offset };
-        }
-      }
-    }
-    throw new IccTransformError('ImageMagick ICC bridge returned an unsupported Lab channel layout', {
-      code: 'INVALID_OUTPUT',
-      profilePath,
-    });
+    return interpretLabProbeOutput(output, build.transportMode, profilePath);
   })().catch((error: unknown) => {
     labTransportConfig = undefined;
     throw error;
@@ -1551,7 +1519,7 @@ export const transformRgbToLabWithIccSync = (
   rgb: { r: number; g: number; b: number },
   iccProfileBytes: Uint8Array,
   grayValue?: number,
-  options?: Pick<IccTransformOptions, 'blackPointCompensation'>,
+  options?: Pick<IccTransformOptions, 'blackPointCompensation' | 'intent'>,
 ): LabColor => {
   if (iccProfileBytes.byteLength === 0) {
     throw new IccTransformError('Embedded ICC profile is empty', {
@@ -1602,14 +1570,13 @@ export const transformRgbToLabWithIccSync = (
     const useGray = isGrayProfile;
     let input: Buffer;
     if (useGray) {
-      const gray = grayValue ?? rgb.r;
-      if (!Number.isFinite(gray)) {
-        throw new IccTransformError('Gray input must be finite', {
+      if (grayValue === undefined || !Number.isFinite(grayValue)) {
+        throw new IccTransformError('GRAY ICC profile requires a finite explicit grayValue', {
           code: 'INVALID_INPUT',
           profilePath: '<embedded>',
         });
       }
-      input = Buffer.from([Math.max(0, Math.min(255, Math.round(gray)))]);
+      input = Buffer.from([Math.max(0, Math.min(255, Math.round(grayValue)))]);
     } else {
       if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
         throw new IccTransformError('RGB input channels must be finite', {
@@ -1624,12 +1591,13 @@ export const transformRgbToLabWithIccSync = (
       ]);
     }
     const transportConfig = getLabTransportConfigSync('<embedded>');
+    const { magickIntent } = resolveIntent(options, '<embedded>');
     const useBpc = resolveBpcFlag(options);
     const args = [
       '-size', '1x1',
       '-depth', '8',
       useGray ? 'gray:-' : 'rgb:-',
-      '-intent', 'Relative',
+      '-intent', magickIntent,
       formatMagickBpcArg(useBpc),
       '-define', ICC_HIGH_RES,
       '-profile', safeNormalizeMagickPath(sourceProfilePath, '<embedded>'),

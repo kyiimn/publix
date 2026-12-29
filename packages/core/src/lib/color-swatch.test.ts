@@ -276,4 +276,25 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     } as unknown as BaseColorSwatch;
     expect('unexpectedExtra' in (sanitizeSwatchForSerialization(withExtra) as Record<string, unknown>)).toBe(false);
   });
+
+  it('whitelists tint/mixed-ink/lab/bookRef keys, drops arrays, and throws on non-finite CMYK (WU-P16-08 / T1-M4)', () => {
+    expect(() => sanitizeSwatchForSerialization({ c: Number.NaN, m: 0, y: 0, k: 0 })).toThrow(RangeError);
+    const tint = sanitizeSwatchForSerialization({
+      kind: 'tint',
+      parentName: 'SpotA',
+      tint: 50,
+      extra: true,
+    } as unknown as TintColorSwatch) as Record<string, unknown>;
+    expect('extra' in tint).toBe(false);
+
+    const labArr = sanitizeSwatchForSerialization({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'lab',
+      cmyk: { c: 0, m: 0, y: 0, k: 0 },
+      lab: [50, 10, -20],
+      spotName: 'LabArr',
+    } as unknown as BaseColorSwatch) as Record<string, unknown>;
+    expect('lab' in labArr).toBe(false);
+  });
 });

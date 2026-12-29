@@ -5,7 +5,7 @@ import {
   type CMYKColorSet,
   type TextStyle,
 } from 'layout-element/react';
-import { isLegacyCmykColor } from '@publix/core';
+import { isLegacyCmykColor, isSystemSwatchName } from '@publix/core';
 import {
   extractFrameCharacterBoxes,
   formatPreflightTargetLabel,
@@ -72,6 +72,7 @@ export const computeSwatchTacPct = (
     if (isFiniteCmykColor(entry.cmyk)) {
       return computeCmykTacPct(entry.cmyk);
     }
+    // process + lab without ICC-derived fallback CMYK cannot be approximated without a profile.
     return null;
   }
   if (entry.kind === 'tint') {
@@ -140,14 +141,31 @@ export const isRichBlackSwatch = (
     return isRichBlackSwatch(entry.parentName, colors, nextVisited, scale * tintFactor);
   }
   if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
-    const activePlates = entry.components.filter(
+    const blackComp = entry.components.find(
       (comp) =>
         comp &&
         typeof comp === 'object' &&
+        comp.type === 'process' &&
+        comp.name === 'Black' &&
+        Number.isFinite(comp.tint),
+    );
+    const hasHeavyBlack = blackComp !== undefined && blackComp.tint * scale >= 50;
+    const hasSecondaryPlate = entry.components.some(
+      (comp) =>
+        comp &&
+        typeof comp === 'object' &&
+        comp !== blackComp &&
         Number.isFinite(comp.tint) &&
         comp.tint * scale >= 10,
     );
-    return activePlates.length >= 2;
+    if (hasHeavyBlack && hasSecondaryPlate) return true;
+    const procTint = (channel: 'Cyan' | 'Magenta' | 'Yellow'): number => {
+      const comp = entry.components.find(
+        (c) => c && typeof c === 'object' && c.type === 'process' && c.name === channel && Number.isFinite(c.tint),
+      );
+      return comp ? comp.tint * scale : 0;
+    };
+    return procTint('Cyan') >= 70 && procTint('Magenta') >= 70 && procTint('Yellow') >= 70;
   }
   return false;
 };
@@ -276,7 +294,9 @@ export const colorMissingSwatchRule: PreflightRuleDefinition = {
   defaultSeverity: 'error',
   profiles: ['newspaper', 'dtp', 'web'],
   evaluate: (ctx: PreflightEvaluationContext): PreflightIssue[] => {
-    const hasRegisteredSwatches = Object.keys(ctx.registeredColors).length > 0;
+    const hasRegisteredSwatches = Object.keys(ctx.registeredColors).some(
+      (key) => !isSystemSwatchName(key),
+    );
     const issues: PreflightIssue[] = [];
 
     for (const entry of ctx.frames) {

@@ -798,3 +798,29 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/ui`: `tsc --noEmit` PASS
 * `@publix/layout-editor`: `layout-editor-utils.test.ts` **54/54 PASS**, `color-rules.test.ts` **13/13 PASS** (참고: `style-and-color-editing.test.tsx` 1건 및 `tsc` 기존 6건 오류는 Patch 15 이전부터 존재)
 * `apps/dtp/api`: `tsc --noEmit` PASS
+
+---
+
+## Patch 16 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `b407e797` / `packages/layout-element` `aeb325c` (미커밋 — 사용자 명시 지시 시 커밋)
+* **CTS 무변경**: `git diff --stat -- apps/cts packages/cts` 출력 0줄 확인
+
+### 적용 내역 (`@publix/core`, `@publix/imaging` ACB/Lab/ICC, `@publix/layout-editor`, `apps/dtp/api`)
+* `WU-P16-07` (`T1-H3`, `T1-M3`): `packages/core/src/lib/color-swatch-graph.ts` — `INVALID_SPOT_NAME_CHAR_RE`로 제어문자(`\x00`–`\x1F`, `\x7F`)·PDF 구분자(`/`, `#`) 차단, `validateMixedInkGroups` `group.id` 앞뒤 공백 거부.
+* `WU-P16-08` (`T1-M4`): `packages/core/src/lib/color-swatch.ts` — `sanitizeSwatchForSerialization` 전 타입(`tint`/`mixed-ink`/`component`/`lab`/`bookRef`) 화이트리스팅(`ColorBookRef` 키: `bookId`, `bookName`, `code`, `acbVersion`), 배열 거부, 비유한 CMYK 채널 `RangeError` fail-closed.
+* `WU-P16-09` (`T1-L1`, `T1-L2`, `T3-L1`): `FORBIDDEN_SWATCH_KEYS`/`VALID_INK_TYPES` export, `Base`/`cmyk`/`lab`/`Tint`/`MixedInk`/`component` extra-key 차단(`invalid-swatch-entry`), `collectSwatchDependents` `FORBIDDEN_SWATCH_KEYS` 필터링.
+* `WU-P16-13` (`T2-M3`, `T2-M4`, `T2-L3`): `packages/imaging/src/color/icc-transform.ts` — `transformRgbToLabWithIccSync` `GRAY` 프로필 `grayValue` 필수(fail-closed) 및 `intent` 옵션 노출, `interpretLabProbeOutput` 추출로 동기/비동기 프로브 중복 제거.
+* `WU-P16-14` (`T2-L1`, `T2-L2`): `packages/imaging/src/color/lab-conversion.ts` (`sL` `Math.hypot` 오버플로 방지), `packages/imaging/src/acb/acb-writer.ts` (`isSpot === undefined` → `true` 일관화).
+* `WU-P16-15`, `WU-P16-16`, `WU-P16-17`, `WU-P16-18` (`T3-H1`, `T3-H2`, `T3-M1`, `T3-M2`, `T3-M3`, `T3-L1`, `T3-L2`, `T3-L3`):
+  * `layout-editor-utils.ts`: 무프로필 `Lab→sRGB→rgbToCmyk` 근사 제거, `mixed-ink` `ColorResolver` 위임, `SwatchColorOption` `colorModel`/`lab`/`spotName`/`previewCss` 보존, `mergeAdminColorOptionsIntoCmykColorSet` 참조 중인 레거시 부모 보존.
+  * `cmyk-swatch-dialog.tsx`: `Lab` 배지·`previewResolver` 칩 표시, 연쇄 리네임 경로 압축, `mixedInkGroups` 삭제 가드, `@publix/core` `FORBIDDEN_SWATCH_KEYS` 재사용.
+  * `preflight-context.ts`: 기본 시스템 스와치 시드.
+  * `color-rules.ts`: `hasRegisteredSwatches` 사용자 스와치 기준 유지, `mixed-ink` 리치블랙 판정을 `Black>=50%`+보조판`>=10%` 또는 `C/M/Y>=70%`로 정밀화.
+  * `title.service.ts`: `@publix/core` `FORBIDDEN_SWATCH_KEYS` 재사용(`default` 별도 차단).
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` PASS, `vitest` (`color-swatch`, `color-swatch-graph`, `cross-package-ssot-parity`) **76/76 PASS**
+* `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`lab-conversion`, `icc-profile`, `acb-parser`, `acb-writer`) **130/130 PASS**
+* `@publix/layout-editor`: `vitest` (`color-rules` **15/15**, `layout-editor-utils` **55/55**) **70/70 PASS**
+* `apps/dtp/api`: `tsc --noEmit` PASS

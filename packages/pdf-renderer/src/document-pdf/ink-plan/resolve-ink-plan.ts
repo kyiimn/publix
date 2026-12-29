@@ -17,6 +17,8 @@
 
 import {
   FORBIDDEN_ALIAS_TARGETS,
+  PDF_PROCESS_COLORANT_NAMES,
+  PDF_RESERVED_SPOT_NAMES,
   clampTintPercent,
   combineSubtractiveCoverage,
   validateSwatchGraph,
@@ -290,14 +292,9 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const rawDefs = new Map<string, RawSeparationDef>();
   const orderedRawDefs: RawSeparationDef[] = [];
 
-  const RESERVED_SPOT_PLATE_NAMES = new Set([
-    'all',
-    'none',
-    'cyan',
-    'magenta',
-    'yellow',
-    'black',
-  ]);
+  const RESERVED_SPOT_PLATE_NAMES: ReadonlySet<string> = new Set(
+    [...PDF_RESERVED_SPOT_NAMES, ...PDF_PROCESS_COLORANT_NAMES].map((name) => name.toLowerCase()),
+  );
 
   const validateSpotPlateName = (rawName: string): void => {
     if (typeof rawName !== 'string' || rawName.trim().length === 0) {
