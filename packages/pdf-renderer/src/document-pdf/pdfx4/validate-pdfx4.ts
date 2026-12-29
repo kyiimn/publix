@@ -56,6 +56,7 @@ import {
   evaluatePdfx4pProfileRef,
   evaluateStreamRules,
   evaluateViewerPreferences,
+  getRuleEntries,
   getRuleEntry,
   getRuleName,
   getRuleNumber,
@@ -95,6 +96,8 @@ export type ValidatePdfx4Options = {
   spotColorPolicy?: SpotColorPolicy;
   /** Permit ISO 15930-7 §6.17 compliant non-action annotations (default: strict zero annotations). */
   allowNonPrintingAnnots?: boolean;
+  /** Explicit opt-in for JPXDecode image streams (§6.27). Default false. */
+  allowJpxDecode?: boolean;
   /** Injectable executor for qpdf tests. */
   qpdfExecFile?: (command: string, args: string[]) => Promise<unknown>;
 };
@@ -1051,6 +1054,17 @@ const validateInfo = async (
  * @returns Validated ICC Profile ID (when readable) and expected OutputIntent colour space.
  * @throws This function does not throw.
  */
+const OUTPUT_INTENT_STANDARD_KEYS: ReadonlySet<string> = new Set([
+  'Type',
+  'S',
+  'OutputCondition',
+  'OutputConditionIdentifier',
+  'RegistryName',
+  'Info',
+  'DestOutputProfile',
+  'DestOutputProfileRef',
+]);
+
 const validateOutputIntent = async (
   reader: PdfNodeReader,
   catalog: RuleNode,
@@ -1059,6 +1073,17 @@ const validateOutputIntent = async (
 ): Promise<{ profileId?: string; colorSpace: string }> => {
   const intent = await resolveGtsPdfxOutputIntent(reader, catalog, violations);
   if (intent === undefined) return { colorSpace: 'DeviceCMYK' };
+  const intentEntries = getRuleEntries(intent);
+  if (intentEntries !== undefined) {
+    for (const key of intentEntries.keys()) {
+      if (!OUTPUT_INTENT_STANDARD_KEYS.has(key)) {
+        violations.push({
+          ruleId: 'V-CATALOG-OI',
+          message: `OutputIntent contains unknown key /${key} (ISO 15930-7 §6.2.2 / PDF 1.6 Table 9.51)`,
+        });
+      }
+    }
+  }
   const recordOiError = (entry: string, ruleId: string = 'V-CATALOG-OI'): ((error: unknown) => void) => (error: unknown): void => {
     violations.push({ ruleId, message: `OutputIntent /${entry}: ${formatErrorMessage(error)}` });
   };
@@ -1518,6 +1543,7 @@ export const validatePdfx4 = async (
         outputIntentConformance: conformance,
         spotColorPolicy: options.spotColorPolicy ?? 'convert-to-process',
         ...(options.allowNonPrintingAnnots !== undefined && { allowNonPrintingAnnots: options.allowNonPrintingAnnots }),
+        ...(options.allowJpxDecode === true && { allowJpxDecode: true }),
       });
     } catch (error) {
       violations.push({

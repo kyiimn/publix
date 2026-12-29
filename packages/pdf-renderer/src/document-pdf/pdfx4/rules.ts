@@ -2079,7 +2079,7 @@ export const evaluateImageAlternates = (
 export const evaluateStreamRules = (
   stream: Extract<RuleNode, { kind: 'stream' }>,
   location: string,
-  options: { resourceKind?: 'xobject'; profile?: PdfxProfile; pdfx1aVersion?: Pdfx1aVersion } = {},
+  options: { resourceKind?: 'xobject'; profile?: PdfxProfile; pdfx1aVersion?: Pdfx1aVersion; allowJpxDecode?: boolean } = {},
 ): RuleViolation[] => {
   const profile = options.profile ?? 'pdfx4';
   const pdfx1aVersion = options.pdfx1aVersion ?? '2001';
@@ -2102,7 +2102,7 @@ export const evaluateStreamRules = (
       ...(profile === 'pdfx1a' && isImageXObject && {
         allowedSet: pdfx1aVersion === '2003' ? X1A_2003_ALLOWED_IMAGE_FILTERS : X1A_ALLOWED_IMAGE_FILTERS,
       }),
-      ...(profile === 'pdfx4' && isImageXObject && { allowJpxDecode: true }),
+      ...(profile === 'pdfx4' && isImageXObject && options.allowJpxDecode === true && { allowJpxDecode: true }),
     }),
   );
   if (profile === 'pdfx1a' && isImageXObject) {

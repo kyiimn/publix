@@ -74,6 +74,8 @@ export type DrawTableBorderEdgesConfig = {
   edges: TableBorderEdge[];
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   /** 테이블 행 수. 외곽 하단 보더 판정용. */
   rowCount: number;
   /** 테이블 열 수. 외곽 우측 보더 판정용. */
@@ -187,7 +189,7 @@ export const drawTableBorderEdges = (
     if (isLegacy) {
       const legacyColor =
         edge.resolvedColor?.kind === 'cmyk' ? edge.resolvedColor.cmyk : edge.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { ...(config.allowUnprofiledFallback !== undefined && { allowUnprofiledFallback: config.allowUnprofiledFallback }) });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),
@@ -227,6 +229,7 @@ export const drawTableBorderEdges = (
     // 원시 오퍼레이터 경로 (별색/오버프린트/반투명).
     const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     if (strokeColorOps === null) continue;
 

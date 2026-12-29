@@ -729,6 +729,12 @@ type SnippetOptions = {
   colorizeColorSpec?: PrintColorSpec;
   /** Target PDF/X profile for emitted spot colour-space attributes. */
   profile?: 'pdfx4' | 'pdfx1a';
+  /**
+   * Explicit acknowledgement that a PDF/X-1a colourized alpha snippet will be
+   * flattened by the downstream `flattenPdf` stage. Defaults to false so a
+   * standalone PDF/X-1a snippet with an `/SMask` fails closed.
+   */
+  allowDeferredX1aFlatten?: boolean;
 };
 
 const MAX_IMAGE_ALTERNATE_LOOKUP_DEPTH = 16;
@@ -1328,11 +1334,12 @@ const buildColorizedImage = (
 const detectColorizeSource = async (
   inputPath: string,
   ext: string,
+  assumeSrgbForUntaggedRgb = false,
 ): Promise<ColorizeSource | undefined> => {
   if (SPOT_RASTER_EXTENSIONS.has(ext)) {
     let raster: ParsedSpotRaster;
     try {
-      raster = await parseSpotRaster(inputPath);
+      raster = await parseSpotRaster(inputPath, { assumeSrgbForUntaggedRgb });
     } catch (error) {
       logger.warn('Colorize skipped: failed to parse raster source', {
         inputPath,
@@ -1430,6 +1437,8 @@ const buildColorizedSnippet = async (
   ext: string,
   finalPdfPath: string,
   profile: 'pdfx4' | 'pdfx1a' = 'pdfx4',
+  allowDeferredX1aFlatten = false,
+  lintArtwork?: Pdfx4ArtworkOptions,
 ): Promise<string | undefined> => {
   const resolved = inkPlan.resolveSpec(colorizeColorSpec);
   if (resolved.kind === 'none' || resolved.kind === 'paper') {
@@ -1440,7 +1449,11 @@ const buildColorizedSnippet = async (
     return undefined;
   }
 
-  const source = await detectColorizeSource(inputPath, ext);
+  const source = await detectColorizeSource(
+    inputPath,
+    ext,
+    lintArtwork?.assumeSrgbForUntaggedRgb === true,
+  );
   if (source === undefined) return undefined;
 
   const pageWidthPt = input.pageWidthMm * MM_TO_PT;
@@ -1453,11 +1466,34 @@ const buildColorizedSnippet = async (
   const pdfDoc = await PDFDocument.create();
   const image = buildColorizedImage(pdfDoc, source, resolved, inkPlan, profile);
 
+  const saveAndLintColorized = async (doc: PDFDocument): Promise<string> => {
+    const finalBytes = await doc.save();
+    await fs.writeFile(finalPdfPath, finalBytes);
+    if (profile === 'pdfx4') {
+      const lintColorSpace = lintArtwork?.targetColorSpace === 'Gray'
+        ? 'DeviceGray'
+        : lintArtwork?.targetColorSpace === 'RGB'
+          ? 'DeviceRGB'
+          : 'DeviceCMYK';
+      const violations = await lintPdfx4ArtworkFile(finalBytes, {
+        outputIntentProfileId: lintArtwork?.outputIntentProfileId ?? '',
+        profile: 'pdfx4',
+        outputIntentColorSpace: lintColorSpace,
+        ...(lintArtwork?.spotColorPolicy !== undefined && { spotColorPolicy: lintArtwork.spotColorPolicy }),
+        ...(lintArtwork?.allowJpxDecode === true && { allowJpxDecode: true }),
+      });
+      if (violations.length > 0) {
+        const detail = violations.map((v) => `${v.ruleId}: ${v.message}`).join('; ');
+        throw new Error(`Pdfx4Artwork: ${inputPath} — ${detail}`);
+      }
+    }
+    return finalPdfPath;
+  };
+
   if (image === undefined) {
     // Zero tint — no ink. Emit the page without any image draw operators.
     pdfDoc.addPage([pageWidthPt, pageHeightPt]);
-    await fs.writeFile(finalPdfPath, await pdfDoc.save());
-    return finalPdfPath;
+    return saveAndLintColorized(pdfDoc);
   }
 
   const imageStream = pdfDoc.context.flateStream(image.sampleBytes, {
@@ -1470,6 +1506,12 @@ const buildColorizedSnippet = async (
     ...(image.decode !== undefined && { Decode: image.decode }),
   });
   const imageRef = pdfDoc.context.register(imageStream);
+
+  if (source.alpha !== undefined && profile === 'pdfx1a' && !allowDeferredX1aFlatten) {
+    throw new Error(
+      'PDF/X-1a colourized alpha snippet requires downstream flattenPdf (set allowDeferredX1aFlatten: true)',
+    );
+  }
 
   if (source.alpha !== undefined) {
     const alphaData = source.alpha.data;
@@ -1514,8 +1556,7 @@ const buildColorizedSnippet = async (
   );
   page.pushOperators(popGraphicsState());
 
-  await fs.writeFile(finalPdfPath, await pdfDoc.save());
-  return finalPdfPath;
+  return saveAndLintColorized(pdfDoc);
 };
 
 /**
@@ -1563,6 +1604,8 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         ext,
         finalPdfPath,
         options.profile ?? options.artwork?.pdfx4.profile ?? 'pdfx4',
+        options.allowDeferredX1aFlatten === true,
+        options.artwork?.pdfx4,
       );
       if (colorizedPath !== undefined) {
         wroteFinalPdf = true;
@@ -1699,6 +1742,7 @@ export const imageToPdfSnippet = async (inputPath: string, input: SnippetInput, 
         ...(options.artwork.pdfx4.spotColorPolicy !== undefined && {
           spotColorPolicy: options.artwork.pdfx4.spotColorPolicy,
         }),
+        ...(options.artwork.pdfx4.allowJpxDecode === true && { allowJpxDecode: true }),
       });
       const baseViolations = artworkProfile === 'pdfx1a'
         ? allViolations.filter((v) => v.ruleId !== 'R-X1A-TRANSPARENCY')

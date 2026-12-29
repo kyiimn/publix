@@ -322,11 +322,8 @@ describe('renderPdf — PDF/X-4 모드', () => {
     }
   });
 
-  it('EX-09/EX-11: Gray·RGB OutputIntent 문서가 동적 /N·색 연산자·/Group /CS로 검증을 통과한다', async () => {
-    for (const [presetId, expectedCs, expectedN] of [
-      ['wan-ifra-newspaper26v5-gray', 'DeviceGray', 1],
-      ['srgb-iec61966-2-1', 'DeviceRGB', 3],
-    ] as const) {
+  it('EX-09/EX-11: Gray·RGB OutputIntent은 벡터 CMYK ICC 변환 미구현 시 Fail-Closed한다', async () => {
+    for (const presetId of ['wan-ifra-newspaper26v5-gray', 'srgb-iec61966-2-1'] as const) {
       let iccDir = ICC_DIR;
       if (presetId === 'srgb-iec61966-2-1') {
         iccDir = await makeOutputDir('render-pdfx4-srgb-icc-');
@@ -366,26 +363,10 @@ describe('renderPdf — PDF/X-4 모드', () => {
           }],
         }],
       };
-      const rendered = await renderDoc(doc, {
+      await expect(renderDoc(doc, {
         pdfx: { outputIntent: intent, documentTitle: `intent-${presetId}` },
         printMarks: { cropMarks: true },
-      });
-      const report = await validatePdfx4(rendered.pdfPath);
-      expect(report.violations).toEqual([]);
-      expect(report.passed).toBe(true);
-
-      const page = rendered.pdf.getPage(0);
-      const group = page.node.lookup(PDFName.of('Group'), PDFDict);
-      expect(group.lookup(PDFName.of('CS'))).toBe(PDFName.of(expectedCs));
-      const text = Buffer.from(rendered.bytes).toString('latin1');
-      expect(text).toContain(`/N ${expectedN}`);
-      expect(text).toContain(`/Device${expectedCs === 'DeviceGray' ? 'Gray' : expectedCs === 'DeviceRGB' ? 'RGB' : 'CMYK'}`);
-      const content = readPageContentText(rendered.pdf, 0);
-      if (expectedCs === 'DeviceGray') {
-        expect(content).toContain('0 G');
-      } else {
-        expect(content).toContain('0 0 0 RG');
-      }
+      })).rejects.toThrow(/ICC conversion from DeviceCMYK vector colours to (Gray|RGB) OutputIntent is not implemented/);
     }
   });
 
@@ -1314,6 +1295,7 @@ describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagatio
           assumeSrgbForUntaggedRgb: false,
           rejectLegacyAi: true,
           jpxPolicy: 'preserve',
+          allowJpxDecode: true,
         },
         pages: (async function* () {
           yield { widthMm: 20, heightMm: 20, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData };
@@ -1327,6 +1309,7 @@ describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagatio
             assumeSrgbForUntaggedRgb: false,
             rejectLegacyAi: true,
             jpxPolicy: 'preserve',
+            allowJpxDecode: true,
             targetColorSpace: 'CMYK',
           },
         },
@@ -1334,6 +1317,24 @@ describe('WP-15: Pdfx4Options assumeSrgbForUntaggedRgb/rejectLegacyAi propagatio
     } finally {
       snippetMock.handler = null;
     }
+  });
+
+  it('jpxPolicy preserve without allowJpxDecode fails closed before rendering (WU-12-11)', async () => {
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const outputDir = await makeOutputDir('render-pdfx4-jpx-guard-');
+    await expect(renderPdf({
+      outputDir,
+      fonts: [FONT_ENTRY],
+      realImages: new Map(),
+      pdfx: {
+        outputIntent: intent,
+        documentTitle: 'jpx-guard',
+        jpxPolicy: 'preserve',
+      },
+      pages: (async function* () {
+        yield { widthMm: 20, heightMm: 20, bleedMm: { left: 0, top: 0, right: 0, bottom: 0 }, postData: [] };
+      })(),
+    })).rejects.toThrow(/jpxPolicy: 'preserve' requires allowJpxDecode: true in PDF\/X-4 validation/);
   });
 });
 

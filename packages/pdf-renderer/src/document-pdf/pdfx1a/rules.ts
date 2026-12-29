@@ -248,13 +248,13 @@ export const evaluateX1aFontFile3 = (fontFile3Subtype: string | undefined, locat
 
 const X1A_2001_CATALOG_PROHIBITED_KEYS = ['Metadata', 'OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
 const X1A_2003_CATALOG_PROHIBITED_KEYS = ['OCProperties', 'AcroForm', 'OpenAction', 'AA'] as const;
-const X1A_CATALOG_PROHIBITED_NAMES = ['JavaScript', 'AlternatePresentations'] as const;
+const X1A_CATALOG_PROHIBITED_NAMES = ['JavaScript', 'AlternatePresentations', 'EmbeddedFiles'] as const;
 const PDF_VERSION_RE = /^\d+\.\d+$/;
 
 /**
  * Emits R-X1A-CATALOG for catalog entries prohibited by PDF/X-1a:
  * `/Metadata` (2001 only), `/OCProperties`, `/AcroForm`, `/OpenAction`, `/AA`,
- * `/Names` containing JavaScript or AlternatePresentations, and (2001 only)
+ * `/Names` containing JavaScript, AlternatePresentations, or EmbeddedFiles, and (2001 only)
  * `/Version` invalid or greater than 1.3. ISO 15930-4 §5 forbids using the
  * header or Catalog `/Version` to judge PDF/X-1a:2003 conformance.
  *

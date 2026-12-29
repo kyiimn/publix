@@ -65,7 +65,8 @@ export type Pdfx4ArtworkOptions = {
    * When true, assumes sRGB for untagged RGB/sRGB raster inputs by assigning a
    * standard sRGB ICC profile and converting to the OutputIntent CMYK profile
    * (while still logging structured warning `R-ARTWORK-UNTAGGED-RGB`). When
-   * false (default), falls back to plain `-colorspace CMYK`.
+   * false (default), untagged RGB raster input fails closed in PDF/X mode;
+   * there is no unprofiled `-colorspace CMYK` approximation.
    */
   assumeSrgbForUntaggedRgb?: boolean;
   /**
@@ -76,8 +77,14 @@ export type Pdfx4ArtworkOptions = {
   srgbIccProfile?: Uint8Array;
   /** Reject non-PDF legacy Adobe Illustrator (.ai) files in PDF/X mode instead of Ghostscript conversion. Defaults to `false`. */
   rejectLegacyAi?: boolean;
-  /** JPXDecode artwork handling: `'reencode'` (default) or `'preserve'`. */
+  /**
+   * JPXDecode artwork handling: `'reencode'` (default) or `'preserve'`.
+   * `'preserve'` requires `allowJpxDecode: true` to explicitly acknowledge
+   * PDF/X-4 validation of pass-through JPX streams (ISO 15930-7 §6.27).
+   */
   jpxPolicy?: 'reencode' | 'preserve';
+  /** Explicit PDF/X-4 validation opt-in for pass-through JPXDecode streams. Required when `jpxPolicy: 'preserve'`. */
+  allowJpxDecode?: boolean;
   /** Target OutputIntent colour space (default `'CMYK'`). */
   targetColorSpace?: 'CMYK' | 'Gray' | 'RGB';
 };
@@ -254,6 +261,7 @@ export const buildGhostscriptPdfx4Args = (options: {
   profile?: 'pdfx4' | 'pdfx1a';
   isPdfLike?: boolean;
   jpxPolicy?: 'reencode' | 'preserve';
+  allowJpxDecode?: boolean;
   targetColorSpace?: 'CMYK' | 'Gray' | 'RGB';
 }): string[] => {
   const safeInputPath = assertSafeGsInputPath(options.inputPath);
@@ -262,6 +270,11 @@ export const buildGhostscriptPdfx4Args = (options: {
   const preserve = options.spotColorPolicy === 'preserve';
   const isPdfx1a = options.profile === 'pdfx1a';
   const preserveJpx = !isPdfx1a && options.jpxPolicy === 'preserve';
+  if (preserveJpx && options.allowJpxDecode !== true) {
+    throw new Error(
+      "jpxPolicy: 'preserve' requires allowJpxDecode: true in PDF/X-4 validation (ISO 15930-7 §6.27)",
+    );
+  }
   const targetColorSpace = options.targetColorSpace ?? 'CMYK';
   if (isPdfx1a && targetColorSpace === 'RGB') {
     throw new Error('PDF/X-1a forbids DeviceRGB target color space (ISO 15930-1:2001)');
@@ -529,6 +542,11 @@ export const convertImageToPdf = async (
   }
   const ext = path.extname(inputPath).toLowerCase();
   const pdfx4 = options?.pdfx4;
+  if (pdfx4?.jpxPolicy === 'preserve' && pdfx4.allowJpxDecode !== true) {
+    throw new Error(
+      "jpxPolicy: 'preserve' requires allowJpxDecode: true in PDF/X-4 validation (ISO 15930-7 §6.27)",
+    );
+  }
   const targetColorSpace = pdfx4?.targetColorSpace ?? 'CMYK';
   if (pdfx4 !== undefined) {
     const info = inspectIccProfile(pdfx4.outputIntentIccProfile);
@@ -574,7 +592,10 @@ export const convertImageToPdf = async (
     && isSpotRasterExtension(inputPath)
   ) {
     const rasterBytes = new Uint8Array(await fs.readFile(inputPath));
-    const spotMetadata = await readSpotRasterMetadata(rasterBytes, { strict: true });
+    const spotMetadata = await readSpotRasterMetadata(rasterBytes, {
+      strict: true,
+      assumeSrgbForUntaggedRgb: pdfx4.assumeSrgbForUntaggedRgb === true,
+    });
     if (spotMetadata !== null && (spotMetadata.spotChannels.length > 0 || spotMetadata.isDuotone)) {
       const converted = await convertSpotRasterToPdfToFile(rasterBytes, outputPath, {
         pdfx4,
@@ -647,6 +668,7 @@ export const convertImageToPdf = async (
           ...(pdfx4.spotColorPolicy !== undefined && { spotColorPolicy: pdfx4.spotColorPolicy }),
           ...(pdfx4.profile !== undefined && { profile: pdfx4.profile }),
           ...(pdfx4.jpxPolicy !== undefined && { jpxPolicy: pdfx4.jpxPolicy }),
+          ...(pdfx4.allowJpxDecode !== undefined && { allowJpxDecode: pdfx4.allowJpxDecode }),
           ...(targetColorSpace !== 'CMYK' && { targetColorSpace }),
         });
         await execFileAsync(gsBin, args, IMAGING_EXEC_OPTIONS);
@@ -789,14 +811,8 @@ export const convertImageToPdf = async (
             },
           );
         } else {
-          logger.warn(
-            `Unprofiled RGB raster image detected; falling back to naive -colorspace ${targetColorSpace === 'RGB' ? 'sRGB' : targetColorSpace} which may cause significant color shifts (embed an ICC profile in the source image for accurate PDF/X-4 conversion)`,
-            {
-              code: 'R-ARTWORK-UNTAGGED-RGB',
-              inputPath,
-              colorspace: colorspaceOutput,
-              assumeSrgbForUntaggedRgb: pdfx4.assumeSrgbForUntaggedRgb ?? false,
-            },
+          throw new Error(
+            'Unprofiled RGB raster image cannot be converted in PDF/X mode without an embedded ICC profile or assumeSrgbForUntaggedRgb: true',
           );
         }
       } else if (/^gray(scale)?$/i.test(colorspaceOutput)) {

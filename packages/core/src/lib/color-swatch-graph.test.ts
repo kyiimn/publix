@@ -15,6 +15,7 @@ import {
 import {
   collectSwatchDependents,
   isSpotSwatch,
+  isValidMixedInkSpotComponent,
   validateSwatchGraph,
   type SwatchGraphIssueCode,
 } from './color-swatch-graph.js';
@@ -496,5 +497,41 @@ describe('isValidMixedInkSpotComponent nested rejection (WU-11-04)', () => {
     };
     expect(isSpotSwatch('Inner', set)).toBe(true);
     expect(isSpotSwatch('Outer', set)).toBe(false);
+  });
+});
+
+describe('validateMixedInkSwatch spot tint reference parity (WU-12-14)', () => {
+  it('accepts a tint-referenced spot component in both validation APIs', () => {
+    const set: CMYKColorSet = {
+      'Spot A': makeSpotBase('Spot A'),
+      'Spot A 50': makeTint('Spot A', 50),
+      Mix: makeMixed([{ name: 'Spot A 50', type: 'spot', tint: 100 }]),
+    };
+    expect(isValidMixedInkSpotComponent(set, 'Spot A 50')).toBe(true);
+    expect(validateSwatchGraph(set)).toEqual([]);
+    expect(isSpotSwatch('Mix', set)).toBe(true);
+  });
+
+  it('still rejects process tint and cyclic tint references', () => {
+    const processTint: CMYKColorSet = {
+      CyanBase: makeProcessBase(),
+      'Cyan 50': makeTint('CyanBase', 50),
+      Mix: makeMixed([{ name: 'Cyan 50', type: 'spot', tint: 100 }]),
+    };
+    expect(isValidMixedInkSpotComponent(processTint, 'Cyan 50')).toBe(false);
+    expect(issueCodes(processTint)).toEqual([
+      'invalid-mixed-component-ref',
+      'missing-spot-in-mixed-ink',
+    ]);
+    const cyclic: CMYKColorSet = {
+      'Cycle A': makeTint('Cycle B', 50),
+      'Cycle B': makeTint('Cycle A', 50),
+      Mix: makeMixed([{ name: 'Cycle A', type: 'spot', tint: 100 }]),
+    };
+    expect(isValidMixedInkSpotComponent(cyclic, 'Cycle A')).toBe(false);
+    expect(issueCodes(cyclic)).toEqual(expect.arrayContaining([
+      'invalid-mixed-component-ref',
+      'missing-spot-in-mixed-ink',
+    ]));
   });
 });

@@ -41,6 +41,8 @@ export type DrawColumnRulesConfig = {
   rules: ColumnRulePdfSegment[];
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   rotation?: number;
   opacity?: number;
   /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
@@ -108,7 +110,7 @@ export const drawColumnRules = (
     if (isLegacy) {
       const legacyColor =
         rule.resolvedColor?.kind === 'cmyk' ? rule.resolvedColor.cmyk : rule.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { ...(config.allowUnprofiledFallback !== undefined && { allowUnprofiledFallback: config.allowUnprofiledFallback }) });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),
@@ -144,6 +146,7 @@ export const drawColumnRules = (
 
     const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     if (strokeColorOps === null) continue;
 

@@ -799,7 +799,9 @@ export const convertSpotRasterToPdfToFile = async (
 ): Promise<boolean> => {
   let raster: ParsedSpotRaster;
   try {
-    raster = await parseSpotRaster(input);
+    raster = await parseSpotRaster(input, {
+      assumeSrgbForUntaggedRgb: options?.pdfx4?.assumeSrgbForUntaggedRgb === true,
+    });
   } catch (error) {
     logger.debug('Failed to parse spot raster', { input, error });
     throw error;

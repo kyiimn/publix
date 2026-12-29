@@ -78,7 +78,7 @@ def to_qdf(tmp: str, name: str, pdf_path: str) -> bytes:
     return open(qp, "rb").read()
 
 
-FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS", b"/TR", b"/TR2", b"/HT", b"/RI")
+FORBIDDEN_TRANSP_KEYS = (b"/BM", b"/SMask", b"/Group", b"/ca", b"/CA", b"/AIS", b"/TR", b"/TR2", b"/HT", b"/RI", b"/HTP")
 
 
 def assert_x1a_clean(name: str, q: bytes) -> None:
@@ -99,6 +99,34 @@ def render_tiff32nc(tmp: str, name: str, pdf_path: str, dpi: int = 72) -> Image.
     )
     assert r.returncode == 0 and os.path.exists(tif), f"{name}: gs tiff32nc failed: {r.stderr}"
     return Image.open(tif)
+
+
+def render_inkcov(pdf_path: str) -> tuple[float, float, float, float]:
+    r = subprocess.run(
+        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=inkcov", "-o", "-", pdf_path],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, f"gs inkcov failed: {r.stderr}"
+    lines = [ln for ln in r.stdout.splitlines() if "CMYK" in ln]
+    assert lines, f"gs inkcov produced no CMYK line: {r.stdout!r} {r.stderr!r}"
+    m = re.match(r"\s*([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+([0-9.]+)\s+CMYK", lines[-1])
+    assert m, f"unexpected inkcov line: {lines[-1]!r}"
+    return (float(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
+
+
+def render_spot_plates(tmp: str, name: str, pdf_path: str) -> list[str]:
+    out_dir = os.path.join(tmp, f"{name}-sep")
+    os.makedirs(out_dir, exist_ok=True)
+    out_tif = os.path.join(out_dir, "o.tif")
+    r = subprocess.run(
+        ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiffsep", "-r72",
+         f"-sOutputFile={out_tif}", pdf_path],
+        capture_output=True,
+        text=True,
+    )
+    assert r.returncode == 0, f"{name}: gs tiffsep failed: {r.stderr}"
+    return sorted(os.path.basename(p) for p in __import__("glob").glob(os.path.join(out_dir, "o(*).tif")))
 
 
 def main() -> int:
@@ -1994,7 +2022,304 @@ def main() -> int:
         )
         print("PASS [60/60] WU-11.1-08: page-direct + Form-nested spots both preserved")
 
-    print("ALL 60 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # ============================================================
+        # Patch 12 regression checks (WU-12-01 ~ WU-12-08 / WU-12-12)
+        # ============================================================
+        def make_ap_annotation_pdf(
+            *,
+            transparent: bool,
+            print_flag: bytes = b" /F 4",
+            ap_key: bytes = b"N",
+            opaque_rgb: bool = False,
+        ) -> bytes:
+            if opaque_rgb:
+                ap_content = b"q 1 0 0 rg 20 20 60 60 re f Q\n"
+                ap_extra = b"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << >>"
+            else:
+                ap_content = (
+                    b"q " + (b"/GS1 gs " if transparent else b"")
+                    + b"/CS1 cs 1 scn 20 20 60 60 re f Q\n"
+                )
+                ap_extra = (
+                    b"/Type /XObject /Subtype /Form /BBox [0 0 200 200] /Resources << "
+                    b"/ColorSpace << /CS1 6 0 R >>"
+                    + (b" /ExtGState << /GS1 9 0 R >>" if transparent else b"")
+                    + b" >>"
+                )
+            objs = [
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+                b"/Annots [8 0 R] /Resources << >> /Contents 4 0 R >>",
+                stream_obj(b"q 0 0 0 0 k 0 0 1 1 re f Q\n"),
+                stream_obj(ap_content, ap_extra),
+                b"[/Separation /SpotA /DeviceCMYK 7 0 R]",
+                b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0 0] /N 1 >>",
+                b"<< /Type /Annot /Subtype /Square /Rect [20 20 80 80]" + print_flag
+                + b" /AP << /" + ap_key + b" 5 0 R >> >>",
+            ]
+            if transparent:
+                objs.append(b"<< /Type /ExtGState /ca 0.5 /CA 0.5 >>")
+            return build_pdf(objs)
+
+        def make_rgb_form_pdf() -> bytes:
+            return build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /XObject << /Fm1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"q 1 0 0 1 0 0 cm /Fm1 Do Q\n"),
+                stream_obj(b"1 0 0 rg 10 10 60 60 re f\n",
+                           b"/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << >>"),
+            ])
+
+        def make_rgb_pattern_pdf() -> bytes:
+            return build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /Pattern << /P1 5 0 R >> >> /Contents 4 0 R >>",
+                stream_obj(b"/Pattern cs /P1 scn 10 10 60 60 re f\n"),
+                stream_obj(b"1 0 0 rg 0 0 10 10 re f\n",
+                           b"/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] "
+                           b"/XStep 10 /YStep 10 /Resources << >>"),
+            ])
+
+        # 61. WU-12-01/02: printable /AP /N spot + alpha under preserve is baked
+        #     and removed; spot plate and inkcov remain identical.
+        pdf61 = make_ap_annotation_pdf(transparent=True)
+        r61, out61 = run_flatten(
+            bin_path, tmp, "p12_annot_preserve", pdf61,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r61.returncode == 0, f"WU-12-02 preserve annotation failed: {r61.stderr}"
+        q61 = to_qdf(tmp, "p12_annot_preserve", out61)
+        assert b"/Annots [ ]" not in q61 or b"/AP" not in q61, "WU-12-02: baked annotation AP remained"
+        in61_path = os.path.join(tmp, "p12_annot_preserve.in.pdf")
+        plates61_in = render_spot_plates(tmp, "p12_in", in61_path)
+        plates61_out = render_spot_plates(tmp, "p12_out", out61)
+        assert any("SpotA" in p for p in plates61_in), f"WU-12-01 input plate missing: {plates61_in}"
+        assert any("SpotA" in p for p in plates61_out), f"WU-12-01/02 output spot plate missing: {plates61_out}"
+        cov61_in = render_inkcov(in61_path)
+        cov61_out = render_inkcov(out61)
+        assert all(abs(a - b) <= 0.001 for a, b in zip(cov61_in, cov61_out)), (
+            f"WU-12-02 preserve inkcov mismatch: {cov61_in} vs {cov61_out}"
+        )
+        print("PASS [P12-1] WU-12-01/02: printable /AP spot+alpha preserve bakes, removes AP, matches plate/inkcov")
+
+        # 62. WU-12-02: convert-to-process annotation spot+alpha clean output.
+        pdf62 = make_ap_annotation_pdf(transparent=True)
+        r62, out62 = run_flatten(
+            bin_path, tmp, "p12_annot_convert", pdf62,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r62.returncode == 0, f"WU-12-02 convert annotation failed: {r62.stderr}"
+        q62 = to_qdf(tmp, "p12_annot_convert", out62)
+        assert b"/Separation" not in q62 and b"/DeviceN" not in q62, (
+            "WU-12-02: spot remained after convert-to-process annotation bake"
+        )
+        assert b"/CS1 cs" not in q62, "WU-12-02: dangling /CS1 cs remained in output"
+        gs62 = subprocess.run(
+            ["gs", "-q", "-dNOPAUSE", "-dBATCH", "-sDEVICE=tiff32nc", "-r72",
+             f"-sOutputFile={os.path.join(tmp, 'p12_annot_convert.tif')}", out62],
+            capture_output=True, text=True,
+        )
+        assert gs62.returncode == 0, f"WU-12-02: output render failed: {gs62.stderr}"
+        assert "error executing PDF token" not in gs62.stderr, (
+            f"WU-12-02: dangling color-space error during render: {gs62.stderr}"
+        )
+        in62_path = os.path.join(tmp, "p12_annot_convert.in.pdf")
+        cov62_in = render_inkcov(in62_path)
+        cov62_out = render_inkcov(out62)
+        assert all(abs(a - b) <= 0.001 for a, b in zip(cov62_in, cov62_out)), (
+            f"WU-12-02 convert inkcov mismatch: {cov62_in} vs {cov62_out}"
+        )
+        print("PASS [P12-2] WU-12-02: printable /AP spot+alpha convert-to-process clean, inkcov preserved")
+
+        # 63. WU-12-02: opaque printable /AP /N spot convert-to-process.
+        pdf63 = make_ap_annotation_pdf(transparent=False)
+        r63, out63 = run_flatten(
+            bin_path, tmp, "p12_annot_opaque", pdf63,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r63.returncode == 0, f"WU-12-02 opaque annotation failed: {r63.stderr}"
+        q63 = to_qdf(tmp, "p12_annot_opaque", out63)
+        assert b"/Separation" not in q63 and b"/CS1 cs" not in q63, (
+            "WU-12-02: opaque annotation left spot or dangling /CS1"
+        )
+        in63_path = os.path.join(tmp, "p12_annot_opaque.in.pdf")
+        cov63_in = render_inkcov(in63_path)
+        cov63_out = render_inkcov(out63)
+        assert all(abs(a - b) <= 0.001 for a, b in zip(cov63_in, cov63_out)), (
+            f"WU-12-02 opaque annotation inkcov mismatch: {cov63_in} vs {cov63_out}"
+        )
+        print("PASS [P12-3] WU-12-02: opaque /AP spot convert-to-process clean, inkcov preserved")
+
+        # 64. WU-12-02: non-printing / rollover /AP /R spot must fail closed.
+        pdf64 = make_ap_annotation_pdf(
+            transparent=False, print_flag=b" /F 0", ap_key=b"R",
+        )
+        r64, _ = run_flatten(
+            bin_path, tmp, "p12_annot_nonprint_rollover", pdf64,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r64.returncode != 0, "WU-12-02: unsafe non-print/rollover /AP spot was accepted"
+        assert "cannot safely flatten annotation" in r64.stderr, (
+            f"WU-12-02: unclear unsafe annotation rejection: {r64.stderr}"
+        )
+        print("PASS [P12-4] WU-12-02: non-print/rollover /AP spot fails closed")
+
+        # 65. WU-12-03: opaque page-level DeviceRGB stroke is converted.
+        pdf65 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << >> /Contents 4 0 R >>",
+            stream_obj(b"q 1 0 0 RG 3 w 10 10 m 80 80 l S Q\n"),
+        ])
+        r65, out65 = run_flatten(bin_path, tmp, "p12_rgb_stroke", pdf65)
+        assert r65.returncode == 0, f"WU-12-03 page RG failed: {r65.stderr}"
+        q65 = to_qdf(tmp, "p12_rgb_stroke", out65)
+        assert_x1a_clean("p12_rgb_stroke", q65)
+        assert b"/DeviceCMYK" in q65, "WU-12-03: RGB stroke not rasterized to DeviceCMYK"
+        print("PASS [P12-5] WU-12-03: opaque page-level DeviceRGB stroke converted")
+
+        # 66. WU-12-03: opaque Form XObject DeviceRGB fill converted.
+        r66, out66 = run_flatten(bin_path, tmp, "p12_rgb_form", make_rgb_form_pdf())
+        assert r66.returncode == 0, f"WU-12-03 Form RGB failed: {r66.stderr}"
+        q66 = to_qdf(tmp, "p12_rgb_form", out66)
+        assert_x1a_clean("p12_rgb_form", q66)
+        print("PASS [P12-6] WU-12-03: opaque Form XObject DeviceRGB converted")
+
+        # 67. WU-12-03: opaque PaintType 1 Pattern DeviceRGB fill converted.
+        r67, out67 = run_flatten(bin_path, tmp, "p12_rgb_pattern", make_rgb_pattern_pdf())
+        assert r67.returncode == 0, f"WU-12-03 Pattern RGB failed: {r67.stderr}"
+        q67 = to_qdf(tmp, "p12_rgb_pattern", out67)
+        assert_x1a_clean("p12_rgb_pattern", q67)
+        print("PASS [P12-7] WU-12-03: opaque PaintType 1 Pattern DeviceRGB converted")
+
+        # 68. WU-12-03: opaque annotation /AP /N DeviceRGB fill converted.
+        pdf68 = make_ap_annotation_pdf(transparent=False, opaque_rgb=True)
+        r68, out68 = run_flatten(bin_path, tmp, "p12_rgb_annot", pdf68)
+        assert r68.returncode == 0, f"WU-12-03 annotation RGB failed: {r68.stderr}"
+        q68 = to_qdf(tmp, "p12_rgb_annot", out68)
+        assert_x1a_clean("p12_rgb_annot", q68)
+        print("PASS [P12-8] WU-12-03: opaque annotation /AP DeviceRGB converted")
+
+        # 69. WU-12-04: /Filter /LZW abbreviation fails closed.
+        pdf69 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+            b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"q 1 0 0 1 0 0 cm /Im1 Do Q\n"),
+            stream_obj(b"not-lzw-data",
+                       b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                       b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /LZW"),
+        ])
+        r69, _ = run_flatten(bin_path, tmp, "p12_lzw", pdf69)
+        assert r69.returncode != 0, "WU-12-04: /Filter /LZW was accepted"
+        assert "ISO 15930-1:2001 §6.1.10" in r69.stderr, (
+            f"WU-12-04: missing ISO filter error message: {r69.stderr}"
+        )
+        print("PASS [P12-9] WU-12-04: /Filter /LZW rejected with §6.1.10")
+
+        # 70. WU-12-05: six forbidden PDF/X-1a document structures fail closed.
+        def forbidden_structure_pdf(kind: str) -> tuple[bytes, str]:
+            base_page = (
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << >> /Contents 4 0 R >>"
+            )
+            if kind == "ocproperties":
+                return build_pdf([
+                    b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [] >> >>",
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    base_page,
+                    stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+                ]), "PDF/X-1a forbids /OCProperties"
+            if kind == "bpc16":
+                return build_pdf([
+                    b"<< /Type /Catalog /Pages 2 0 R >>",
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                    b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+                    stream_obj(b"q 1 0 0 1 0 0 cm /Im1 Do Q\n"),
+                    stream_obj(b"\x00\x00", b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                               b"/ColorSpace /DeviceGray /BitsPerComponent 16"),
+                ]), "PDF/X-1a forbids Image /BitsPerComponent > 8"
+            if kind == "opi":
+                return build_pdf([
+                    b"<< /Type /Catalog /Pages 2 0 R >>",
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                    b"/Resources << /XObject << /Im1 5 0 R >> >> /Contents 4 0 R >>",
+                    stream_obj(b"q 1 0 0 1 0 0 cm /Im1 Do Q\n"),
+                    stream_obj(b"\x00", b"/Type /XObject /Subtype /Image /Width 1 /Height 1 "
+                               b"/ColorSpace /DeviceGray /BitsPerComponent 8 /OPI << /1.3 6 0 R >>"),
+                    b"<< /Dict << >> >>",
+                ]), "PDF/X-1a forbids /OPI entries"
+            if kind == "xfa":
+                return build_pdf([
+                    b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /XFA 5 0 R >> >>",
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                    b"/Resources << >> /Contents 4 0 R >>",
+                    stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+                    stream_obj(b"<xdp:xdp/>", b"/Type /EmbeddedFile"),
+                ]), "PDF/X-1a forbids /AcroForm /XFA"
+            if kind == "javascript":
+                return build_pdf([
+                    b"<< /Type /Catalog /Pages 2 0 R /Names << /JavaScript << /Names [] >> >> >>",
+                    b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                    base_page,
+                    stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+                ]), "PDF/X-1a forbids Catalog /Names /JavaScript or /EmbeddedFiles"
+            return build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles << /Names [] >> >> >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                base_page,
+                stream_obj(b"q 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            ]), "PDF/X-1a forbids Catalog /Names /JavaScript or /EmbeddedFiles"
+
+        for kind, expected in [
+            ("ocproperties", "PDF/X-1a forbids /OCProperties"),
+            ("bpc16", "PDF/X-1a forbids Image /BitsPerComponent > 8"),
+            ("opi", "PDF/X-1a forbids /OPI entries"),
+            ("xfa", "PDF/X-1a forbids /AcroForm /XFA"),
+            ("javascript", "PDF/X-1a forbids Catalog /Names /JavaScript or /EmbeddedFiles"),
+            ("embeddedfiles", "PDF/X-1a forbids Catalog /Names /JavaScript or /EmbeddedFiles"),
+        ]:
+            pdf_k, expected_msg = forbidden_structure_pdf(kind)
+            assert expected_msg == expected
+            rk, _ = run_flatten(bin_path, tmp, f"p12_forbidden_{kind}", pdf_k)
+            assert rk.returncode != 0, f"WU-12-05: forbidden structure {kind} was accepted"
+            assert expected in rk.stderr, (
+                f"WU-12-05 {kind}: expected {expected!r} in stderr, got {rk.stderr!r}"
+            )
+        print("PASS [P12-10] WU-12-05: all six forbidden PDF/X-1a structures rejected")
+
+        # 71. WU-12-06: inline ExtGState with only /HT, /RI, or /HTP is scrubbed.
+        for tag, gs_body in [
+            ("HT", b"/HT /Default"),
+            ("RI", b"/RI /Perceptual"),
+            ("HTP", b"/HTP [0 0]"),
+        ]:
+            pdf71 = build_pdf([
+                b"<< /Type /Catalog /Pages 2 0 R >>",
+                b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+                b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] "
+                b"/Resources << /ExtGState << /GS1 << " + gs_body + b" >> >> >> /Contents 4 0 R >>",
+                stream_obj(b"q /GS1 gs 0 0 0 1 k 10 10 20 20 re f Q\n"),
+            ])
+            name71 = f"p12_inline_gs_{tag}"
+            r71, out71 = run_flatten(bin_path, tmp, name71, pdf71)
+            assert r71.returncode == 0, f"WU-12-06 {tag} failed: {r71.stderr}"
+            q71 = to_qdf(tmp, name71, out71)
+            assert_x1a_clean(name71, q71)
+            assert f"/{tag}".encode() not in q71, f"WU-12-06: inline /{tag} was not removed"
+        print("PASS [P12-11] WU-12-06: inline ExtGState /HT /RI /HTP scrubbed")
+
+    print("ALL 60 AUDIT-FIX REGRESSION CHECKS + PATCH 12 REGRESSION CHECKS PASSED")
     return 0
 
 

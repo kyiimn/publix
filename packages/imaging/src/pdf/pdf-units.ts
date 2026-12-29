@@ -32,7 +32,7 @@ export type PdfColorTargetSpace = 'CMYK' | 'Gray' | 'RGB';
 export type PdfColorEmitOptions = {
   /** Target OutputIntent colour space for process (`cmyk`/`paper`) colours. */
   targetColorSpace?: PdfColorTargetSpace | undefined;
-  /** Opt into the legacy unprofiled Gray/RGB arithmetic fallback (legacy callers only). */
+  /** Opt into the legacy unprofiled Gray/RGB arithmetic fallback (non-PDF/X callers only). */
   allowUnprofiledFallback?: boolean | undefined;
 };
 
@@ -165,7 +165,7 @@ const emitColorOps = (
   registry: PdfColorSpaceRegistry | undefined,
   targetColorSpace: PdfColorTargetSpace,
   fill: boolean,
-  allowUnprofiledFallback = true,
+  allowUnprofiledFallback = false,
 ): PDFOperator[] | null => {
   const setProcessColor = fill ? setFillingColor : setStrokingColor;
   const colorspaceName = fill
@@ -249,7 +249,7 @@ export const emitFillColorOps = (
   registry?: PdfColorSpaceRegistry,
   options?: PdfColorEmitOptions,
 ): PDFOperator[] | null =>
-  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', true, options?.allowUnprofiledFallback ?? true);
+  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', true, options?.allowUnprofiledFallback ?? false);
 
 /**
  * Returns operators to select the stroke colour, or `null` when drawing must be
@@ -274,7 +274,7 @@ export const emitStrokeColorOps = (
   registry?: PdfColorSpaceRegistry,
   options?: PdfColorEmitOptions,
 ): PDFOperator[] | null =>
-  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', false, options?.allowUnprofiledFallback ?? true);
+  emitColorOps(color, registry, options?.targetColorSpace ?? 'CMYK', false, options?.allowUnprofiledFallback ?? false);
 
 /**
  * Extracts the effective overprint flag from a resolved colour (`true` only when

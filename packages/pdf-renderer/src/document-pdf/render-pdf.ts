@@ -199,6 +199,7 @@ type Pdfx4RenderContext = {
   assumeSrgbForUntaggedRgb: boolean;
   rejectLegacyAi: boolean;
   jpxPolicy: JpxPolicy;
+  allowJpxDecode: boolean;
   nextFontTag: number;
   warnedMissingFonts: Set<string>;
 };
@@ -614,13 +615,15 @@ const isLegacyProcessColor = (color: ResolvedPdfColor): boolean =>
 export const createColorEmitter = (
   colorSpace: OutputIntentColorSpace,
   ink?: PageInkContext,
+  isPdfxMode = false,
 ) => {
   const targetColorSpace: PdfColorTargetSpace = ink?.targetColorSpace ?? colorSpace;
+  const allowUnprofiledFallback = !isPdfxMode;
   return {
     targetColorSpace,
-    color: (color: SourceColor): Color => toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback: true }),
-    fill: (color: SourceColor) => setFillingColor(toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback: true })),
-    stroke: (color: SourceColor) => setStrokingColor(toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback: true })),
+    color: (color: SourceColor): Color => toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback }),
+    fill: (color: SourceColor) => setFillingColor(toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback })),
+    stroke: (color: SourceColor) => setStrokingColor(toPdfTargetColor(color, targetColorSpace, { allowUnprofiledFallback })),
   };
 };
 
@@ -660,7 +663,8 @@ const drawTextFrameChars = (
   try {
     const targetColorSpace = ink?.targetColorSpace ?? x4?.context.outputIntentColorSpace ?? 'CMYK';
     const colorRegistry = ink?.colorRegistry;
-    const emitter = createColorEmitter(targetColorSpace, ink);
+    const allowUnprofiledFallback = x4 === undefined;
+    const emitter = createColorEmitter(targetColorSpace, ink, x4 !== undefined);
     const { height: pdfHeightPt } = page.getSize();
     // 계약 (docs/ENGINE.md § 13.3): 회전 존재 시 char rect 원점도 T·로컬이고
     // 글자 각도는 엔트리 rotation 상속 — θ는 화면(y-down) 반시계 + 이므로
@@ -782,7 +786,7 @@ const drawTextFrameChars = (
               page.pushOperators(pushGraphicsState());
               try {
                 if (outlineGs !== null) page.pushOperators(outlineGs);
-                const outlineOps = emitStrokeColorOps(page, rawOutline, colorRegistry, { targetColorSpace });
+                const outlineOps = emitStrokeColorOps(page, rawOutline, colorRegistry, { targetColorSpace, allowUnprofiledFallback });
                 page.pushOperators(setLineWidth(outlinePt));
                 if (outlineOps !== null) page.pushOperators(...outlineOps);
                 page.pushOperators(setTextRenderingMode(TextRenderingMode.Outline));
@@ -792,7 +796,7 @@ const drawTextFrameChars = (
               }
             }
             if (!fillNone) {
-              const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+              const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace, allowUnprofiledFallback });
               const fillKnockout = resolvedExplicitKnockout(rawFill);
               const fillGs = buildOverprintGraphicsStateOperator(page, {
                 ...(fillOp
@@ -808,7 +812,7 @@ const drawTextFrameChars = (
               drawRawGlyph(gx, gy);
             }
           } else if (isBold) {
-            const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+            const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace, allowUnprofiledFallback });
             const boldKnockout = resolvedExplicitKnockout(rawFill);
             const gsOverprint = buildOverprintGraphicsStateOperator(page, {
               ...(fillOp
@@ -819,14 +823,14 @@ const drawTextFrameChars = (
               ...(fillMode !== undefined ? { overprintMode: fillMode } : {}),
             });
             if (gsOverprint !== null) page.pushOperators(gsOverprint);
-            const strokeOps = emitStrokeColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+            const strokeOps = emitStrokeColorOps(page, rawFill, colorRegistry, { targetColorSpace, allowUnprofiledFallback });
             page.pushOperators(setLineWidth(strokePt));
             if (fillOps !== null) page.pushOperators(...fillOps);
             if (strokeOps !== null) page.pushOperators(...strokeOps);
             page.pushOperators(setTextRenderingMode(TextRenderingMode.FillAndOutline));
             drawRawGlyph(gx, gy);
           } else {
-            const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace });
+            const fillOps = emitFillColorOps(page, rawFill, colorRegistry, { targetColorSpace, allowUnprofiledFallback });
             const fillKnockout = resolvedExplicitKnockout(rawFill);
             const fillGs = buildOverprintGraphicsStateOperator(page, {
               ...(fillOp
@@ -1312,6 +1316,7 @@ const drawBackgroundItems = async (
   items: PrintPostData[],
   targetColorSpace?: PdfColorTargetSpace,
   ink?: PageInkContext,
+  allowUnprofiledFallback?: boolean,
 ): Promise<void> => {
   for (const postItem of items) {
     const type = postItem.data.type;
@@ -1335,6 +1340,7 @@ const drawBackgroundItems = async (
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(resolvedColor !== undefined && { resolvedColor }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+            ...(allowUnprofiledFallback !== undefined && { allowUnprofiledFallback }),
           });
         }, rotation);
       }
@@ -1360,6 +1366,7 @@ const drawBackgroundItems = async (
               ...(targetColorSpace !== undefined && { targetColorSpace }),
               ...(resolvedColor !== undefined && { resolvedColor }),
               ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+              ...(allowUnprofiledFallback !== undefined && { allowUnprofiledFallback }),
             });
           } else {
             const effectiveRadii = resolveEffectiveCornerRadii(frameData.borderRadius, rect.width, rect.height);
@@ -1372,6 +1379,7 @@ const drawBackgroundItems = async (
               ...(targetColorSpace !== undefined && { targetColorSpace }),
               ...(resolvedColor !== undefined && { resolvedColor }),
               ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+              ...(allowUnprofiledFallback !== undefined && { allowUnprofiledFallback }),
             });
           }
         }, rotation);
@@ -1441,6 +1449,7 @@ const drawImageItems = async (
         ...(ink !== undefined && (ink.enableExternalArtworkSpots || colorizeColorSpec !== undefined) && { inkPlan: ink.inkPlan }),
         ...(ink !== undefined && colorizeColorSpec !== undefined && { colorizeColorSpec }),
         ...(spotProfile !== undefined && { profile: spotProfile }),
+        ...(x4?.context.profile === 'pdfx1a' && { allowDeferredX1aFlatten: true }),
         ...(x4 !== undefined && {
           artwork: {
             pdfx4: {
@@ -1451,6 +1460,7 @@ const drawImageItems = async (
               assumeSrgbForUntaggedRgb: x4.context.assumeSrgbForUntaggedRgb,
               rejectLegacyAi: x4.context.rejectLegacyAi,
               jpxPolicy: x4.context.jpxPolicy,
+              allowJpxDecode: x4.context.allowJpxDecode,
               targetColorSpace: x4.context.outputIntentColorSpace,
             },
           },
@@ -1480,6 +1490,7 @@ const drawBorderTextItems = async (
   ink?: PageInkContext,
 ): Promise<void> => {
   const targetColorSpace = x4?.context.outputIntentColorSpace ?? ink?.targetColorSpace;
+  const allowUnprofiledFallback = x4 === undefined;
   const resolve = (spec: PrintColorSpec | undefined): ResolvedPdfColor | undefined =>
     ink !== undefined && spec !== undefined ? ink.inkPlan.resolveSpec(spec) : undefined;
   for (const postItem of items) {
@@ -1503,6 +1514,7 @@ const drawBorderTextItems = async (
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+            allowUnprofiledFallback,
           });
         }, rotation);
       }
@@ -1522,6 +1534,7 @@ const drawBorderTextItems = async (
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+            allowUnprofiledFallback,
           });
         }, rotation);
       }
@@ -1544,6 +1557,7 @@ const drawBorderTextItems = async (
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+            allowUnprofiledFallback,
           });
         }
         if (columnRules !== undefined && columnRules.length > 0) {
@@ -1559,6 +1573,7 @@ const drawBorderTextItems = async (
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+            allowUnprofiledFallback,
           });
         }
         if (footnoteRules !== undefined && footnoteRules.length > 0) {
@@ -1574,6 +1589,7 @@ const drawBorderTextItems = async (
             ...(opacity !== undefined && { opacity }),
             ...(targetColorSpace !== undefined && { targetColorSpace }),
             ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+            allowUnprofiledFallback,
           });
         }
       }, rotation);
@@ -1598,6 +1614,7 @@ const drawBorderTextItems = async (
               ...(targetColorSpace !== undefined && { targetColorSpace }),
               ...(resolvedColor !== undefined && { resolvedColor }),
               ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+              ...(allowUnprofiledFallback !== undefined && { allowUnprofiledFallback }),
             });
           }, rotation);
         }
@@ -1626,6 +1643,7 @@ const drawBorderTextItems = async (
               ...(targetColorSpace !== undefined && { targetColorSpace }),
               ...(resolvedColor !== undefined && { resolvedColor }),
               ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+              ...(allowUnprofiledFallback !== undefined && { allowUnprofiledFallback }),
             });
           } else {
             const effectiveRadii = resolveEffectiveCornerRadii(data.borderRadius, rect.width, rect.height);
@@ -1640,6 +1658,7 @@ const drawBorderTextItems = async (
               ...(targetColorSpace !== undefined && { targetColorSpace }),
               ...(resolvedColor !== undefined && { resolvedColor }),
               ...(ink !== undefined && { colorRegistry: ink.colorRegistry }),
+              ...(allowUnprofiledFallback !== undefined && { allowUnprofiledFallback }),
             });
           }
         }, rotation);
@@ -1657,7 +1676,7 @@ const drawBorderTextItems = async (
  */
 const drawItemsPasses = async (options: DrawPageContentOptions): Promise<void> => {
   const { pdfDoc, page, postData, fontCache, realImages, x4, ink } = options;
-  await drawBackgroundItems(page, postData, x4?.context.outputIntentColorSpace, ink);
+  await drawBackgroundItems(page, postData, x4?.context.outputIntentColorSpace, ink, x4 === undefined);
   await drawImageItems(pdfDoc, page, postData, realImages, x4, ink);
   await drawBorderTextItems(page, fontCache, postData, x4, ink);
 };
@@ -1751,7 +1770,7 @@ const drawPageContent = async (options: DrawPageContentOptions): Promise<void> =
       if (snippet || hasOffset) page.pushOperators(popGraphicsState());
     }
   };
-  for (const unit of units) await withOffset(unit.snippet, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace, options.ink));
+  for (const unit of units) await withOffset(unit.snippet, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace, options.ink, options.x4 === undefined));
   for (const unit of units) await withOffset(unit.snippet, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4, options.ink));
   for (const unit of units) await withOffset(unit.snippet, () => drawBorderTextItems(page, fontCache, unit.items, options.x4, options.ink));
 };
@@ -1803,7 +1822,7 @@ const drawSpreadContent = async (
       page.pushOperators(popGraphicsState());
     }
   };
-  for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace, options.ink));
+  for (const unit of units) await withTranslate(unit, () => drawBackgroundItems(page, unit.items, options.x4?.context.outputIntentColorSpace, options.ink, options.x4 === undefined));
   for (const unit of units) await withTranslate(unit, () => drawImageItems(pdfDoc, page, unit.items, realImages, options.x4, options.ink));
   for (const unit of units) await withTranslate(unit, () => drawBorderTextItems(page, fontCache, unit.items, options.x4, options.ink));
 };
@@ -2033,6 +2052,11 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
   if (pdfx !== undefined && pdfx1a !== undefined) {
     throw new Error('Pdfx1a: pdfx and pdfx1a must not be combined');
   }
+  if (pdfx?.jpxPolicy === 'preserve' && pdfx.allowJpxDecode !== true) {
+    throw new Error(
+      "jpxPolicy: 'preserve' requires allowJpxDecode: true in PDF/X-4 validation (ISO 15930-7 §6.27)",
+    );
+  }
   let resolvedClipBleedPt: number | undefined;
   let pdfx1aVersion: Pdfx1aVersion = DEFAULT_PDFX1A_VERSION;
   if (pdfx1a !== undefined) {
@@ -2101,6 +2125,11 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       }
       outputIntentColorSpace = resolvedColorSpace;
       copiedOutputIntent = { ...copiedOutputIntent, colorSpace: resolvedColorSpace };
+      if (outputIntentColorSpace !== 'CMYK') {
+        throw new Error(
+          `Pdfx4: ICC conversion from DeviceCMYK vector colours to ${outputIntentColorSpace} OutputIntent is not implemented; refusing unprofiled approximation`,
+        );
+      }
     }
     x4ctx = {
       options: { ...pdfxMode, outputIntent: copiedOutputIntent },
@@ -2116,6 +2145,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
       assumeSrgbForUntaggedRgb: (pdfx?.assumeSrgbForUntaggedRgb ?? pdfx1a?.assumeSrgbForUntaggedRgb) ?? true,
       rejectLegacyAi: (pdfx?.rejectLegacyAi ?? pdfx1a?.rejectLegacyAi) ?? false,
       jpxPolicy: pdfx?.jpxPolicy ?? 'reencode',
+      allowJpxDecode: pdfx?.allowJpxDecode === true,
       nextFontTag: deriveFontTagOffset(pdfxMode.documentKey ?? pdfxMode.documentTitle),
       warnedMissingFonts: new Set<string>(),
     };
@@ -2469,6 +2499,7 @@ export const renderPdf = async (options: RenderPdfOptions): Promise<RenderPdfRes
         const validateOpts = {
           ...(x4ctx.spotColorPolicy === 'preserve' && { spotColorPolicy: 'preserve' as const }),
           ...(x4ctx.options.qpdfCheck !== undefined && { qpdfCheck: x4ctx.options.qpdfCheck }),
+          ...(x4ctx.allowJpxDecode && { allowJpxDecode: true }),
         };
         const report = await validatePdfx4(
           stampedPath,

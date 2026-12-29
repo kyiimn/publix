@@ -884,3 +884,24 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | WU-11.1-07 | ✅ | audit #56 스트로크 yellow 포함 및 input/output tiff32nc 이중 렌더 기반 잉크 손실 조건으로 교정. |
 | WU-11.1-08 | ✅ | `ScanResourceTreeForSpot` early-return 제거 + `PageResourcesContainSpot` 무조건 호출 + nested spot 정의 dedupe; `ValidatePdfx1aFilters` 모든 `/Filter` 키 출현 검사. Python 회귀 #59/#60 PASS, 총 **60/60 PASS**. |
 | 정직 비고 | ℹ️ | #56은 계획서 지침대로 조건부(`in_y > 0`일 때만 output Y 단언)로 검증했으며, 로컬 GS 10.08.1에서 입력 원본 자체가 `ca=0.5` + overprint + `2 Tr` 조합에서 M=128/Y=0으로 렌더되어 Yellow 조건은 관측상 vacuous함을 문서화함. |
+
+### 6.25 별색 패치 12 로그 — 2026-12-29 (WU-12-01~12, PDF/flatten/imaging/renderer)
+
+> **기준선:** 메인 `bb57b998` / 서브모듈 `762605c` → 서브모듈 `18b4b3a`; 메인 후속 커밋에 포인터 갱신.
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-12-01 | ✅ | `PageResourcesContainSpot`에 `/Annots → /AP(/N,/R,/D)` 재귀 별색 스캔 추가(상태 딕셔너리·Form `/Resources`·visited/깊이 제한, `discovered` 등록). |
+| WU-12-02 | ✅ | 인쇄 가능 N-only `/AP`는 full-page rasterize 후 `/Annots` 제거; 비인쇄·`/R`/`/D` 등 안전 베이킹 불가 별색/투명도 주석은 Fail-Closed. `ValidateNoDanglingColorSpaceRefs`로 `/Name cs|CS` 미정의 참조 차단. Python 회귀 P12-1~4 PASS(보존 tiffsep 별색판·inkcov 일치, convert-to-process `/Separation` 0·댕글링 `/CS1 cs` 0·GS 토큰 오류 0·inkcov 일치, 비인쇄/롤오버 rc1). |
+| WU-12-03 | ✅ | `StreamContainsDeviceRgbOp`/`PageUsesDeviceRgb`로 opaque fast-path DeviceRGB 우회 차단, ICC CMYK 래스터화 라우팅, `ValidatePdfx1aNoDeviceRgbOps` 최종 출력 게이트. Python 회귀 P12-5~8 PASS(페이지 stroke/Form/Pattern/Annotation 출력 rg/RG 0). |
+| WU-12-04 | ✅ | `/LZW` 약어 차단 및 인라인 이미지 `/F`/`/Filter` 금지 필터 검사. Python 회귀 P12-9 PASS(§6.1.10 메시지). |
+| WU-12-05 | ✅ | `ValidatePdfx1aForbiddenStructures`로 `/OCProperties`, `/BitsPerComponent > 8`, `/OPI`, `/XFA`, `/JavaScript`, `/EmbeddedFiles` 차단. Python 회귀 P12-10 6종 각각 rc1·ISO 메시지 PASS. |
+| WU-12-06 | ✅ | `pdf_dom.cpp` `HasExtGStateKeys`에 `/HT`,`/RI`,`/HTP` 추가; Python 회귀 P12-11 단독 인라인 ExtGState scrub PASS. |
+| WU-12-07 | ✅ | `test/audit_fixes_regression.py`에 목록의 11개 그룹(금지 구조 6종, 인라인 ExtGState 3종 포함) 추가. `ctest` 13/13 PASS, 확장 회귀 전체 PASS. |
+| WU-12-08 | ✅ | imaging `emitColorOps`/fill/stroke 기본 `allowUnprofiledFallback=false`; draw helper 옵션 전달·하드코딩 제거; renderer `createColorEmitter` PDF/X fallback 금지, 비-PDF/X 명시 opt-in; PDF/X-4 Gray/RGB OutputIntent 벡터 CMYK ICC 변환 미구현 시 Fail-Closed. `pdf-units.test.ts` 추가. 기존 EX-09/EX-11는 새 Fail-Closed 계약으로 갱신. |
+| WU-12-09 | ✅ | `buildColorizedSnippet` pdfx1a 알파 `/SMask`는 `allowDeferredX1aFlatten:true` 없으면 throw; pdfx4 저장 직전 `lintPdfx4ArtworkFile` 실행. render-pdf는 pdfx1a downstream flatten 경로에서만 opt-in 전달. 통합 테스트 추가·통과. |
+| WU-12-10 | ✅ | `parseSpotRaster` 계열 옵션 `assumeSrgbForUntaggedRgb`(기본 false) 및 `UntaggedSpotAlternateError` 추가; 전 파서 체인·호출부(PDF/X 옵션) 배선. RGB/HSB/Grayscale 무프로파일 기본 throw 및 opt-in Lab 변환 테스트 PASS. |
+| WU-12-11 | ✅ | `jpxPolicy:'preserve'`·`allowJpxDecode` 계약을 Pdfx4Options/Pdfx4ArtworkOptions/ValidatePdfx4Options/WalkPdfOptions/LintPdfx4ArtworkContext 및 render/imaging/validator에 단일 배선. 명시 opt-in 없는 preserve는 초기 명확한 에러, opt-in 시 validatePdfx4·lint까지 전달; 기존 JPX §6.27 parser 검증 유지. |
+| WU-12-12 | ✅ | pdfx1a `/Names /EmbeddedFiles` 차단(`X1A_CATALOG_PROHIBITED_NAMES` + 검증 테스트), validate-pdfx4 OutputIntent 표준 키 집합 외 미지 키 `V-CATALOG-OI`, image-to-pdf PDF/X 무프로파일 RGB 평문 CMYK 폴백 제거·Fail-Closed 및 테스트 갱신. |
+| 최종 게이트 | ✅ | imaging tsc 0 / **38 files / 563 passed · 1 skipped**; renderer tsc 0 / **77 files / 993 passed · 1 skipped**; CMake Release configure/build 경고·에러 0; CTest **13/13 PASS**; 확장 회귀 **ALL 60 AUDIT-FIX + PATCH 12 CHECKS PASSED**; CTS diff 0; DOM-free exit 0. |
+| 정직 비고 | ℹ️ | 계획서의 `tests/audit_fixes_regression.py --bin` 표기는 저장소 실제 `test/audit_fixes_regression.py <binary>`와 달라 실제 경로·인자로 실행. WU-12-08로 Gray/RGB OutputIntent 벡터 경로 기존 테스트가 Fail-Closed로 변경됨. WU-12-11은 실제 저장소에 JPX 박스 파서가 존재하므로 명시적 allowJpxDecode 게이트만 추가하고 파서 검증은 유지. |

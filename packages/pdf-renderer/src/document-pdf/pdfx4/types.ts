@@ -141,8 +141,15 @@ export type Pdfx4Options = {
   assumeSrgbForUntaggedRgb?: boolean;
   /** Reject non-PDF legacy Adobe Illustrator (.ai) files instead of bypassing AD-7 RGB probe. Defaults to `false`. */
   rejectLegacyAi?: boolean;
-  /** JPXDecode artwork handling: `'reencode'` (default, RIP-safe Flate) or `'preserve'`. */
+  /**
+   * JPXDecode artwork handling: `'reencode'` (default, RIP-safe Flate) or
+   * `'preserve'`. Preserve requires `allowJpxDecode: true` to explicitly
+   * acknowledge PDF/X-4 validation of pass-through JPX streams
+   * (ISO 15930-7 §6.27).
+   */
   jpxPolicy?: JpxPolicy;
+  /** Explicit PDF/X-4 validation opt-in for JPXDecode streams (§6.27). Required when `jpxPolicy: 'preserve'`. */
+  allowJpxDecode?: boolean;
   /** PDF/X-4 conformance mode (`'PDF/X-4'` default or `'PDF/X-4p'`). */
   conformance?: Pdfx4ConformanceMode;
   /** Required when `conformance === 'PDF/X-4p'`. */

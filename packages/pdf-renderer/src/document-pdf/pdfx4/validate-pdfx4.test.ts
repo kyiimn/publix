@@ -124,7 +124,7 @@ const validateBytes = async (bytes: Uint8Array, options?: Parameters<typeof vali
   const dir = await tempDir();
   const filePath = join(dir, 'validate.pdf');
   await writeFile(filePath, bytes);
-  return validatePdfx4(filePath, options);
+  return validatePdfx4(filePath, { allowJpxDecode: true, ...options });
 };
 
 const ruleIds = (violations: Pdfx4Violation[]): string[] => violations.map((v) => v.ruleId);
@@ -2204,6 +2204,15 @@ describe('EX-03/EX-04/EX-05: JPXDecode image streams (ISO 15930-7 §6.8/§6.27)'
       (v) => v.ruleId === 'R-TRANSPARENCY-GROUP' && v.message.includes('without a page-level /Group'),
     )).toBe(true);
   });
+
+  it('requires explicit allowJpxDecode opt-in for JPXDecode image streams (WU-12-11)', async () => {
+    const bytes = await stampBytes(await makeJpxPdf({ jp2: buildJp2({ enumCs: 16 }) }));
+    const rejected = await validateBytes(bytes, { allowJpxDecode: false });
+    expect(rejected.passed).toBe(false);
+    expect(rejected.violations.some((v) => v.ruleId === 'R-FILTER' && v.message.includes('JPXDecode'))).toBe(true);
+    const accepted = await validateBytes(bytes, { allowJpxDecode: true });
+    expect(accepted.passed).toBe(true);
+  });
 });
 
 describe('EX-12/EX-13/EX-14: PDF/X-4p Annex A 검증', () => {
@@ -2602,5 +2611,22 @@ describe('ISO 15930-7 §6.10.1: 객체 레벨 및 xref 전체 /Metadata 압축 �
     const vxmps = report.violations.filter((v) => v.ruleId === 'V-XMP');
     expect(vxmps).toHaveLength(1);
     expect(vxmps[0]?.objectRef).toBe('Pages/Kids[0]/Resources/XObject/Im1/Metadata');
+  });
+});
+
+describe('WU-12-12 OutputIntent standard key validation', () => {
+  it('reports V-CATALOG-OI for unknown OutputIntent keys', async () => {
+    const base = await makeBasePdfBytes({});
+    const stamped = await stampBytes(base);
+    const doc = await PDFDocument.load(stamped, { updateMetadata: false });
+    const intents = doc.catalog.lookup(PDFName.of('OutputIntents'), PDFArray);
+    const first = intents?.lookup(0, PDFDict);
+    expect(first).toBeDefined();
+    first?.set(PDFName.of('CustomKey'), doc.context.obj('bad'));
+    const bytes = await doc.save({ useObjectStreams: false });
+    const report = await validateBytes(bytes);
+    expect(report.violations.some(
+      (v) => v.ruleId === 'V-CATALOG-OI' && v.message.includes('unknown key /CustomKey'),
+    )).toBe(true);
   });
 });

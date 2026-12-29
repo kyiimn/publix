@@ -629,6 +629,19 @@ describe('validatePdfx1a — 최종 PDF/X-1a:2001 검증기', () => {
     expect(catalogViolations.some((v) => v.message.includes('/Version'))).toBe(true);
   });
 
+  it('간접 /Names << /EmbeddedFiles ... >>도 R-X1A-CATALOG 위반이다 (WU-12-12)', async () => {
+    const report = await validateBytes(await makeX1aPdfBytes({
+      onDoc: (doc) => {
+        const namesRef = doc.context.register(doc.context.obj({
+          EmbeddedFiles: doc.context.obj({ Names: [] }),
+        }));
+        doc.catalog.set(PDFName.of('Names'), namesRef);
+      },
+    }));
+    const catalogViolations = report.violations.filter((v) => v.ruleId === 'R-X1A-CATALOG');
+    expect(catalogViolations.some((v) => v.message.includes('/EmbeddedFiles'))).toBe(true);
+  });
+
   it('OutputIntent/Info/Header/Catalog 예외 분기를 빠짐없이 검증한다', async () => {
     // Missing OutputIntents array
     const noOi = await validateBytes(await makeX1aPdfBytes({

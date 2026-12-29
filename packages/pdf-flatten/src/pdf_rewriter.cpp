@@ -5025,6 +5025,7 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
       bool has_filter = false;
       bool has_ascii_filter = false;
       bool image_mask = false;
+      std::string forbidden_filter;
       auto is_ascii_filter_value = [](const std::string& value) -> bool {
         size_t pos = 0;
         while (pos < value.size()) {
@@ -5099,6 +5100,36 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
             if (is_ascii_filter_value(value)) {
               has_ascii_filter = true;
             }
+            auto check_filter_name = [&](std::string_view member) {
+              const size_t mp = SkipPdfSpacesAndComments(member, 0);
+              if (mp >= member.size() || member[mp] != '/') return;
+              size_t me = mp + 1;
+              while (me < member.size() &&
+                     !IsPdfBoundary(
+                         static_cast<unsigned char>(member[me]))) {
+                ++me;
+              }
+              const std::string decoded =
+                  UnescapePdfName(member.substr(mp, me - mp));
+              for (const char* forbidden : {"/LZWDecode", "/LZW",
+                                             "/JPXDecode", "/JBIG2Decode",
+                                             "/Crypt"}) {
+                if (decoded == forbidden && forbidden_filter.empty()) {
+                  forbidden_filter = decoded;
+                }
+              }
+            };
+            const size_t vp = SkipPdfSpacesAndComments(value, 0);
+            if (vp < value.size() && value[vp] == '[') {
+              VisitContainerValues(
+                  std::string_view(value).substr(vp),
+                  [&](std::string_view member) {
+                    check_filter_name(member);
+                    return true;
+                  });
+            } else {
+              check_filter_name(value);
+            }
           }
           continue;
         }
@@ -5112,6 +5143,13 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
       if (!saw_id) {
         if (error_out != nullptr) {
           *error_out = "PDF/X-1a malformed inline image (missing ID)";
+        }
+        return false;
+      }
+      if (!forbidden_filter.empty()) {
+        if (error_out != nullptr) {
+          *error_out = std::string("PDF/X-1a forbids stream filter ") +
+                       forbidden_filter + " (ISO 15930-1:2001 §6.1.10)";
         }
         return false;
       }
@@ -5270,6 +5308,124 @@ std::string ResolvePdfDictValueCopy(std::string_view val,
     if (target != nullptr) return target->dict;
   }
   return {};
+}
+
+
+/// Returns true when a decoded content stream contains a DeviceRGB colour
+/// operator (`rg`/`RG` or `/DeviceRGB cs|CS`), including inline-image headers.
+/// String literals and comments are tokenized as single tokens, so payload text
+/// such as `(1 0 0 rg)` cannot trigger a false positive.
+bool StreamContainsDeviceRgbOp(std::string_view decoded_stream) {
+  const std::vector<std::string> tokens = Tokenize(decoded_stream);
+  std::string prev_token;
+  enum class InlineState { kNone, kHeader, kData };
+  InlineState inline_state = InlineState::kNone;
+  std::string inline_key;
+  for (const std::string& tok : tokens) {
+    if (inline_state == InlineState::kData) {
+      if (tok == "EI") inline_state = InlineState::kNone;
+      continue;
+    }
+    if (inline_state == InlineState::kHeader) {
+      if (tok == "ID") {
+        inline_state = InlineState::kData;
+        inline_key.clear();
+        continue;
+      }
+      if (tok == "/CS" || tok == "/ColorSpace") {
+        inline_key = tok;
+        continue;
+      }
+      if (!inline_key.empty() &&
+          (tok == "/DeviceRGB" || tok == "/RGB")) {
+        return true;
+      }
+      inline_key.clear();
+      continue;
+    }
+    if (tok == "BI") {
+      inline_state = InlineState::kHeader;
+      inline_key.clear();
+      prev_token.clear();
+      continue;
+    }
+    if (tok == "rg" || tok == "RG") return true;
+    if ((tok == "cs" || tok == "CS") && prev_token == "/DeviceRGB") {
+      return true;
+    }
+    prev_token = tok;
+  }
+  return false;
+}
+
+/// Collects raw annotation entries from a page `/Annots` array (inline or
+/// indirect array object). Returns false when `/Annots` is absent; malformed
+/// values simply yield no entries.
+bool GetPageAnnotationEntries(std::string_view page_dict,
+                              std::vector<Obj>* objs,
+                              std::vector<std::string>* entries,
+                              int* array_oid_out = nullptr) {
+  if (entries == nullptr) return false;
+  entries->clear();
+  if (array_oid_out != nullptr) *array_oid_out = -1;
+  size_t avs = 0, ave = 0;
+  if (!FindTopLevelDictValue(page_dict, "/Annots", &avs, &ave)) return false;
+  const std::string_view aval = page_dict.substr(avs, ave - avs);
+  auto collect = [&](std::string_view arr) -> bool {
+    const size_t p = SkipPdfSpacesAndComments(arr, 0);
+    if (p >= arr.size() || arr[p] != '[') return false;
+    return VisitContainerValues(arr.substr(p), [&](std::string_view v) {
+      entries->emplace_back(v);
+      return true;
+    });
+  };
+  const size_t p0 = SkipPdfSpacesAndComments(aval, 0);
+  if (p0 < aval.size() && aval[p0] == '[') {
+    collect(aval.substr(p0));
+    return true;
+  }
+  const int oid = ParseRefToken(aval.substr(p0));
+  if (oid >= 0 && objs != nullptr) {
+    const Obj* ao = FindObj(objs, oid);
+    if (ao != nullptr) {
+      if (array_oid_out != nullptr) *array_oid_out = oid;
+      collect(ao->dict);
+    }
+  }
+  return true;
+}
+
+/// Collects page `/Contents` stream object ids (single stream, inline array,
+/// or indirect array object).
+void CollectPageContentStreamOids(std::string_view page_dict,
+                                  std::vector<Obj>* objs,
+                                  std::set<int>* out) {
+  if (objs == nullptr || out == nullptr) return;
+  size_t cvs = 0, cve = 0;
+  if (!FindTopLevelDictValue(page_dict, "/Contents", &cvs, &cve)) return;
+  const std::string_view cval = page_dict.substr(cvs, cve - cvs);
+  const size_t p0 = SkipPdfSpacesAndComments(cval, 0);
+  auto add_refs = [&](std::string_view arr) {
+    VisitContainerValues(arr, [&](std::string_view member) {
+      const int oid = ParseRefToken(member);
+      if (oid >= 0) out->insert(oid);
+      return true;
+    });
+  };
+  if (p0 < cval.size() && cval[p0] == '[') {
+    add_refs(cval.substr(p0));
+    return;
+  }
+  const int oid = ParseRefToken(cval.substr(p0));
+  if (oid < 0) return;
+  const Obj* co = FindObj(objs, oid);
+  if (co == nullptr) return;
+  const size_t cp = SkipPdfSpacesAndComments(co->dict, 0);
+  if (cp < co->dict.size() && co->dict[cp] == '[') {
+    add_refs(std::string_view(co->dict).substr(cp));
+  } else {
+    out->insert(oid);
+  }
 }
 
 /// Adds a spot colour-space definition found in nested Form/Pattern/SMask
@@ -5499,6 +5655,59 @@ bool ScanResourceTreeForSpot(std::string_view res_raw, std::vector<Obj>* objs,
   return any_found;
 }
 
+
+/// Recursively inspects an annotation appearance value (`/AP /N`, `/R`, `/D`,
+/// state dictionaries) for spot colour spaces, including Form resources.
+bool ScanAnnotAppearanceValueForSpot(
+    std::string_view ap_val, std::vector<Obj>* objs,
+    std::unordered_set<int>* visited, int depth,
+    std::map<std::string, ColorSpaceInfo>* discovered = nullptr) {
+  if (depth > 8 || objs == nullptr || visited == nullptr) return false;
+  const size_t p = SkipPdfSpacesAndComments(ap_val, 0);
+  if (p >= ap_val.size()) return false;
+  if (p + 1 < ap_val.size() && ap_val[p] == '<' && ap_val[p + 1] == '<') {
+    bool found = false;
+    VisitContainerValues(ap_val.substr(p), [&](std::string_view value) {
+      if (ScanAnnotAppearanceValueForSpot(value, objs, visited, depth + 1,
+                                          discovered)) {
+        found = true;
+      }
+      return true;
+    });
+    return found;
+  }
+  const int oid = ParseRefToken(ap_val.substr(p));
+  if (oid <= 0) return false;
+  if (!visited->insert(oid).second) return false;
+  Obj* obj = FindObj(objs, oid);
+  if (obj == nullptr) return false;
+  std::string subtype;
+  if (TopLevelDictName(obj->dict, "/Subtype", &subtype) &&
+      subtype == "Form") {
+    size_t rvs = 0, rve = 0;
+    if (!FindTopLevelDictValue(obj->dict, "/Resources", &rvs, &rve)) {
+      return false;
+    }
+    return ScanResourceTreeForSpot(
+        std::string_view(obj->dict).substr(rvs, rve - rvs), objs, visited,
+        depth + 1, discovered);
+  }
+  const size_t op = SkipPdfSpacesAndComments(obj->dict, 0);
+  if (op + 1 < obj->dict.size() && obj->dict[op] == '<' &&
+      obj->dict[op + 1] == '<') {
+    bool found = false;
+    VisitContainerValues(obj->dict, [&](std::string_view value) {
+      if (ScanAnnotAppearanceValueForSpot(value, objs, visited, depth + 1,
+                                          discovered)) {
+        found = true;
+      }
+      return true;
+    });
+    return found;
+  }
+  return false;
+}
+
 /// True when a page's (or inherited) resource tree recursively references any
 /// spot colour space (Form/XObject/SMask/PaintType pattern/Shading).
 bool PageResourcesContainSpot(int page_oid, std::vector<Obj>* objs,
@@ -5517,9 +5726,235 @@ bool PageResourcesContainSpot(int page_oid, std::vector<Obj>* objs,
     if (parent < 0) break;
     cur = FindObj(objs, parent);
   }
-  if (res_raw.empty()) return false;
+  bool any_found = false;
   std::unordered_set<int> visited;
-  return ScanResourceTreeForSpot(res_raw, objs, &visited, 0, discovered);
+  if (!res_raw.empty()) {
+    any_found =
+        ScanResourceTreeForSpot(res_raw, objs, &visited, 0, discovered);
+  }
+  std::vector<std::string> annots;
+  if (GetPageAnnotationEntries(cur->dict, objs, &annots)) {
+    for (const std::string& entry : annots) {
+      int annot_oid = -1;
+      const std::string annot_dict =
+          ResolvePdfDictValueCopy(entry, objs, &annot_oid);
+      if (annot_dict.empty()) continue;
+      if (annot_oid >= 0 && !visited.insert(annot_oid).second) continue;
+      size_t ap_vs = 0, ap_ve = 0;
+      if (!FindTopLevelDictValue(annot_dict, "/AP", &ap_vs, &ap_ve)) continue;
+      const std::string ap_dict = ResolvePdfDictValueCopy(
+          std::string_view(annot_dict).substr(ap_vs, ap_ve - ap_vs), objs);
+      if (ap_dict.empty()) continue;
+      for (const char* key : {"/N", "/R", "/D"}) {
+        size_t vvs = 0, vve = 0;
+        if (!FindTopLevelDictValue(ap_dict, key, &vvs, &vve)) continue;
+        if (ScanAnnotAppearanceValueForSpot(
+                std::string_view(ap_dict).substr(vvs, vve - vvs), objs,
+                &visited, 0, discovered)) {
+          any_found = true;
+        }
+      }
+    }
+  }
+  return any_found;
+}
+
+
+/// Recursively inspects a page/Form/Pattern resource tree for DeviceRGB
+/// content operators in Form XObjects and PaintType 1 tiling patterns.
+bool ResourceTreeUsesDeviceRgb(std::string_view res_raw,
+                               std::vector<Obj>* objs,
+                               std::unordered_set<int>* visited, int depth) {
+  if (depth > 16 || objs == nullptr || visited == nullptr) return false;
+  const std::string res = ResolvePdfDictValueCopy(res_raw, objs);
+  if (res.empty()) return false;
+  auto map_for = [&](const char* key) -> std::string {
+    size_t vs = 0, ve = 0;
+    if (!FindTopLevelDictValue(res, key, &vs, &ve)) return {};
+    return ResolvePdfDictValueCopy(
+        std::string_view(res).substr(vs, ve - vs), objs);
+  };
+  const std::string xmap = map_for("/XObject");
+  if (!xmap.empty()) {
+    bool found = false;
+    VisitContainerValues(xmap, [&](std::string_view val) {
+      int xid = -1;
+      const std::string xdict = ResolvePdfDictValueCopy(val, objs, &xid);
+      if (xdict.empty()) return true;
+      if (xid >= 0 && !visited->insert(xid).second) return true;
+      std::string subtype;
+      if (TopLevelDictName(xdict, "/Subtype", &subtype) &&
+          subtype == "Form") {
+        const Obj* target = xid >= 0 ? FindObj(objs, xid) : nullptr;
+        if (target != nullptr) {
+          std::string decoded;
+          if (!DecodeStream(*target, &decoded) ||
+              StreamContainsDeviceRgbOp(decoded)) {
+            found = true;
+            return true;
+          }
+        }
+        size_t rvs = 0, rve = 0;
+        if (FindTopLevelDictValue(xdict, "/Resources", &rvs, &rve) &&
+            ResourceTreeUsesDeviceRgb(
+                std::string_view(xdict).substr(rvs, rve - rvs), objs, visited,
+                depth + 1)) {
+          found = true;
+        }
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  const std::string pmap = map_for("/Pattern");
+  if (!pmap.empty()) {
+    bool found = false;
+    VisitContainerValues(pmap, [&](std::string_view val) {
+      int pid = -1;
+      const std::string pdict = ResolvePdfDictValueCopy(val, objs, &pid);
+      if (pdict.empty()) return true;
+      if (pid >= 0 && !visited->insert(pid).second) return true;
+      double pattern_type = 0.0;
+      if (TopLevelDictNumber(pdict, "/PatternType", &pattern_type) &&
+          pattern_type == 1.0) {
+        const Obj* target = pid >= 0 ? FindObj(objs, pid) : nullptr;
+        if (target != nullptr) {
+          std::string decoded;
+          if (!DecodeStream(*target, &decoded) ||
+              StreamContainsDeviceRgbOp(decoded)) {
+            found = true;
+            return true;
+          }
+        }
+      }
+      size_t rvs = 0, rve = 0;
+      if (FindTopLevelDictValue(pdict, "/Resources", &rvs, &rve) &&
+          ResourceTreeUsesDeviceRgb(
+              std::string_view(pdict).substr(rvs, rve - rvs), objs, visited,
+              depth + 1)) {
+        found = true;
+      }
+      return true;
+    });
+    if (found) return true;
+  }
+  return false;
+}
+
+/// Recursively inspects annotation appearance values for DeviceRGB operators.
+bool ScanAnnotAppearanceValueForDeviceRgb(std::string_view ap_val,
+                                          std::vector<Obj>* objs,
+                                          std::unordered_set<int>* visited,
+                                          int depth) {
+  if (depth > 8 || objs == nullptr || visited == nullptr) return false;
+  const size_t p = SkipPdfSpacesAndComments(ap_val, 0);
+  if (p >= ap_val.size()) return false;
+  if (p + 1 < ap_val.size() && ap_val[p] == '<' && ap_val[p + 1] == '<') {
+    bool found = false;
+    VisitContainerValues(ap_val.substr(p), [&](std::string_view value) {
+      if (ScanAnnotAppearanceValueForDeviceRgb(value, objs, visited,
+                                               depth + 1)) {
+        found = true;
+      }
+      return true;
+    });
+    return found;
+  }
+  const int oid = ParseRefToken(ap_val.substr(p));
+  if (oid <= 0) return false;
+  if (!visited->insert(oid).second) return false;
+  Obj* obj = FindObj(objs, oid);
+  if (obj == nullptr) return false;
+  std::string subtype;
+  if (TopLevelDictName(obj->dict, "/Subtype", &subtype) &&
+      subtype == "Form") {
+    std::string decoded;
+    if (!DecodeStream(*obj, &decoded) ||
+        StreamContainsDeviceRgbOp(decoded)) {
+      return true;
+    }
+    size_t rvs = 0, rve = 0;
+    if (FindTopLevelDictValue(obj->dict, "/Resources", &rvs, &rve)) {
+      return ResourceTreeUsesDeviceRgb(
+          std::string_view(obj->dict).substr(rvs, rve - rvs), objs, visited,
+          depth + 1);
+    }
+    return false;
+  }
+  const size_t op = SkipPdfSpacesAndComments(obj->dict, 0);
+  if (op + 1 < obj->dict.size() && obj->dict[op] == '<' &&
+      obj->dict[op + 1] == '<') {
+    bool found = false;
+    VisitContainerValues(obj->dict, [&](std::string_view value) {
+      if (ScanAnnotAppearanceValueForDeviceRgb(value, objs, visited,
+                                               depth + 1)) {
+        found = true;
+      }
+      return true;
+    });
+    return found;
+  }
+  return false;
+}
+
+/// True when a page's content stream, reachable Form/Pattern resources, or
+/// annotation appearance streams contain DeviceRGB operators.
+bool PageUsesDeviceRgb(int page_oid, std::vector<Obj>* objs) {
+  if (objs == nullptr) return false;
+  Obj* cur = FindObj(objs, page_oid);
+  if (cur == nullptr) return false;
+  std::set<int> content_oids;
+  CollectPageContentStreamOids(cur->dict, objs, &content_oids);
+  for (const int oid : content_oids) {
+    Obj* co = FindObj(objs, oid);
+    if (co == nullptr || !co->is_stream) continue;
+    std::string decoded;
+    if (!DecodeStream(*co, &decoded) ||
+        StreamContainsDeviceRgbOp(decoded)) {
+      return true;
+    }
+  }
+  std::string res_raw;
+  for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+    size_t rvs = 0, rve = 0;
+    if (FindTopLevelDictValue(cur->dict, "/Resources", &rvs, &rve)) {
+      res_raw = cur->dict.substr(rvs, rve - rvs);
+      break;
+    }
+    const int parent = FindRef(cur->dict, "/Parent");
+    if (parent < 0) break;
+    cur = FindObj(objs, parent);
+  }
+  if (!res_raw.empty()) {
+    std::unordered_set<int> visited;
+    if (ResourceTreeUsesDeviceRgb(res_raw, objs, &visited, 0)) return true;
+  }
+  std::vector<std::string> annots;
+  if (GetPageAnnotationEntries(cur != nullptr ? cur->dict : std::string_view(),
+                               objs, &annots)) {
+    for (const std::string& entry : annots) {
+      int annot_oid = -1;
+      const std::string annot_dict =
+          ResolvePdfDictValueCopy(entry, objs, &annot_oid);
+      if (annot_dict.empty()) continue;
+      size_t ap_vs = 0, ap_ve = 0;
+      if (!FindTopLevelDictValue(annot_dict, "/AP", &ap_vs, &ap_ve)) continue;
+      const std::string ap_dict = ResolvePdfDictValueCopy(
+          std::string_view(annot_dict).substr(ap_vs, ap_ve - ap_vs), objs);
+      if (ap_dict.empty()) continue;
+      for (const char* key : {"/N", "/R", "/D"}) {
+        size_t vvs = 0, vve = 0;
+        if (!FindTopLevelDictValue(ap_dict, key, &vvs, &vve)) continue;
+        std::unordered_set<int> visited;
+        if (ScanAnnotAppearanceValueForDeviceRgb(
+                std::string_view(ap_dict).substr(vvs, vve - vvs), objs,
+                &visited, 0)) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /// True when the document contains any /Separation or /DeviceN colour space
@@ -5809,7 +6244,7 @@ bool CheckPdfx1aFilterValue(std::string_view raw_val,
     }
     const std::string decoded =
         UnescapePdfName(token.substr(tp, ne - tp));
-    for (const char* forbidden : {"/LZWDecode", "/JPXDecode",
+    for (const char* forbidden : {"/LZWDecode", "/LZW", "/JPXDecode",
                                   "/JBIG2Decode", "/Crypt"}) {
       if (decoded == forbidden) {
         if (error_out != nullptr) {
@@ -5906,6 +6341,293 @@ bool ValidatePdfx1aFilters(const std::vector<Obj>* objs, std::string* error_out)
   return true;
 }
 
+
+/// True when a resource dictionary's `/ColorSpace` map defines `name` (with
+/// leading slash, already unescaped).
+bool ResourceColorSpaceMapContainsName(std::string_view res_raw,
+                                       std::string_view name,
+                                       std::vector<Obj>* objs) {
+  if (res_raw.empty() || name.empty()) return false;
+  const std::string res = ResolvePdfDictValueCopy(res_raw, objs);
+  if (res.empty()) return false;
+  size_t cvs = 0, cve = 0;
+  if (!FindTopLevelDictValue(res, "/ColorSpace", &cvs, &cve)) return false;
+  const std::string map = ResolvePdfDictValueCopy(
+      std::string_view(res).substr(cvs, cve - cvs), objs);
+  if (map.empty()) return false;
+  size_t pos = SkipPdfSpacesAndComments(map, 0);
+  if (pos + 1 >= map.size() || map[pos] != '<' || map[pos + 1] != '<') {
+    return false;
+  }
+  pos += 2;
+  while (pos < map.size()) {
+    pos = SkipPdfSpacesAndComments(map, pos);
+    if (pos + 1 < map.size() && map[pos] == '>' && map[pos + 1] == '>') {
+      break;
+    }
+    if (map[pos] != '/') break;
+    const size_t key_end = SkipPdfValue(map, pos);
+    if (key_end <= pos) break;
+    const std::string key = map.substr(pos, key_end - pos);
+    if (UnescapePdfName(key) == name) return true;
+    const size_t vs = SkipPdfSpacesAndComments(map, key_end);
+    if (vs >= map.size()) break;
+    const size_t ve = SkipPdfValue(map, vs);
+    if (ve <= vs) break;
+    pos = ve;
+  }
+  return false;
+}
+
+/// Verifies every `/Name cs` / `/Name CS` operator in final output streams
+/// resolves to a resource colour-space definition or a standard device space.
+bool ValidateNoDanglingColorSpaceRefs(const std::vector<Obj>* objs,
+                                      std::string* error_out) {
+  if (objs == nullptr) return true;
+  std::map<int, std::string> stream_res;
+  for (const Obj& o : *objs) {
+    std::string page_type;
+    if (!TopLevelDictName(o.dict, "/Type", &page_type) ||
+        page_type != "Page") {
+      continue;
+    }
+    std::set<int> content_oids;
+    CollectPageContentStreamOids(o.dict, const_cast<std::vector<Obj>*>(objs),
+                                 &content_oids);
+    if (content_oids.empty()) continue;
+    std::string res_raw;
+    const Obj* cur = &o;
+    for (int depth = 0; depth < 32 && cur != nullptr; ++depth) {
+      size_t rvs = 0, rve = 0;
+      if (FindTopLevelDictValue(cur->dict, "/Resources", &rvs, &rve)) {
+        res_raw = cur->dict.substr(rvs, rve - rvs);
+        break;
+      }
+      const int parent = FindRef(cur->dict, "/Parent");
+      if (parent < 0) break;
+      cur = FindObj(const_cast<std::vector<Obj>*>(objs), parent);
+    }
+    const std::string res = ResolvePdfDictValueCopy(
+        res_raw, const_cast<std::vector<Obj>*>(objs));
+    for (const int oid : content_oids) stream_res[oid] = res;
+  }
+  for (const Obj& o : *objs) {
+    if (!o.is_stream) continue;
+    std::string subtype;
+    const bool is_form =
+        TopLevelDictName(o.dict, "/Subtype", &subtype) && subtype == "Form";
+    double pattern_type = 0.0;
+    const bool is_pattern =
+        TopLevelDictNumber(o.dict, "/PatternType", &pattern_type) &&
+        pattern_type == 1.0;
+    if (!is_form && !is_pattern) continue;
+    std::string res_raw;
+    size_t rvs = 0, rve = 0;
+    if (FindTopLevelDictValue(o.dict, "/Resources", &rvs, &rve)) {
+      res_raw = o.dict.substr(rvs, rve - rvs);
+    }
+    stream_res[o.oid] = ResolvePdfDictValueCopy(
+        res_raw, const_cast<std::vector<Obj>*>(objs));
+  }
+  for (const auto& [oid, res] : stream_res) {
+    const Obj* co = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
+    if (co == nullptr || !co->is_stream) continue;
+    std::string decoded;
+    if (!DecodeStream(*co, &decoded)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "Cannot decode PDF/X-1a output stream for color-space reference "
+            "validation";
+      }
+      return false;
+    }
+    const std::vector<std::string> tokens = Tokenize(decoded);
+    std::string prev;
+    for (const std::string& tok : tokens) {
+      if ((tok == "cs" || tok == "CS") && !prev.empty() && prev[0] == '/') {
+        const std::string name = UnescapePdfName(prev);
+        const bool standard = name == "/DeviceGray" || name == "/DeviceCMYK" ||
+                              name == "/DeviceRGB" || name == "/Pattern" ||
+                              name == "/G" || name == "/RGB" || name == "/CMYK";
+        if (!standard &&
+            !ResourceColorSpaceMapContainsName(
+                res, name, const_cast<std::vector<Obj>*>(objs))) {
+          if (error_out != nullptr) {
+            *error_out =
+                "PDF/X-1a output contains dangling color-space reference " +
+                prev;
+          }
+          return false;
+        }
+      }
+      prev = tok;
+    }
+  }
+  return true;
+}
+
+/// Final output gate: PDF/X-1a forbids DeviceRGB operators in page content,
+/// reachable Form/Pattern streams, and annotation appearance streams.
+bool ValidatePdfx1aNoDeviceRgbOps(const std::vector<Obj>& objs,
+                                  std::string* error_out) {
+  std::set<int> target_oids;
+  for (const Obj& o : objs) {
+    std::string page_type;
+    if (TopLevelDictName(o.dict, "/Type", &page_type) && page_type == "Page") {
+      CollectPageContentStreamOids(
+          o.dict, const_cast<std::vector<Obj>*>(&objs), &target_oids);
+    }
+    if (!o.is_stream) continue;
+    std::string subtype;
+    const bool is_form =
+        TopLevelDictName(o.dict, "/Subtype", &subtype) && subtype == "Form";
+    double pattern_type = 0.0;
+    const bool is_pattern =
+        TopLevelDictNumber(o.dict, "/PatternType", &pattern_type) &&
+        pattern_type == 1.0;
+    if (is_form || is_pattern) target_oids.insert(o.oid);
+  }
+  for (const int oid : target_oids) {
+    const Obj* co = FindObj(const_cast<std::vector<Obj>*>(&objs), oid);
+    if (co == nullptr || !co->is_stream) continue;
+    std::string decoded;
+    if (!DecodeStream(*co, &decoded)) {
+      if (error_out != nullptr) {
+        *error_out = "Cannot decode PDF/X-1a output stream for DeviceRGB "
+                     "operator validation";
+      }
+      return false;
+    }
+    if (StreamContainsDeviceRgbOp(decoded)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids DeviceRGB operators (rg/RG/DeviceRGB) "
+            "(ISO 15930-1:2001 §6.2.2)";
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+/// PDF/X-1a forbidden document structures (ISO 15930-1:2001).
+bool ValidatePdfx1aForbiddenStructures(const std::vector<Obj>* objs,
+                                       int catalog_oid,
+                                       std::string* error_out) {
+  if (objs == nullptr) return true;
+  const Obj* catalog = nullptr;
+  if (catalog_oid >= 0) {
+    catalog = FindObj(const_cast<std::vector<Obj>*>(objs), catalog_oid);
+  }
+  if (catalog == nullptr) {
+    for (const Obj& o : *objs) {
+      std::string obj_type;
+      if (TopLevelDictName(o.dict, "/Type", &obj_type) &&
+          obj_type == "Catalog") {
+        catalog = &o;
+        break;
+      }
+    }
+  }
+  if (catalog != nullptr) {
+    size_t vs = 0, ve = 0;
+    if (FindTopLevelDictValue(catalog->dict, "/OCProperties", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /OCProperties (optional content layers) "
+            "(ISO 15930-1:2001)";
+      }
+      return false;
+    }
+    if (FindTopLevelDictValue(catalog->dict, "/AcroForm", &vs, &ve)) {
+      const std::string acro = ResolvePdfDictValueCopy(
+          std::string_view(catalog->dict).substr(vs, ve - vs),
+          const_cast<std::vector<Obj>*>(objs));
+      size_t xvs = 0, xve = 0;
+      if (!acro.empty() &&
+          FindTopLevelDictValue(acro, "/XFA", &xvs, &xve)) {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids /AcroForm /XFA (ISO 15930-1:2001)";
+        }
+        return false;
+      }
+    }
+    if (FindTopLevelDictValue(catalog->dict, "/Names", &vs, &ve)) {
+      const std::string names = ResolvePdfDictValueCopy(
+          std::string_view(catalog->dict).substr(vs, ve - vs),
+          const_cast<std::vector<Obj>*>(objs));
+      size_t nvs = 0, nve = 0;
+      if (!names.empty() &&
+          (FindTopLevelDictValue(names, "/JavaScript", &nvs, &nve) ||
+           FindTopLevelDictValue(names, "/EmbeddedFiles", &nvs, &nve))) {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids Catalog /Names /JavaScript or /EmbeddedFiles "
+              "(ISO 15930-1:2001)";
+        }
+        return false;
+      }
+    }
+  }
+  for (const Obj& o : *objs) {
+    size_t vs = 0, ve = 0;
+    if (FindTopLevelDictValue(o.dict, "/OPI", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /OPI entries (ISO 15930-1:2001 §6.1.12)";
+      }
+      return false;
+    }
+    if (FindTopLevelDictValue(o.dict, "/JS", &vs, &ve)) {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
+      }
+      return false;
+    }
+    std::string action_name;
+    if (TopLevelDictName(o.dict, "/S", &action_name) &&
+        action_name == "JavaScript") {
+      if (error_out != nullptr) {
+        *error_out =
+            "PDF/X-1a forbids /JavaScript actions (ISO 15930-1:2001)";
+      }
+      return false;
+    }
+    std::string subtype;
+    if (TopLevelDictName(o.dict, "/Subtype", &subtype) &&
+        subtype == "Image") {
+      double bpc = 0.0;
+      bool has_bpc = TopLevelDictNumber(o.dict, "/BitsPerComponent", &bpc);
+      if (!has_bpc) {
+        size_t bvs = 0, bve = 0;
+        if (FindTopLevelDictValue(o.dict, "/BitsPerComponent", &bvs, &bve)) {
+          const std::string braw = ResolvePdfDictValueCopy(
+              std::string_view(o.dict).substr(bvs, bve - bvs),
+              const_cast<std::vector<Obj>*>(objs));
+          if (!braw.empty()) {
+            char* end = nullptr;
+            const double parsed = std::strtod(braw.c_str(), &end);
+            if (end != braw.c_str() && *end == '\0') {
+              bpc = parsed;
+              has_bpc = true;
+            }
+          }
+        }
+      }
+      if (has_bpc && bpc > 8.0) {
+        if (error_out != nullptr) {
+          *error_out =
+              "PDF/X-1a forbids Image /BitsPerComponent > 8 (PDF 1.3 limit)";
+        }
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 /// Normalizes every DeviceN/Separation color-space object and inline color-space
 /// array in the document.
 ///
@@ -5916,7 +6638,8 @@ bool ValidatePdfx1aFilters(const std::vector<Obj>* objs, std::string* error_out)
 bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
                                 const ColorManager* color_mgr,
                                 std::string* error_out,
-                                SpotPolicy spot_policy = SpotPolicy::kConvertToProcess) {
+                                SpotPolicy spot_policy = SpotPolicy::kConvertToProcess,
+                                int catalog_oid = -1) {
   if (objs == nullptr) return true;
   for (size_t i = 0; i < objs->size(); ++i) {
     const std::string dict = (*objs)[i].dict;
@@ -5996,9 +6719,14 @@ bool NormalizePdfx1aColorSpaces(std::vector<Obj>* objs,
     }
   }
   if (!ValidatePdfx1aFilters(objs, error_out)) return false;
+  if (!ValidatePdfx1aForbiddenStructures(objs, catalog_oid, error_out)) {
+    return false;
+  }
+  if (!ValidatePdfx1aNoDeviceRgbOps(*objs, error_out)) return false;
   if (spot_policy == SpotPolicy::kConvertToProcess) {
     if (!PruneSpotColorSpacesForConvert(objs, error_out)) return false;
   }
+  if (!ValidateNoDanglingColorSpaceRefs(objs, error_out)) return false;
   return true;
 }
 
@@ -8395,6 +9123,12 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
       if (!DecodeStream(*co, &decoded)) {
         return fail_report("Cannot decode page content stream");
       }
+      std::string inline_error;
+      if (!ValidateContentStreamInlineImages(decoded, &inline_error)) {
+        return fail_report(inline_error.empty()
+                               ? "PDF/X-1a forbids invalid inline image"
+                               : inline_error);
+      }
       const InterpResult ir = InterpretContent(decoded, name_to_state,
                                                name_to_cs, dpi, form_bounds);
       if (!ir.vectorizable) {
@@ -8503,8 +9237,50 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     }
 
     // Annotation appearance streams (`/Annots` → `/AP` `/N`/`/R`/`/D`) may
-    // carry transparency groups, active ExtGStates, or nested transparent
-    // XObjects. Inspect reachable Form XObjects and route to the rasterizer.
+    // carry transparency, spot colours, or DeviceRGB operators. Inspect every
+    // appearance stream; route transparent pages to the rasterizer and bake
+    // printable N-only annotations before removing their /Annots entries.
+    bool page_needs_annotation_raster = false;
+    std::set<std::string> baked_annotation_entries;
+    std::set<std::string> strip_now_annotation_entries;
+    auto strip_page_annotations = [&](const std::set<std::string>& remove_entries) {
+      if (remove_entries.empty()) return;
+      Obj* cur_page = by_oid(page_oid);
+      if (cur_page == nullptr) return;
+      size_t avs = 0, ave = 0;
+      if (!FindTopLevelDictValue(cur_page->dict, "/Annots", &avs, &ave)) return;
+      const std::string_view aval =
+          std::string_view(cur_page->dict).substr(avs, ave - avs);
+      auto filter_array = [&](std::string_view arr, std::string* out) -> bool {
+        const size_t p = SkipPdfSpacesAndComments(arr, 0);
+        if (p >= arr.size() || arr[p] != '[') return false;
+        std::string rebuilt = "[";
+        VisitContainerValues(arr.substr(p), [&](std::string_view entry) {
+          if (remove_entries.count(Trim(entry)) == 0) {
+            rebuilt += " " + std::string(entry);
+          }
+          return true;
+        });
+        rebuilt += " ]";
+        *out = std::move(rebuilt);
+        return true;
+      };
+      const size_t ap0 = SkipPdfSpacesAndComments(aval, 0);
+      if (ap0 < aval.size() && aval[ap0] == '[') {
+        std::string rebuilt;
+        if (filter_array(aval.substr(ap0), &rebuilt)) {
+          cur_page->dict.replace(avs, ave - avs, rebuilt);
+        }
+        return;
+      }
+      const int arr_oid = ParseRefToken(aval.substr(ap0));
+      if (arr_oid >= 0) {
+        if (Obj* ao = by_oid(arr_oid)) {
+          std::string rebuilt;
+          if (filter_array(ao->dict, &rebuilt)) ao->dict = rebuilt;
+        }
+      }
+    };
     {
       auto ap_form_has_transp = [&](Obj* form_obj) -> bool {
         if (form_obj == nullptr) return false;
@@ -8527,131 +9303,207 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         std::set<int> visited;
         return res_xobj_has_transp(fres, &visited);
       };
-      std::set<int> ap_visited;
-      std::function<bool(std::string_view, int)> inspect_ap_value;
-      inspect_ap_value = [&](std::string_view val, int depth) -> bool {
+      auto ap_form_has_active_transp = [&](Obj* form_obj) -> bool {
+        if (form_obj == nullptr) return false;
+        // A bare `/Group << /S /Transparency /I true >>` marker with no active
+        // alpha/blend/SMask does not change opacity; do not reject it as
+        // non-printable annotation transparency (WU-P8-22 fixture compat).
+        const std::string_view fres = resolve_resources(form_obj->dict);
+        if (fres.empty()) return false;
+        std::map<std::string, int> f_refs;
+        std::map<std::string, ExtGState> f_inls;
+        collect_extgstates(fres, &f_refs, &f_inls);
+        for (const auto& [name, gs_oid] : f_refs) {
+          (void)name;
+          if (Obj* go = by_oid(gs_oid)) {
+            if (ExtGStateIsActive(ReadExtGState(go->dict))) return true;
+          }
+        }
+        for (const auto& [name, gs] : f_inls) {
+          (void)name;
+          if (ExtGStateIsActive(gs)) return true;
+        }
+        std::set<int> visited;
+        return res_xobj_has_transp(fres, &visited);
+      };
+      std::function<bool(std::string_view, int, std::set<int>*)>
+          ap_value_has_any_transp;
+      ap_value_has_any_transp = [&](std::string_view val, int depth,
+                                    std::set<int>* visited) -> bool {
         if (depth > 8) return false;
         const size_t p = SkipPdfSpacesAndComments(val, 0);
         if (p >= val.size()) return false;
-        if (val[p] == '<') {
-          if (p + 1 < val.size() && val[p + 1] == '<') {
-            const size_t end = SkipPdfValue(val, p);
-            if (end < p + 4 || end > val.size() ||
-                val[end - 2] != '>' || val[end - 1] != '>') {
-              return false;
-            }
-            const std::string_view body = val.substr(p + 2, end - p - 4);
-            size_t pos = 0;
-            while (pos < body.size()) {
-              pos = SkipPdfSpacesAndComments(body, pos);
-              if (pos >= body.size() || body[pos] != '/') break;
-              size_t ne = pos + 1;
-              while (ne < body.size() &&
-                     !IsPdfBoundary(static_cast<unsigned char>(body[ne]))) {
-                ++ne;
-              }
-              const size_t vs = SkipPdfSpacesAndComments(body, ne);
-              if (vs >= body.size()) break;
-              const size_t ve = SkipPdfValue(body, vs);
-              if (ve <= vs) break;
-              if (inspect_ap_value(body.substr(vs, ve - vs), depth + 1)) {
-                return true;
-              }
-              pos = ve;
-            }
-            return false;
-          }
-          return false;
+        if (p + 1 < val.size() && val[p] == '<' && val[p + 1] == '<') {
+          bool found = false;
+          VisitContainerValues(val.substr(p), [&](std::string_view v) {
+            if (ap_value_has_any_transp(v, depth + 1, visited)) found = true;
+            return !found;
+          });
+          return found;
         }
         const int oid = ParseRefToken(val.substr(p));
         if (oid < 0) return false;
-        if (!ap_visited.insert(oid).second) return false;
+        if (!visited->insert(oid).second) return false;
         Obj* obj = by_oid(oid);
         if (obj == nullptr) return false;
         if (DictKeyIsName(obj->dict, "/Subtype", "Form")) {
           return ap_form_has_transp(obj);
         }
-        if (!obj->dict.empty() && obj->dict.front() == '<') {
-          return inspect_ap_value(obj->dict, depth + 1);
+        const size_t op = SkipPdfSpacesAndComments(obj->dict, 0);
+        if (op + 1 < obj->dict.size() && obj->dict[op] == '<' &&
+            obj->dict[op + 1] == '<') {
+          bool found = false;
+          VisitContainerValues(obj->dict, [&](std::string_view v) {
+            if (ap_value_has_any_transp(v, depth + 1, visited)) found = true;
+            return !found;
+          });
+          return found;
         }
         return false;
       };
-      size_t a_vs = 0, a_ve = 0;
-      if (FindTopLevelDictValue(page->dict, "/Annots", &a_vs, &a_ve)) {
-        const std::string_view aval =
-            std::string_view(page->dict).substr(a_vs, a_ve - a_vs);
-        std::vector<std::string_view> annots;
-        auto collect_annot_array = [&](std::string_view arr) {
-          const size_t end = SkipPdfValue(arr, 0);
-          size_t pos = 1;
-          while (pos < end && arr[pos] != ']') {
-            pos = SkipPdfSpacesAndComments(arr, pos);
-            if (pos >= end || arr[pos] == ']') break;
-            const size_t ae = SkipPdfValue(arr, pos);
-            if (ae <= pos) break;
-            annots.push_back(arr.substr(pos, ae - pos));
-            pos = ae;
-          }
-        };
-        const size_t ap0 = SkipPdfSpacesAndComments(aval, 0);
-        if (ap0 < aval.size() && aval[ap0] == '[') {
-          collect_annot_array(aval.substr(ap0));
-        } else {
-          const int a_oid = ParseRefToken(aval.substr(ap0));
-          if (a_oid >= 0) {
-            if (Obj* ao = by_oid(a_oid)) {
-              const size_t ao0 = SkipPdfSpacesAndComments(ao->dict, 0);
-              if (ao0 < ao->dict.size() && ao->dict[ao0] == '[') {
-                collect_annot_array(std::string_view(ao->dict).substr(ao0));
-              }
-            }
-          }
+      std::function<bool(std::string_view, int, std::set<int>*)>
+          ap_value_has_active_transp;
+      ap_value_has_active_transp = [&](std::string_view val, int depth,
+                                       std::set<int>* visited) -> bool {
+        if (depth > 8) return false;
+        const size_t p = SkipPdfSpacesAndComments(val, 0);
+        if (p >= val.size()) return false;
+        if (p + 1 < val.size() && val[p] == '<' && val[p + 1] == '<') {
+          bool found = false;
+          VisitContainerValues(val.substr(p), [&](std::string_view v) {
+            if (ap_value_has_active_transp(v, depth + 1, visited)) found = true;
+            return !found;
+          });
+          return found;
         }
-        for (const std::string_view annot : annots) {
-          const size_t an0 = SkipPdfSpacesAndComments(annot, 0);
-          std::string_view annot_dict = annot;
-          if (an0 < annot.size() && annot[an0] != '<') {
-            const int an_oid = ParseRefToken(annot.substr(an0));
-            if (an_oid < 0) continue;
-            if (!ap_visited.insert(an_oid).second) continue;
-            Obj* ao = by_oid(an_oid);
-            if (ao == nullptr) continue;
-            annot_dict = ao->dict;
-          } else {
-            const int an_oid = -1;
-            (void)an_oid;
-          }
+        const int oid = ParseRefToken(val.substr(p));
+        if (oid < 0) return false;
+        if (!visited->insert(oid).second) return false;
+        Obj* obj = by_oid(oid);
+        if (obj == nullptr) return false;
+        if (DictKeyIsName(obj->dict, "/Subtype", "Form")) {
+          return ap_form_has_active_transp(obj);
+        }
+        const size_t op = SkipPdfSpacesAndComments(obj->dict, 0);
+        if (op + 1 < obj->dict.size() && obj->dict[op] == '<' &&
+            obj->dict[op + 1] == '<') {
+          bool found = false;
+          VisitContainerValues(obj->dict, [&](std::string_view v) {
+            if (ap_value_has_active_transp(v, depth + 1, visited)) found = true;
+            return !found;
+          });
+          return found;
+        }
+        return false;
+      };
+      std::vector<std::string> annot_entries;
+      if (GetPageAnnotationEntries(page->dict, &objs, &annot_entries)) {
+        for (const std::string& entry : annot_entries) {
+          int annot_oid = -1;
+          const std::string annot_dict =
+              ResolvePdfDictValueCopy(entry, &objs, &annot_oid);
+          if (annot_dict.empty()) continue;
           size_t ap_vs = 0, ap_ve = 0;
           if (!FindTopLevelDictValue(annot_dict, "/AP", &ap_vs, &ap_ve)) {
             continue;
           }
-          const std::string_view ap_val = annot_dict.substr(
-              ap_vs, ap_ve - ap_vs);
-          const size_t ap0 = SkipPdfSpacesAndComments(ap_val, 0);
-          std::string_view ap_dict = ap_val.substr(ap0);
-          if (ap0 < ap_val.size() && ap_val[ap0] != '<') {
-            const int ap_oid = ParseRefToken(ap_val.substr(ap0));
-            if (ap_oid < 0) continue;
-            Obj* apo = by_oid(ap_oid);
-            if (apo == nullptr) continue;
-            ap_dict = apo->dict;
-          }
-          bool found = false;
+          const std::string ap_dict = ResolvePdfDictValueCopy(
+              std::string_view(annot_dict).substr(ap_vs, ap_ve - ap_vs),
+              &objs);
+          if (ap_dict.empty()) continue;
+          bool has_spot = false;
+          bool has_rgb = false;
+          bool has_any_transp = false;
+          bool has_active_transp = false;
+          bool has_n = false, has_r = false, has_d = false;
           for (const char* key : {"/N", "/R", "/D"}) {
             size_t vvs = 0, vve = 0;
             if (!FindTopLevelDictValue(ap_dict, key, &vvs, &vve)) continue;
-            if (inspect_ap_value(ap_dict.substr(vvs, vve - vvs), 0)) {
-              found = true;
-              break;
+            const std::string_view val =
+                std::string_view(ap_dict).substr(vvs, vve - vvs);
+            if (std::string(key) == "/N") has_n = true;
+            if (std::string(key) == "/R") has_r = true;
+            if (std::string(key) == "/D") has_d = true;
+            {
+              std::unordered_set<int> visited;
+              if (ScanAnnotAppearanceValueForSpot(val, &objs, &visited, 0,
+                                                  nullptr)) {
+                has_spot = true;
+              }
+            }
+            {
+              std::unordered_set<int> visited;
+              if (ScanAnnotAppearanceValueForDeviceRgb(val, &objs, &visited,
+                                                       0)) {
+                has_rgb = true;
+              }
+            }
+            {
+              std::set<int> visited;
+              if (ap_value_has_any_transp(val, 0, &visited)) {
+                has_any_transp = true;
+              }
+            }
+            {
+              std::set<int> visited;
+              if (ap_value_has_active_transp(val, 0, &visited)) {
+                has_active_transp = true;
+              }
             }
           }
-          if (found) {
+          if (has_any_transp) {
             vectorizable = false;
             page_has_transparency = true;
-            break;
           }
+          const bool convert_spot =
+              spot_policy == SpotPolicy::kConvertToProcess && has_spot;
+          const bool needs_bake =
+              has_active_transp || convert_spot || has_rgb;
+          if (!needs_bake) continue;
+          double flags_num = 0.0;
+          const bool has_flags =
+              TopLevelDictNumber(annot_dict, "/F", &flags_num);
+          const int flags = static_cast<int>(flags_num);
+          const bool printable =
+              has_flags && (flags & 4) != 0 && (flags & (1 | 2 | 32)) == 0;
+          const bool safe_bake =
+              printable && has_n && !has_r && !has_d;
+          if (safe_bake) {
+            baked_annotation_entries.insert(Trim(entry));
+            page_needs_annotation_raster = true;
+            vectorizable = false;
+            continue;
+          }
+          const bool must_fail =
+              has_active_transp || convert_spot;
+          if (must_fail) {
+            return fail_report(
+                "PDF/X-1a cannot safely flatten annotation /AP stream "
+                "containing spot/transparency (non-printing or /R /D "
+                "appearance; ISO 15930-1:2001)");
+          }
+          // DeviceRGB-only annotation that is not printed cannot affect the
+          // print stream; drop its /Annots entry instead of leaking rg/RG.
+          if (!printable && has_rgb) {
+            strip_now_annotation_entries.insert(Trim(entry));
+            continue;
+          }
+          return fail_report(
+              "PDF/X-1a cannot safely flatten annotation /AP stream "
+              "containing DeviceRGB operators (ISO 15930-1:2001 §6.2.2)");
         }
       }
+      if (!strip_now_annotation_entries.empty()) {
+        strip_page_annotations(strip_now_annotation_entries);
+      }
+    }
+
+    const bool page_uses_device_rgb = PageUsesDeviceRgb(page_oid, &objs);
+    if (page_uses_device_rgb) {
+      // Never re-emit parsed page objects while an unparsed Form/Pattern/Annot
+      // stream still carries DeviceRGB; route the whole page through ICC
+      // rasterization instead.
+      vectorizable = false;
     }
 
     // Detect mixed colour spaces among parsed objects before opaque bypass.
@@ -8736,6 +9588,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
         (spot_policy == SpotPolicy::kConvertToProcess) &&
         (has_spot || DocumentContainsSpotColor(&objs));
     if (!page_has_transparency && !must_convert_spots &&
+        !page_uses_device_rgb && !page_needs_annotation_raster &&
         (!vectorizable || has_shading_image || !shadings.empty() ||
          !text_runs.empty() || has_overprint || has_spot || has_stroke ||
          has_curve || has_mixed_spaces || all_objects.empty())) {
@@ -9081,6 +9934,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
               SetFilter(content_objs[k]->dict, /*flate=*/false);
           content_objs[k]->dict = SetLength(content_objs[k]->dict, 0);
         }
+        strip_page_annotations(baked_annotation_entries);
         strip_baked_page_gstates();
         record_page();
         continue;
@@ -9426,6 +10280,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // vector text and disjoint opaque fills/strokes (e.g. pdf-gen pages with
     // table borders, underlines, or background frames outside the dirty box).
     if (has_shading_image && has_bounds && has_page_bounds &&
+        !page_uses_device_rgb && !page_needs_annotation_raster &&
         !text_runs.empty() && !has_text_stroke && shadings.empty() &&
         !group_has_iso_or_knockout(page->dict) &&
         !content_objs.empty()) {
@@ -9707,6 +10562,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // fill/stroke colours (over white).
     bool needs_raster = has_shading_image || has_path_fill ||
                         !shadings.empty() || preserve_force_full_raster ||
+                        page_uses_device_rgb || page_needs_annotation_raster ||
                         (page_has_transparency && (!vectorizable || rgb_blocked_for_x1a));
     std::vector<RewriteResult> results;
     if (!needs_raster) {
@@ -9753,9 +10609,17 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                 SetFilter(content_objs[k]->dict, /*flate=*/false);
             content_objs[k]->dict = SetLength(content_objs[k]->dict, 0);
           }
+          strip_page_annotations(baked_annotation_entries);
           strip_baked_page_gstates();
           record_page();
           continue;
+        }
+        if (page_needs_annotation_raster || page_uses_device_rgb) {
+          return fail_report(
+              page_error.empty()
+                  ? "Rasterization required for annotation appearance / "
+                    "DeviceRGB conversion failed"
+                  : page_error);
         }
       }
       record_page();
@@ -9811,7 +10675,8 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
   };
   prune_unreachable();
   std::string color_space_error;
-  if (!NormalizePdfx1aColorSpaces(&objs, &color_manager, &color_space_error, spot_policy)) {
+  if (!NormalizePdfx1aColorSpaces(&objs, &color_manager, &color_space_error,
+                                   spot_policy, catalog_oid)) {
     return fail_report(color_space_error);
   }
   prune_unreachable();

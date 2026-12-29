@@ -32,6 +32,8 @@ export type DrawBackgroundConfig = {
   color: CMYKColor;
   /** Target OutputIntent colour space (default `'CMYK'`). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   /**
    * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
@@ -154,6 +156,7 @@ export const drawBackground = (
 
     const colorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     if (colorOps === null) return;
 
@@ -202,7 +205,7 @@ export const drawBackground = (
     config.resolvedColor?.kind === 'cmyk'
       ? config.resolvedColor.cmyk
       : config.color;
-  const color = toPdfTargetColor(legacySourceColor, config.targetColorSpace, { allowUnprofiledFallback: true });
+  const color = toPdfTargetColor(legacySourceColor, config.targetColorSpace, { ...(config.allowUnprofiledFallback !== undefined && { allowUnprofiledFallback: config.allowUnprofiledFallback }) });
 
   if (config.shape === 'ellipse') {
     // 타원 채움 경로 — 회전 로컬 프레임은 둥근 경로와 동일하게

@@ -49,6 +49,8 @@ export type DrawLineConfig = {
   color: CMYKColor;
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   /** 선 굵기 (mm) */
   strokeWidth: number;
   /** 선 모양 */
@@ -275,9 +277,11 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
 
   const fillColorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
     targetColorSpace: config.targetColorSpace,
+    allowUnprofiledFallback: config.allowUnprofiledFallback,
   });
   const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
     targetColorSpace: config.targetColorSpace,
+    allowUnprofiledFallback: config.allowUnprofiledFallback,
   });
   if (fillColorOps === null || strokeColorOps === null) return;
 

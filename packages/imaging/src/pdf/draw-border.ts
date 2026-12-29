@@ -76,6 +76,8 @@ export type DrawBorderConfig = {
   color: CMYKColor;
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   /**
    * 프레임 위치·크기 (mm 단위, `PrintPostDataRect`와 동일).
    * `rotation`이 지정되면 `x`/`y`는 변환 적용 원점(T·로컬 (0,0))이고
@@ -183,9 +185,11 @@ export const drawBorder = (
 
     const fillColorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     if (fillColorOps === null || strokeColorOps === null) return;
 
@@ -437,7 +441,7 @@ export const drawBorder = (
       config.resolvedColor?.kind === 'cmyk'
         ? config.resolvedColor.cmyk
         : config.color;
-    const borderColor = toPdfTargetColor(legacySourceColor, config.targetColorSpace, { allowUnprofiledFallback: true });
+    const borderColor = toPdfTargetColor(legacySourceColor, config.targetColorSpace, { ...(config.allowUnprofiledFallback !== undefined && { allowUnprofiledFallback: config.allowUnprofiledFallback }) });
 
     // 회전 존재 (docs/ENGINE.md § 13.3): rect.x/y = 변환 적용 원점(T·로컬 (0,0)).
     if (config.shape === 'ellipse') {

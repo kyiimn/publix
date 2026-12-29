@@ -59,6 +59,8 @@ export type DrawTextDecorationsConfig = {
   decorations: TextDecoration[];
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
@@ -128,7 +130,7 @@ export const drawTextDecorations = (
     if (isLegacy) {
       const legacyColor =
         deco.resolvedColor?.kind === 'cmyk' ? deco.resolvedColor.cmyk : deco.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { ...(config.allowUnprofiledFallback !== undefined && { allowUnprofiledFallback: config.allowUnprofiledFallback }) });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),
@@ -147,6 +149,7 @@ export const drawTextDecorations = (
 
     const fillColorOps = emitFillColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     if (fillColorOps === null) continue;
 

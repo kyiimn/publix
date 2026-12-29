@@ -246,6 +246,45 @@ export class UnsupportedSpotColorSpaceError extends Error {
   }
 }
 
+/**
+ * Explicit error raised when an untagged RGB/HSB/Grayscale spot alternate
+ * colour would otherwise require the unprofiled `srgbToLabD50` approximation.
+ */
+export class UntaggedSpotAlternateError extends Error {
+  readonly colorSpace: number;
+  readonly channelName?: string;
+  constructor(colorSpace: number, channelName?: string) {
+    const name =
+      colorSpace === PhotoshopColorSpace.RGB
+        ? 'RGB'
+        : colorSpace === PhotoshopColorSpace.HSB
+          ? 'HSB'
+          : colorSpace === PhotoshopColorSpace.GRAYSCALE
+            ? 'Grayscale'
+            : `colour space ${colorSpace}`;
+    const nameSuffix =
+      channelName !== undefined && channelName !== ''
+        ? ` for channel "${channelName}"`
+        : '';
+    super(
+      `Untagged ${name} spot alternate colour${nameSuffix} requires an embedded ICC profile or assumeSrgbForUntaggedRgb: true`,
+    );
+    this.name = 'UntaggedSpotAlternateError';
+    this.colorSpace = colorSpace;
+    if (channelName !== undefined) this.channelName = channelName;
+  }
+}
+
+/** Options shared by the PSD/TIFF spot-raster parser entry points. */
+export type ParseSpotRasterOptions = {
+  /**
+   * Explicitly opt into interpreting untagged RGB/HSB/Grayscale spot alternate
+   * colours as sRGB before converting to D50 Lab. Defaults to false
+   * (fail-closed: an embedded ICC profile is required).
+   */
+  assumeSrgbForUntaggedRgb?: boolean;
+};
+
 /* ------------------------------------------------------------------ */
 /* Internal types                                                      */
 /* ------------------------------------------------------------------ */
@@ -466,6 +505,7 @@ const decodeColorComponents = (
   c3: number,
   iccProfile?: Uint8Array,
   channelName?: string,
+  assumeSrgbForUntaggedRgb = false,
 ): SpotAlternateSpec => {
   switch (colorSpace) {
     case PhotoshopColorSpace.CMYK: {
@@ -489,6 +529,9 @@ const decodeColorComponents = (
         g: Math.round((c1 / 65535) * 255),
         b: Math.round((c2 / 65535) * 255),
       };
+      if (iccProfile === undefined && !assumeSrgbForUntaggedRgb) {
+        throw new UntaggedSpotAlternateError(colorSpace, channelName);
+      }
       return {
         model: 'lab',
         lab: iccProfile !== undefined ? transformRgbToLabWithIccSync(rgb, iccProfile) : srgbToLabD50(rgb),
@@ -523,6 +566,9 @@ const decodeColorComponents = (
         g: Math.round((g1 + m) * 255),
         b: Math.round((b1 + m) * 255),
       };
+      if (iccProfile === undefined && !assumeSrgbForUntaggedRgb) {
+        throw new UntaggedSpotAlternateError(colorSpace, channelName);
+      }
       return {
         model: 'lab',
         lab: iccProfile !== undefined ? transformRgbToLabWithIccSync(rgb, iccProfile) : srgbToLabD50(rgb),
@@ -531,6 +577,9 @@ const decodeColorComponents = (
     case PhotoshopColorSpace.GRAYSCALE: {
       // 0..10000 → 8-bit gray, then D50 Lab.
       const g = Math.round((c0 / 10000) * 255);
+      if (iccProfile === undefined && !assumeSrgbForUntaggedRgb) {
+        throw new UntaggedSpotAlternateError(colorSpace, channelName);
+      }
       const lab = iccProfile !== undefined
         ? transformRgbToLabWithIccSync({ r: g, g, b: g }, iccProfile, g)
         : srgbToLabD50({ r: g, g, b: g });
@@ -554,13 +603,14 @@ const readColor10 = (
   label: string,
   iccProfile?: Uint8Array,
   channelName?: string,
+  assumeSrgbForUntaggedRgb = false,
 ): SpotAlternateSpec => {
   const colorSpace = r.u16(`${label} colour space`);
   const c0 = r.u16(`${label} c0`);
   const c1 = r.u16(`${label} c1`);
   const c2 = r.u16(`${label} c2`);
   const c3 = r.u16(`${label} c3`);
-  return decodeColorComponents(colorSpace, c0, c1, c2, c3, iccProfile, channelName);
+  return decodeColorComponents(colorSpace, c0, c1, c2, c3, iccProfile, channelName, assumeSrgbForUntaggedRgb);
 };
 
 /**
@@ -1012,6 +1062,7 @@ const parseAlphaIdentifiers = (data: Uint8Array): number[] => {
 const parseAlternateSpotColors = (
   data: Uint8Array,
   iccProfile?: Uint8Array,
+  assumeSrgbForUntaggedRgb = false,
 ): Array<{ channelId: number; color: SpotAlternateSpec }> => {
   const r = new BinaryReader(data, false);
   r.u16('alternate spot colours version');
@@ -1019,7 +1070,7 @@ const parseAlternateSpotColors = (
   const list: Array<{ channelId: number; color: SpotAlternateSpec }> = [];
   for (let i = 0; i < count; i += 1) {
     const channelId = r.u32('alternate spot channel id');
-    const color = readColor10(r, 'alternate spot colour', iccProfile, `channel ${channelId}`);
+    const color = readColor10(r, 'alternate spot colour', iccProfile, `channel ${channelId}`, assumeSrgbForUntaggedRgb);
     list.push({ channelId, color });
   }
   return list;
@@ -1040,6 +1091,7 @@ const parseAlternateSpotColors = (
 const parseAlternateDuotoneColors = (
   data: Uint8Array,
   iccProfile?: Uint8Array,
+  assumeSrgbForUntaggedRgb = false,
 ): { labs: LabColor[]; specs: Array<SpotAlternateSpec | undefined> } => {
   const r = new BinaryReader(data, false);
   r.u16('alternate duotone colours version');
@@ -1050,7 +1102,7 @@ const parseAlternateDuotoneColors = (
     specs.push(
       raw.colorSpace === 0xffff
         ? undefined
-        : decodeColorComponents(raw.colorSpace, raw.c0, raw.c1, raw.c2, raw.c3, iccProfile, `duotone ${i}`),
+        : decodeColorComponents(raw.colorSpace, raw.c0, raw.c1, raw.c2, raw.c3, iccProfile, `duotone ${i}`, assumeSrgbForUntaggedRgb),
     );
   }
   const labs: LabColor[] = [];
@@ -1091,7 +1143,11 @@ const parseResolutionInfo = (data: Uint8Array): number | undefined => {
  * @returns Structured {@link IrbResources}.
  * @throws {Error} On truncation of any parsed block.
  */
-const parseIrb = (bytes: Uint8Array, fallbackIccProfile?: Uint8Array): IrbResources => {
+const parseIrb = (
+  bytes: Uint8Array,
+  fallbackIccProfile?: Uint8Array,
+  assumeSrgbForUntaggedRgb = false,
+): IrbResources => {
   const blocks = parseIrbBlocks(bytes);
   const result: IrbResources = {
     alphaNames: [],
@@ -1133,10 +1189,10 @@ const parseIrb = (bytes: Uint8Array, fallbackIccProfile?: Uint8Array): IrbResour
         result.alphaIdentifiers = parseAlphaIdentifiers(block.data);
         break;
       case IRB_ID.ALTERNATE_SPOT_COLORS:
-        result.alternateSpotColors = parseAlternateSpotColors(block.data, result.iccProfile);
+        result.alternateSpotColors = parseAlternateSpotColors(block.data, result.iccProfile, assumeSrgbForUntaggedRgb);
         break;
       case IRB_ID.ALTERNATE_DUOTONE_COLORS: {
-        const parsed = parseAlternateDuotoneColors(block.data, result.iccProfile);
+        const parsed = parseAlternateDuotoneColors(block.data, result.iccProfile, assumeSrgbForUntaggedRgb);
         result.alternateDuotoneColors = parsed.labs;
         result.alternateDuotoneColorSpecs = parsed.specs;
         break;
@@ -1159,7 +1215,11 @@ const parseIrb = (bytes: Uint8Array, fallbackIccProfile?: Uint8Array): IrbResour
  * @returns Parsed duotone inks (name, alternate, curve).
  * @throws {Error} On truncation or an unsupported version/ink count.
  */
-const parseDuotoneBlock = (data: Uint8Array, iccProfile?: Uint8Array): ParsedDuotoneInk[] => {
+const parseDuotoneBlock = (
+  data: Uint8Array,
+  iccProfile?: Uint8Array,
+  assumeSrgbForUntaggedRgb = false,
+): ParsedDuotoneInk[] => {
   if (data.length < DUOTONE_BLOCK_SIZE) {
     throw new Error(
       `Duotone color mode data too short: ${data.length} bytes, expected ${DUOTONE_BLOCK_SIZE}`,
@@ -1186,7 +1246,7 @@ const parseDuotoneBlock = (data: Uint8Array, iccProfile?: Uint8Array): ParsedDuo
     inkColors.push(
       colorSpace === 0xffff
         ? undefined
-        : decodeColorComponents(colorSpace, c0, c1, c2, c3, iccProfile, `duotone ink ${i}`),
+        : decodeColorComponents(colorSpace, c0, c1, c2, c3, iccProfile, `duotone ink ${i}`, assumeSrgbForUntaggedRgb),
     );
   }
 
@@ -1351,6 +1411,7 @@ const resolveSpotAlternate = (
   altSpotMap: ReadonlyMap<number, SpotAlternateSpec>,
   iccProfile?: Uint8Array,
   channelName?: string,
+  assumeSrgbForUntaggedRgb = false,
 ): SpotAlternateSpec => {
   if (channelId !== undefined) {
     const alt = altSpotMap.get(channelId);
@@ -1365,6 +1426,7 @@ const resolveSpotAlternate = (
       display.components[3] as number,
       iccProfile,
       channelName,
+      assumeSrgbForUntaggedRgb,
     );
   }
   throw new Error('Spot channel has no alternate colour metadata');
@@ -1385,6 +1447,7 @@ const classifyExtraChannels = (
   hasTransparency: boolean,
   irb: IrbResources,
   colorChannels = 0,
+  assumeSrgbForUntaggedRgb = false,
 ): ChannelClassification => {
   const displayInfo = irb.displayInfoV2.length > 0 ? irb.displayInfoV2 : irb.displayInfoV1;
   const names = irb.unicodeAlphaNames.length > 0 ? irb.unicodeAlphaNames : irb.alphaNames;
@@ -1406,7 +1469,7 @@ const classifyExtraChannels = (
       const spotName = name ?? `Spot ${spots.length + 1}`;
       spots.push({
         spotName,
-        alternate: resolveSpotAlternate(display, channelId, altSpotMap, irb.iccProfile, spotName),
+        alternate: resolveSpotAlternate(display, channelId, altSpotMap, irb.iccProfile, spotName, assumeSrgbForUntaggedRgb),
         solidity: display.opacity / 100,
         extraIndex: i,
       });
@@ -1630,8 +1693,11 @@ const assemblePsdRaster = (
  * // raster.spots[0].spotName === 'PANTONE 185 C'
  * ```
  */
-export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> =>
-  parsePsdSpotRasterBytes(await readFileBytes(inputPath), inputPath);
+export const parsePsdSpotRaster = async (
+  inputPath: string,
+  options?: ParseSpotRasterOptions,
+): Promise<ParsedSpotRaster> =>
+  parsePsdSpotRasterBytes(await readFileBytes(inputPath), inputPath, options);
 
 /**
  * Parse in-memory PSD/PSB bytes into a {@link ParsedSpotRaster}.
@@ -1645,7 +1711,9 @@ export const parsePsdSpotRaster = async (inputPath: string): Promise<ParsedSpotR
 export const parsePsdSpotRasterBytes = (
   data: Uint8Array,
   inputLabel = '<memory>',
+  options?: ParseSpotRasterOptions,
 ): ParsedSpotRaster => {
+  const assumeSrgbForUntaggedRgb = options?.assumeSrgbForUntaggedRgb === true;
   const r = new BinaryReader(data, false);
   const signature = decodeAscii(r.bytes(4, 'PSD signature'));
   if (signature !== '8BPS') {
@@ -1685,9 +1753,11 @@ export const parsePsdSpotRasterBytes = (
   // Image resources (parsed before duotone so the embedded ICC profile is available).
   const irbLen = r.u32('PSD image resources length');
   const irbBytes = r.bytes(irbLen, 'PSD image resources');
-  const irb = parseIrb(irbBytes);
+  const irb = parseIrb(irbBytes, undefined, assumeSrgbForUntaggedRgb);
   const rawDuotoneInks =
-    colorMode === PSD_COLOR_MODE.DUOTONE ? parseDuotoneBlock(colorModeData, irb.iccProfile) : undefined;
+    colorMode === PSD_COLOR_MODE.DUOTONE
+      ? parseDuotoneBlock(colorModeData, irb.iccProfile, assumeSrgbForUntaggedRgb)
+      : undefined;
   const duotoneInks =
     rawDuotoneInks !== undefined ? applyAlternateDuotoneColors(rawDuotoneInks, irb) : undefined;
 
@@ -1711,7 +1781,13 @@ export const parsePsdSpotRasterBytes = (
     throw new Error(`PSD channel count ${channelCount} < colour channels ${colorChannels}`);
   }
   const extraCount = channelCount - colorChannels;
-  const classification = classifyExtraChannels(extraCount, hasTransparency, irb, colorChannels);
+  const classification = classifyExtraChannels(
+    extraCount,
+    hasTransparency,
+    irb,
+    colorChannels,
+    assumeSrgbForUntaggedRgb,
+  );
 
   const planes = decodePsdImageData(
     compression,
@@ -1969,8 +2045,11 @@ const decodePackBitsRow = (src: Uint8Array, start: number, rowBytes: number): Pa
  * const raster = await parseTiffSpotRaster('/data/plate.tif');
  * ```
  */
-export const parseTiffSpotRaster = async (inputPath: string): Promise<ParsedSpotRaster> =>
-  parseTiffSpotRasterBytes(await readFileBytes(inputPath), inputPath);
+export const parseTiffSpotRaster = async (
+  inputPath: string,
+  options?: ParseSpotRasterOptions,
+): Promise<ParsedSpotRaster> =>
+  parseTiffSpotRasterBytes(await readFileBytes(inputPath), inputPath, options);
 
 /**
  * Parse in-memory TIFF bytes into a {@link ParsedSpotRaster}.
@@ -1998,7 +2077,9 @@ const resolveTiffExtraInkName = (
 export const parseTiffSpotRasterBytes = async (
   data: Uint8Array,
   inputLabel = '<memory>',
+  options?: ParseSpotRasterOptions,
 ): Promise<ParsedSpotRaster> => {
+  const assumeSrgbForUntaggedRgb = options?.assumeSrgbForUntaggedRgb === true;
   if (data.length < 8) {
     throw new Error(`TIFF file too short: ${inputLabel}`);
   }
@@ -2091,7 +2172,7 @@ export const parseTiffSpotRasterBytes = async (
     processChannels = 1;
   }
 
-  const irb = parseIrb(irbBytes, tiffIccProfile);
+  const irb = parseIrb(irbBytes, tiffIccProfile, assumeSrgbForUntaggedRgb);
   const extraCount = samplesPerPixel - processChannels;
   if (extraCount < 0) {
     throw new Error(`TIFF samples-per-pixel ${samplesPerPixel} < process channels ${processChannels}`);
@@ -2122,7 +2203,14 @@ export const parseTiffSpotRasterBytes = async (
         alignedIrbNames[i] ??
         resolveTiffExtraInkName(inkNames, processChannels, i) ??
         `Spot ${spotOrdinal + 1}`;
-      const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
+      const alternate = resolveSpotAlternate(
+        display,
+        alignedIds[i],
+        altSpotMap,
+        irb.iccProfile,
+        name,
+        assumeSrgbForUntaggedRgb,
+      );
       spots.push({
         spotName: name,
         alternate,
@@ -2394,15 +2482,18 @@ export const isSpotRasterExtension = (inputPath: string): boolean =>
  * @returns The lossless planar raster.
  * @throws {Error} When the extension is not `.psd`/`.psb`/`.tif`/`.tiff`.
  */
-export const parseSpotRaster = async (input: string | Uint8Array): Promise<ParsedSpotRaster> => {
+export const parseSpotRaster = async (
+  input: string | Uint8Array,
+  options?: ParseSpotRasterOptions,
+): Promise<ParsedSpotRaster> => {
   if (typeof input === 'string') {
-    if (isPsdPath(input)) return parsePsdSpotRaster(input);
-    if (isTiffPath(input)) return parseTiffSpotRaster(input);
+    if (isPsdPath(input)) return parsePsdSpotRaster(input, options);
+    if (isTiffPath(input)) return parseTiffSpotRaster(input, options);
     throw new Error(`Unsupported spot-raster extension: ${input}`);
   }
   const format = detectSpotRasterFormat(input);
-  if (format === 'psd') return parsePsdSpotRasterBytes(input);
-  if (format === 'tiff') return parseTiffSpotRasterBytes(input);
+  if (format === 'psd') return parsePsdSpotRasterBytes(input, '<memory>', options);
+  if (format === 'tiff') return parseTiffSpotRasterBytes(input, '<memory>', options);
   throw new Error('Unrecognized spot-raster buffer signature (expected PSD/PSB or TIFF)');
 };
 
@@ -2452,7 +2543,11 @@ const toPlacedSpotInkInfo = (
  * @returns Metadata summary, or `null` if the header cannot be parsed.
  * @throws This function does not throw (returns `null` on any parse failure).
  */
-const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata | null => {
+const readPsdMetadata = (
+  data: Uint8Array,
+  strict = false,
+  assumeSrgbForUntaggedRgb = false,
+): SpotRasterMetadata | null => {
   try {
     const r = new BinaryReader(data, false);
     if (decodeAscii(r.bytes(4, 'PSD signature')) !== '8BPS') {
@@ -2474,7 +2569,7 @@ const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata |
     const colorModeData = r.bytes(colorModeDataLen, 'PSD colour mode data');
     const irbLen = r.u32('PSD image resources length');
     const irbBytes = r.bytes(irbLen, 'PSD image resources');
-    const irb = parseIrb(irbBytes);
+    const irb = parseIrb(irbBytes, undefined, assumeSrgbForUntaggedRgb);
 
     const isDuotone = colorMode === PSD_COLOR_MODE.DUOTONE;
     const isGrayscaleOrBitmap =
@@ -2490,7 +2585,10 @@ const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata |
     }
 
     if (isDuotone) {
-      const inks = applyAlternateDuotoneColors(parseDuotoneBlock(colorModeData, irb.iccProfile), irb);
+      const inks = applyAlternateDuotoneColors(
+        parseDuotoneBlock(colorModeData, irb.iccProfile, assumeSrgbForUntaggedRgb),
+        irb,
+      );
       return {
         spotChannels: toPlacedSpotInkInfo(
           inks.map((ink) => ({ spotName: ink.spotName, alternate: ink.alternate })),
@@ -2511,7 +2609,13 @@ const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata |
       const colorChannels = psdColorChannelCount(colorMode);
       const extraCount = channelCount - colorChannels;
       if (extraCount >= 0) {
-        const classification = classifyExtraChannels(extraCount, hasTransparency, irb, colorChannels);
+        const classification = classifyExtraChannels(
+          extraCount,
+          hasTransparency,
+          irb,
+          colorChannels,
+          assumeSrgbForUntaggedRgb,
+        );
         spotChannels = toPlacedSpotInkInfo(
           classification.spots.map((s) => ({
             spotName: s.spotName,
@@ -2538,7 +2642,11 @@ const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata |
  * @returns Metadata summary, or `null` if the header cannot be parsed.
  * @throws This function does not throw (returns `null` on any parse failure).
  */
-const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata | null => {
+const readTiffMetadata = (
+  data: Uint8Array,
+  strict = false,
+  assumeSrgbForUntaggedRgb = false,
+): SpotRasterMetadata | null => {
   try {
     if (data.length < 8) {
       if (strict) throw new Error('TIFF file too short');
@@ -2578,7 +2686,11 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
     let spotChannels: PlacedSpotInkInfo[] = [];
     if (photometric === TIFF_PHOTOMETRIC.SEPARATED) {
       const metadataIcc = getBytes(ifd, TIFF_TAG.ICC_PROFILE);
-      const irb = parseIrb(irbBytes, metadataIcc.length > 0 ? metadataIcc : undefined);
+      const irb = parseIrb(
+        irbBytes,
+        metadataIcc.length > 0 ? metadataIcc : undefined,
+        assumeSrgbForUntaggedRgb,
+      );
       const processChannels = inkSet === 1 ? 4 : 0;
       const extraCount = samplesPerPixel - processChannels;
       if (extraCount >= 0) {
@@ -2603,7 +2715,14 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
               alignedNames[i] ??
               resolveTiffExtraInkName(inkNames, processChannels, i) ??
               `Spot ${spotOrdinal + 1}`;
-            const alternate = resolveSpotAlternate(display, alignedIds[i], altSpotMap, irb.iccProfile, name);
+            const alternate = resolveSpotAlternate(
+              display,
+              alignedIds[i],
+              altSpotMap,
+              irb.iccProfile,
+              name,
+              assumeSrgbForUntaggedRgb,
+            );
             spots.push({ spotName: name, alternate, ...(display !== undefined && { solidity: display.opacity / 100 }) });
             spotOrdinal += 1;
           }
@@ -2639,9 +2758,10 @@ const readTiffMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata 
  */
 export const readSpotRasterMetadata = async (
   input: string | Uint8Array,
-  options?: { strict?: boolean },
+  options?: { strict?: boolean; assumeSrgbForUntaggedRgb?: boolean },
 ): Promise<SpotRasterMetadata | null> => {
   const strict = options?.strict === true;
+  const assumeSrgbForUntaggedRgb = options?.assumeSrgbForUntaggedRgb === true;
   if (typeof input === 'string') {
     if (!isSpotRasterExtension(input)) return null;
     let data: Uint8Array;
@@ -2652,12 +2772,12 @@ export const readSpotRasterMetadata = async (
       if (strict) throw error;
       return null;
     }
-    if (isPsdPath(input)) return readPsdMetadata(data, strict);
-    return readTiffMetadata(data, strict);
+    if (isPsdPath(input)) return readPsdMetadata(data, strict, assumeSrgbForUntaggedRgb);
+    return readTiffMetadata(data, strict, assumeSrgbForUntaggedRgb);
   }
   const format = detectSpotRasterFormat(input);
-  if (format === 'psd') return readPsdMetadata(input, strict);
-  if (format === 'tiff') return readTiffMetadata(input, strict);
+  if (format === 'psd') return readPsdMetadata(input, strict, assumeSrgbForUntaggedRgb);
+  if (format === 'tiff') return readTiffMetadata(input, strict, assumeSrgbForUntaggedRgb);
   if (strict) throw new Error('Unrecognized spot-raster buffer signature (expected PSD/PSB or TIFF)');
   return null;
 };

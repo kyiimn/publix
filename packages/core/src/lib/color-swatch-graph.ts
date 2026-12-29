@@ -441,20 +441,12 @@ const validateMixedInkSwatch = (
         );
       }
     } else if (type === 'spot') {
-      const target = getOwnSwatch(set, name);
-      if (
-        SYSTEM_SWATCH_SPEC_BY_NAME.has(name) ||
-        target === undefined ||
-        isLegacyCmykColor(target) ||
-        target.kind !== 'base' ||
-        target.colorType !== 'spot' ||
-        target.systemRole !== undefined
-      ) {
+      if (!isValidMixedInkSpotComponent(set, name)) {
         pushIssue(
           issues,
           'invalid-mixed-component-ref',
           swatchName,
-          `Spot component "${name}" must reference a non-system spot base swatch`,
+          `Spot component "${name}" must reference a non-system spot base or spot tint swatch`,
           name,
         );
       } else {

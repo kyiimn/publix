@@ -215,6 +215,9 @@ describe('rules — ExtGState·스트림·인라인 이미지', () => {
     expect(evaluateStreamRules(stream({ Filter: name('FlateDecode') }), 'a')).toEqual([]);
     expect(evaluateStreamRules(stream({ Filter: name('LZWDecode') }), 'a').some((v) => v.ruleId === 'R-FILTER')).toBe(true);
     expect(evaluateStreamRules(stream({ Filter: name('JPXDecode') }), 'a').some((v) => v.ruleId === 'R-FILTER')).toBe(true);
+    const jpxImage = stream({ Subtype: name('Image'), Filter: name('JPXDecode') });
+    expect(evaluateStreamRules(jpxImage, 'a', { profile: 'pdfx4' }).some((v) => v.ruleId === 'R-FILTER')).toBe(true);
+    expect(evaluateStreamRules(jpxImage, 'a', { profile: 'pdfx4', allowJpxDecode: true })).toEqual([]);
     expect(evaluateStreamRules(stream({ Filter: name('BogusDecode') }), 'a').some((v) => v.ruleId === 'R-FILTER')).toBe(true);
     expect(evaluateStreamRules(stream({ Subtype: name('Bogus') }), 'a', { resourceKind: 'xobject' }).some((v) => v.ruleId === 'R-XOBJECT')).toBe(true);
     expect(evaluateStreamRules(stream({ Subtype: name('Form'), OPI: dict({}) }), 'a', { resourceKind: 'xobject' }).some((v) => v.ruleId === 'R-XOBJECT')).toBe(true);

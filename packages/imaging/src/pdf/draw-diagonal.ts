@@ -63,6 +63,8 @@ export type DrawDiagonalsConfig = {
   diagonals: TableDiagonal[];
   /** Target OutputIntent colour space (default 'CMYK'). */
   targetColorSpace?: PdfColorTargetSpace;
+  /** Explicit legacy unprofiled Gray/RGB fallback opt-in (non-PDF/X callers only). */
+  allowUnprofiledFallback?: boolean;
   /** 유효 누적 회전 각도 (도, `[-180, 180)`). `undefined` = 회전 없음. */
   rotation?: number;
   /** 객체 불투명도 (0~1). 생략 또는 1이면 불투명 */
@@ -129,7 +131,7 @@ export const drawDiagonals = (
     if (isLegacy) {
       const legacyColor =
         diag.resolvedColor?.kind === 'cmyk' ? diag.resolvedColor.cmyk : diag.color;
-      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { allowUnprofiledFallback: true });
+      const color = toPdfTargetColor(legacyColor, config.targetColorSpace, { ...(config.allowUnprofiledFallback !== undefined && { allowUnprofiledFallback: config.allowUnprofiledFallback }) });
       if (rotated) {
         page.pushOperators(
           pushGraphicsState(),
@@ -159,6 +161,7 @@ export const drawDiagonals = (
 
     const strokeColorOps = emitStrokeColorOps(page, resolved, config.colorRegistry, {
       targetColorSpace: config.targetColorSpace,
+      allowUnprofiledFallback: config.allowUnprofiledFallback,
     });
     if (strokeColorOps === null) continue;
 

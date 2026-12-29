@@ -624,3 +624,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | WU-11.1-02 (`P11.1-02`) | ✅ | `document-normalize.ts` 상속 style 레이어에서 finite `>=100` tint override를 100으로 보존. `document-normalize-ink.test.ts`에 colorTint 150 보존 테스트 추가. |
 | 검증 | ✅ | DOM-free exit 0, layout tsc 0, **130 files / 1,418 tests PASS**. |
 | Git | ✅ | 서브모듈 커밋 `762605c`; 메인 저장소 후속 커밋에 포인터 갱신. |
+
+### 6.11.15 별색 패치 12 로그 — 2026-12-29 (WU-12-13 / WU-12-15 / WU-12-16)
+
+> **기준선:** 서브모듈 `762605c` → 최종 `18b4b3a` (`Patch 12: unify mixed-ink missing components, harden ink normalization, and type master textStyle`).
+
+| WU/항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-12-13 (`P12-13`) | ✅ | `color-resolver.ts` `_resolveCmyk`/`_resolveRgb`가 `_resolveMixedInkPrintSpec`과 동일하게 누락·무효 spot 성분을 `continue`로 skip(유령 K100 제거). 유효 성분 0개 시 CMYK `{0,0,0,0}`·RGB `#FFFFFF`·Print `none` 일관. 누락 spot + 유효 process/spot 성분 3자 일치 테스트 추가, 기존 fallback 기대값 계약 갱신. |
+| WU-12-14 (`P12-14`, core 연계) | ✅ | core `validateMixedInkSwatch`와 `isValidMixedInkSpotComponent`/layout `ColorResolver` 계약 일치 확인; core 테스트 추가. |
+| WU-12-15 (`P12-15`) | ✅ | `document-normalize.ts` `normalizeInkManager` 필드별 타입·범위·enum 엄격 정규화(boolean flags, `defaultOverprintMode 0|1`, `convertToProcess`, 양의 정수 `printingOrder`, `inkType` 허용 리터럴, finite `solidity` [0,1] clamp; NaN/Infinity/string drop). 비정상 입력 테스트 추가. |
+| WU-12-16 (`P12-16`) | ✅ | `color-conversion.ts` `cmykToRgb` `Number.isFinite` guard. `color-references.ts` inkManager remap Pass 2 source key 사전순 정렬(생존 키 우선 → remapped 키 알파벳 첫 항목 승리) 및 JSDoc·테스트. `MasterPageData.textStyle?: Partial<TextStyle>`정식 선언, `as unknown as` 캐스트 제거, `normalizeMasters` 보존·정규화. |
+| DOM-Free | ✅ | `node packages/layout-element/scripts/verify-engine-dom-free.mjs` exit 0 |
+| 전체 검증 | ✅ | layout tsc 0, **130 files / 1,423 tests PASS**; core tsc 0, **14 files / 104 tests PASS** |
+| Git | ✅ | 서브모듈 단독 커밋 `18b4b3a`; 메인 저장소는 서브모듈 포인터를 후속 커밋으로 갱신. |

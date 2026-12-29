@@ -164,6 +164,7 @@ describe('pdfx1a rules — R-X1A-CATALOG', () => {
     expect(ruleIds(evaluateX1aCatalog(dict({ Version: name('1.3') }), 'a'))).not.toContain('R-X1A-CATALOG');
     expect(ruleIds(evaluateX1aCatalog(dict({ Names: dict({ JavaScript: name('X') }) }), 'a'))).toContain('R-X1A-CATALOG');
     expect(ruleIds(evaluateX1aCatalog(dict({ Names: dict({ AlternatePresentations: name('X') }) }), 'a'))).toContain('R-X1A-CATALOG');
+    expect(ruleIds(evaluateX1aCatalog(dict({ Names: dict({ EmbeddedFiles: name('X') }) }), 'a'))).toContain('R-X1A-CATALOG');
   });
 });
 

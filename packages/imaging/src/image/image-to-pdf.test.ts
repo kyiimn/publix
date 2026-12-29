@@ -207,9 +207,14 @@ describe('image-to-pdf — Ghostscript probe/PDF-X-4 인자와 임시 ICC', () =
     expect(preserve).toContain('-dEPSCrop');
 
     const preserveJpx = buildGhostscriptPdfx4Args({
-      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', jpxPolicy: 'preserve',
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',
+      jpxPolicy: 'preserve', allowJpxDecode: true,
     });
     expect(preserveJpx).toContain('-dPassThroughJPXImages=true');
+    expect(() => buildGhostscriptPdfx4Args({
+      inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc',
+      jpxPolicy: 'preserve',
+    })).toThrow(/requires allowJpxDecode: true in PDF\/X-4 validation/);
     expect(buildGhostscriptPdfx4Args({
       inputPath: '/in.pdf', outputPath: '/out.pdf', outputIccPath: '/tmp/out.icc', jpxPolicy: 'reencode',
     })).toContain('-dPassThroughJPXImages=false');
@@ -772,7 +777,7 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
     expect((warning?.[1] as Record<string, unknown>).assumeSrgbForUntaggedRgb).toBe(true);
   });
 
-  it('untagged RGB + assumeSrgbForUntaggedRgb=false(기본값)이면 기존 -colorspace CMYK 폴백을 유지한다', async () => {
+  it('untagged RGB + assumeSrgbForUntaggedRgb=false(기본값)이면 PDF/X 모드에서 Fail-Closed한다', async () => {
     const outPath = join(testOutDir, 'untagged-rgb-fallback.pdf');
     mocks.impl = async (command, args) => {
       if (command === 'magick' && args[0] === 'identify') {
@@ -781,22 +786,11 @@ describe('PR-01: standard sRGB ICC profile & assumeSrgbForUntaggedRgb', () => {
       await writeMockOutput(command, args);
       return { stdout: '', stderr: '' };
     };
-    await convertImageToPdf('/in.tif', outPath, 300, {
+    await expect(convertImageToPdf('/in.tif', outPath, 300, {
       pdfx4: { outputIntentProfileId: OUTPUT_INTENT_ID, outputIntentIccProfile: ICC_BYTES },
-    });
+    })).rejects.toThrow(/Unprofiled RGB raster image cannot be converted in PDF\/X mode/);
     const convertCall = mocks.calls.find((call) => call.command === 'magick' && call.args.includes('-compress'));
-    expect(convertCall?.args).toContain('-colorspace');
-    expect(convertCall?.args).toContain('CMYK');
-    expect(convertCall?.args).toContain('+profile');
-    expect(convertCall?.args).toContain('xmp');
-    expect(convertCall?.args).not.toContain('icc,icm');
-    expect(convertCall?.args).not.toContain('-profile');
-    const warning = mocks.warnCalls.find((call) =>
-      (call[1] as Record<string, unknown> | undefined)?.code === 'R-ARTWORK-UNTAGGED-RGB'
-    );
-    expect(warning).toBeDefined();
-    expect(String(warning?.[0])).toContain('falling back to naive');
-    expect((warning?.[1] as Record<string, unknown>).assumeSrgbForUntaggedRgb).toBe(false);
+    expect(convertCall).toBeUndefined();
   });
 });
 

@@ -53,6 +53,8 @@ type OverlayConfig = {
   colorizeColorSpec?: PrintColorSpec;
   /** Target PDF spot-colour profile (`'pdfx1a'` omits PDF 1.6 `/NChannel`·`/Process`·`/MixingHints`). */
   profile?: 'pdfx4' | 'pdfx1a';
+  /** Defer PDF/X-1a colourized alpha `/SMask` flattening to downstream flattenPdf. */
+  allowDeferredX1aFlatten?: boolean;
 };
 
 /**
@@ -104,6 +106,7 @@ export const overlayImageOnPdf = async (config: OverlayConfig): Promise<void> =>
       ...(config.inkPlan !== undefined && { inkPlan: config.inkPlan }),
       ...(config.colorizeColorSpec !== undefined && { colorizeColorSpec: config.colorizeColorSpec }),
       ...(config.profile !== undefined && { profile: config.profile }),
+      ...(config.allowDeferredX1aFlatten === true && { allowDeferredX1aFlatten: true }),
     });
 
     const snippetBuffer = await readFile(snippetPath);

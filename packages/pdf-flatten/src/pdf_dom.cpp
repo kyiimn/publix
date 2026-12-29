@@ -103,7 +103,8 @@ bool HasExtGStateKeys(QPDFObjectHandle dict) {
   if (!dict.isDictionary()) return false;
   bool saw_signature = false;
   for (const char* key : {"/BM", "/ca", "/CA", "/SMask", "/TR", "/TR2",
-                          "/TK", "/AIS", "/OP", "/op", "/OPM"}) {
+                          "/HT", "/RI", "/HTP", "/TK", "/AIS", "/OP", "/op",
+                          "/OPM"}) {
     if (!dict.hasKey(key)) continue;
     QPDFObjectHandle v = dict.getKey(key);
     // A resource map (e.g. `/ExtGState << /ca 12 0 R >>`) has dictionary
@@ -111,7 +112,7 @@ bool HasExtGStateKeys(QPDFObjectHandle dict) {
     // types do not match the ExtGState key signatures.
     if (v.isDictionary()) {
       if (std::string(key) == "/SMask" || std::string(key) == "/TR" ||
-          std::string(key) == "/TR2") {
+          std::string(key) == "/TR2" || std::string(key) == "/HT") {
         saw_signature = true;
         continue;
       }
@@ -129,6 +130,12 @@ bool HasExtGStateKeys(QPDFObjectHandle dict) {
       matches = v.isName() || v.isDictionary();
     } else if (k == "/TR" || k == "/TR2") {
       matches = v.isName() || v.isArray() || v.isDictionary();
+    } else if (k == "/HT") {
+      matches = v.isName() || v.isDictionary() || v.isStream();
+    } else if (k == "/RI") {
+      matches = v.isName();
+    } else if (k == "/HTP") {
+      matches = v.isArray();
     }
     if (!matches) return false;
     saw_signature = true;

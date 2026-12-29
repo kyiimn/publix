@@ -182,6 +182,8 @@ export type WalkPdfOptions = {
    * Default `false` (strict mode: zero annotations allowed).
    */
   allowNonPrintingAnnots?: boolean;
+  /** Explicit opt-in for JPXDecode image streams in PDF/X-4 validation (§6.27). Default false. */
+  allowJpxDecode?: boolean;
 };
 
 type WalkState = {
@@ -196,6 +198,7 @@ type WalkState = {
   jpxImages: JpxImageInfo[];
   spotRegistry: SpotColorRegistryState;
   outputIntentProfileId?: string;
+  allowJpxDecode: boolean;
   outputIntentColorSpace: string;
   outputIntentConformance?: string;
   spotColorPolicy: SpotColorPolicy;
@@ -798,6 +801,7 @@ const runStreamRules = async (
       ...options,
       profile: ws.profile,
       pdfx1aVersion: ws.pdfx1aVersion,
+      allowJpxDecode: ws.allowJpxDecode,
     }));
   } catch (error) {
     reportError(ws, 'R-FILTER', `Cannot resolve stream /Filter: ${formatErrorMessage(error, String(error))}`, location);
@@ -3601,6 +3605,7 @@ const buildScope = async (
           resourceKind: 'xobject',
           profile: ws.profile,
           pdfx1aVersion: ws.pdfx1aVersion,
+          allowJpxDecode: ws.allowJpxDecode,
         }));
       }
       if (ws.profile === 'pdfx1a') {
@@ -3773,6 +3778,7 @@ const buildScope = async (
                 resourceKind: 'xobject',
                 profile: ws.profile,
                 pdfx1aVersion: ws.pdfx1aVersion,
+                allowJpxDecode: ws.allowJpxDecode,
               }));
             }
             const nestedSmask = smaskHeader.entries.get('SMask');
@@ -3848,6 +3854,7 @@ const buildScope = async (
                 resourceKind: 'xobject',
                 profile: ws.profile,
                 pdfx1aVersion: ws.pdfx1aVersion,
+                allowJpxDecode: ws.allowJpxDecode,
               }));
               const maskImageMask = maskHeader.entries.get('ImageMask');
               if (maskImageMask?.kind !== 'boolean' || !maskImageMask.value) {
@@ -4777,6 +4784,7 @@ const processFormStream = async (
         resourceKind: 'xobject',
         profile: ws.profile,
         pdfx1aVersion: ws.pdfx1aVersion,
+        allowJpxDecode: ws.allowJpxDecode,
       }));
     }
     await executeScopedContentStream(ws, form, scope, parentScope, location, inheritedGState, inheritedQDepth);
@@ -6362,6 +6370,7 @@ export const walkPdfDocument = async (
     undetermined: [],
     artworkDeviceColorSpaces: [],
     jpxImages: [],
+    allowJpxDecode: options.allowJpxDecode === true,
     spotRegistry: createSpotColorRegistry(),
     ...(options.outputIntentProfileId !== undefined && { outputIntentProfileId: options.outputIntentProfileId }),
     outputIntentColorSpace: options.outputIntentColorSpace ?? 'DeviceCMYK',

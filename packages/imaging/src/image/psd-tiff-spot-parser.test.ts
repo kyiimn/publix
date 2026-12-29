@@ -718,7 +718,7 @@ describe('parsePsdSpotRaster', () => {
       imageData: [0, 0, 0, 0],
     });
     await withFixture('hsb-spot', 'psd', psd, async (p) => {
-      const raster = await parsePsdSpotRaster(p);
+      const raster = await parsePsdSpotRaster(p, { assumeSrgbForUntaggedRgb: true });
       expect(raster.spots[0]?.alternate).toEqual({
         model: 'lab',
         lab: srgbToLabD50({ r: 255, g: 0, b: 0 }),
@@ -1571,4 +1571,52 @@ describe('PSD/TIFF embedded ICC and Book Color diagnostics (WU-10-10)', () => {
       }
     });
   });
+});
+
+describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
+  const buildUntaggedSpotPsd = (
+    colorSpace: number,
+    components: [number, number, number, number],
+  ): Uint8Array => buildPsd({
+    width: 1,
+    height: 1,
+    channels: 4,
+    depth: 8,
+    colorMode: 3,
+    irbBlocks: [
+      ...irbBlock(0x0435, displayInfoV2([{
+        colorSpace,
+        c: components,
+        opacity: 100,
+        kind: 2,
+      }])),
+      ...irbBlock(0x0415, unicodeNames(['UntaggedSpot'])),
+    ],
+    compression: 0,
+    imageData: [0, 0, 0, 0],
+  });
+
+  it.each([
+    ['RGB', 0, [65535, 0, 0, 0] as [number, number, number, number], { r: 255, g: 0, b: 0 }],
+    ['HSB', 1, [0, 65535, 65535, 0] as [number, number, number, number], { r: 255, g: 0, b: 0 }],
+    ['Grayscale', 8, [10000, 0, 0, 0] as [number, number, number, number], { r: 255, g: 255, b: 255 }],
+  ])(
+    'rejects untagged %s alternate by default and converts only with explicit opt-in',
+    async (_label, colorSpace, components, rgb) => {
+      const psd = buildUntaggedSpotPsd(colorSpace, components);
+      expect(() => parsePsdSpotRasterBytes(psd)).toThrow(/assumeSrgbForUntaggedRgb|embedded ICC/);
+      expect(() => parsePsdSpotRasterBytes(psd, '<memory>', { assumeSrgbForUntaggedRgb: true }))
+        .not.toThrow();
+      const raster = parsePsdSpotRasterBytes(psd, '<memory>', { assumeSrgbForUntaggedRgb: true });
+      expect(raster.spots[0]?.alternate).toEqual({
+        model: 'lab',
+        lab: srgbToLabD50(rgb),
+      });
+      await withFixture(`untagged-${colorSpace}`, 'psd', psd, async (p) => {
+        await expect(parsePsdSpotRaster(p)).rejects.toThrow(/assumeSrgbForUntaggedRgb|embedded ICC/);
+        const viaOptIn = await parsePsdSpotRaster(p, { assumeSrgbForUntaggedRgb: true });
+        expect(viaOptIn.spots[0]?.alternate).toEqual({ model: 'lab', lab: srgbToLabD50(rgb) });
+      });
+    },
+  );
 });

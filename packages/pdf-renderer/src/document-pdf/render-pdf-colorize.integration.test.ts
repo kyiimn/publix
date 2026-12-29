@@ -12,6 +12,9 @@ import { renderPdf } from './render-pdf.js';
 import { validatePdfx4 } from './pdfx4/validate-pdfx4.js';
 import { validatePdfx1a } from './pdfx1a/validate-pdfx1a.js';
 import { resolveFlattenPdfBin } from './flatten-pdf.js';
+import { getIccProfileId } from '@publix/imaging';
+import { imageToPdfSnippet } from './image-to-pdf-snippet.js';
+import { resolveInkPlan } from './ink-plan/index.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ICC_DIR = resolve(__dirname, '../../../../apps/cts/pdf-gen/icc');
@@ -475,6 +478,86 @@ describe.skipIf(!hasGs || !hasMagick)('renderPdf — 그레이스케일·1비트
 
     const doc = await PDFDocument.load(await readFile(finalPdfPath));
     expect(collectSeparationNames(doc)).not.toContain('PANTONE 185 C');
+  });
+  it('컬러라이즈 스니펫 pdfx1a 단독 /SMask는 Fail-Closed이고 허용 옵션에서만 생성되며 pdfx4는 lint를 통과한다 (WU-12-09)', async () => {
+    const outputDir = await makeOutputDir('colorize-snippet-guard-');
+    const tiffPath = join(outputDir, 'gray-alpha.tif');
+    await writeFile(tiffPath, buildGrayAlphaTiff());
+    const spotSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'PANTONE 185 C',
+      tint: 100,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    };
+    const imageItem: PrintPostData<ImageData> = {
+      rect: { x: 0, y: 0, width: PAGE_SIZE_MM, height: PAGE_SIZE_MM },
+      colorizeColorSpec: spotSpec,
+      data: {
+        type: 'image',
+        id: 'gray-alpha',
+        dpi: 300,
+        url: '',
+        x: 0,
+        y: 0,
+        width: PAGE_SIZE_MM,
+        height: PAGE_SIZE_MM,
+      },
+    };
+    const inkPlan = await resolveInkPlan({
+      pages: [[imageItem]],
+      spotColorPolicy: 'preserve',
+      pdfStandard: 'PDFX1A',
+    });
+    const input = {
+      pageWidthMm: PAGE_SIZE_MM,
+      pageHeightMm: PAGE_SIZE_MM,
+      imageX: 0,
+      imageY: 0,
+      imageWidth: PAGE_SIZE_MM,
+      imageHeight: PAGE_SIZE_MM,
+    };
+    await expect(imageToPdfSnippet(tiffPath, input, {
+      inkPlan,
+      colorizeColorSpec: spotSpec,
+      profile: 'pdfx1a',
+    })).rejects.toThrow(/require.*allowDeferredX1aFlatten|allowDeferredX1aFlatten/);
+    const x1aPath = await imageToPdfSnippet(tiffPath, input, {
+      inkPlan,
+      colorizeColorSpec: spotSpec,
+      profile: 'pdfx1a',
+      allowDeferredX1aFlatten: true,
+    });
+    expect(existsSync(x1aPath)).toBe(true);
+    // A pdfx4 colorized alpha snippet is not a valid standalone PDF/X-4
+    // artwork page (missing page /Group /CS for /SMask), so lint must reject it.
+    await expect(imageToPdfSnippet(tiffPath, input, {
+      inkPlan,
+      colorizeColorSpec: spotSpec,
+      profile: 'pdfx4',
+      artwork: {
+        pdfx4: {
+          outputIntentProfileId: '',
+          outputIntentIccProfile: new Uint8Array(),
+          spotColorPolicy: 'preserve',
+        },
+      },
+    })).rejects.toThrow(/R-TRANSPARENCY-GROUP|R-GROUP/);
+    const opaqueTiffPath = join(outputDir, 'gray8.tif');
+    await writeFile(opaqueTiffPath, buildGrayTiff());
+    const intent = await loadPdfx4OutputIntent({ presetId: 'fogra39', iccDir: ICC_DIR });
+    const x4Path = await imageToPdfSnippet(opaqueTiffPath, input, {
+      inkPlan,
+      colorizeColorSpec: spotSpec,
+      profile: 'pdfx4',
+      artwork: {
+        pdfx4: {
+          outputIntentProfileId: getIccProfileId(intent.iccProfile),
+          outputIntentIccProfile: intent.iccProfile,
+          spotColorPolicy: 'preserve',
+        },
+      },
+    });
+    expect(existsSync(x4Path)).toBe(true);
   });
 });
 
