@@ -1598,7 +1598,110 @@ def main() -> int:
             f"(px={page2_px}, plate_extrema={extrema42})"
         )
 
-    print("ALL 42 AUDIT-FIX REGRESSION CHECKS PASSED")
+        # 43. WU-10.1-07/08 (DEF-10.1-C1/C2): convert-to-process must rasterize
+        #     opaque spot Shading and leave no /Separation or spot name behind.
+        pdf43 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /Shading << /Sh1 5 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(b"/Sh1 sh"),
+            b"<< /ShadingType 2 /ColorSpace [/Separation /SpotSh /DeviceCMYK 6 0 R] "
+            b"/Coords [0 0 200 200] /Function 7 0 R >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+        ])
+        r43, out43 = run_flatten(
+            bin_path, tmp, "p101_shading_spot_convert", pdf43,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r43.returncode == 0, f"WU-10.1-07 Shading spot flatten failed: {r43.stderr}"
+        q43 = to_qdf(tmp, "p101_shading_spot_convert", out43)
+        assert b"/Separation" not in q43 and b"SpotSh" not in q43, (
+            "WU-10.1-07: Shading spot remained after convert-to-process"
+        )
+        assert_x1a_clean("p101_shading_spot_convert", q43)
+        print("PASS [43/46] WU-10.1-07: spot Shading convert-to-process rasterized cleanly")
+
+        # 44. WU-10.1-08: /Indexed wrapping a /Separation resource entry.
+        pdf44 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /ColorSpace << /CS1 [/Indexed [/Separation /SpotIdx /DeviceCMYK 5 0 R] 1 <00FF>] >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(b"/CS1 cs 0 scn 20 20 60 60 re f"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r44, out44 = run_flatten(
+            bin_path, tmp, "p101_indexed_spot_convert", pdf44,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r44.returncode == 0, f"WU-10.1-08 Indexed spot flatten failed: {r44.stderr}"
+        q44 = to_qdf(tmp, "p101_indexed_spot_convert", out44)
+        assert b"/Separation" not in q44 and b"SpotIdx" not in q44, (
+            "WU-10.1-08: /Indexed-wrapped spot remained after convert-to-process"
+        )
+        assert_x1a_clean("p101_indexed_spot_convert", q44)
+        print("PASS [44/46] WU-10.1-08: /Indexed-wrapped spot removed under convert-to-process")
+
+        # 45. WU-10.1-08: /Pattern wrapping a /Separation resource entry.
+        pdf45 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /ColorSpace << /CS1 [/Pattern [/Separation /SpotPat /DeviceCMYK 5 0 R]] >> >> "
+            b"/Contents 4 0 R >>",
+            stream_obj(b"/CS1 cs 0.5 scn 20 20 60 60 re f"),
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+        ])
+        r45, out45 = run_flatten(
+            bin_path, tmp, "p101_pattern_spot_convert", pdf45,
+            extra_args=["--spot-policy", "convert-to-process"],
+        )
+        assert r45.returncode == 0, f"WU-10.1-08 Pattern spot flatten failed: {r45.stderr}"
+        q45 = to_qdf(tmp, "p101_pattern_spot_convert", out45)
+        assert b"/Separation" not in q45 and b"SpotPat" not in q45, (
+            "WU-10.1-08: /Pattern-wrapped spot remained after convert-to-process"
+        )
+        assert_x1a_clean("p101_pattern_spot_convert", q45)
+        print("PASS [45/46] WU-10.1-08: /Pattern-wrapped spot removed under convert-to-process")
+
+        # 46. WU-10.1-12 (DEF-10.1-M4): preserve-mode non-separable blend spot
+        #     object is locally N-channel rasterized while disjoint opaque spot
+        #     stays vector; both spot names remain in the output.
+        s46 = (
+            b"q /CS1 cs 1 scn 20 20 60 60 re f Q\n"
+            b"q /GS2 gs /CS2 cs 1 scn 120 20 60 60 re f Q\n"
+        )
+        pdf46 = build_pdf([
+            b"<< /Type /Catalog /Pages 2 0 R >>",
+            b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            b"/Resources << /ColorSpace << /CS1 5 0 R /CS2 6 0 R >> "
+            b"/ExtGState << /GS2 7 0 R >> >> /Contents 4 0 R >>",
+            stream_obj(s46),
+            b"[/Separation /PANTONE#20185#20C /DeviceCMYK 8 0 R]",
+            b"[/Separation /PANTONE#20300#20C /DeviceCMYK 9 0 R]",
+            b"<< /Type /ExtGState /BM /Hue >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 1 0.8 0] /N 1 >>",
+            b"<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 0 0 0] /N 1 >>",
+        ])
+        r46, out46 = run_flatten(
+            bin_path, tmp, "p101_preserve_nonsep_spot", pdf46,
+            extra_args=["--spot-policy", "preserve"],
+        )
+        assert r46.returncode == 0, f"WU-10.1-12 nonsep preserve flatten failed: {r46.stderr}"
+        q46 = to_qdf(tmp, "p101_preserve_nonsep_spot", out46)
+        assert b"/PANTONE#20185#20C" in q46 and b"/PANTONE#20300#20C" in q46, (
+            "WU-10.1-12: one or both spot plates were downgraded under preserve"
+        )
+        assert b"/DeviceN" in q46 and b"/Separation" in q46, (
+            "WU-10.1-12: expected local N-channel raster + vector spot preservation"
+        )
+        print("PASS [46/46] WU-10.1-12: preserve-mode non-separable spot locally isolated")
+
+    print("ALL 46 AUDIT-FIX REGRESSION CHECKS PASSED")
     return 0
 
 

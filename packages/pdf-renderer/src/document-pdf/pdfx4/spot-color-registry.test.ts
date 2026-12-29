@@ -921,11 +921,43 @@ describe('spot-color-registry — ISO 32000-1 Table 72 Process Components (WU-10
     expect(grayBad.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/DeviceGray'))).toBe(true);
     const rgbBad = checkDeviceNColorSpace(createSpotColorRegistry(), {
       names: ['Red'],
-      attributes: dict({ Process: dict({ ColorSpace: name('DeviceRGB'), Components: { kind: 'array', items: [name('Red'), name('Green'), name('Black')] } }) }),
+      attributes: dict({ Process: dict({ ColorSpace: name('DeviceRGB'), Components: { kind: 'array', items: [name('Red'), name('Green')] } }) }),
       alternateSpace: name('DeviceCMYK'),
       location: 'rgb-bad',
       evaluateProcessColorSpace: acceptProcessSpace,
     });
     expect(rgbBad.some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('/DeviceRGB'))).toBe(true);
+  });
+
+  it('WU-10.1-06: allows third-party custom process names and rejects wrong counts/reordered standard names', () => {
+    const mk = (components: string[], names: string[] = ['ProcessC', 'SpotA']) => checkDeviceNColorSpace(
+      createSpotColorRegistry(),
+      {
+        names,
+        attributes: dict({
+          Colorants: dict({
+            SpotA: { kind: 'array', items: [name('Separation'), name('SpotA'), name('DeviceCMYK'), fn(1)] },
+          }),
+          Process: dict({
+            ColorSpace: name('DeviceCMYK'),
+            Components: { kind: 'array', items: components.map((v) => name(v)) },
+          }),
+        }),
+        alternateSpace: name('DeviceCMYK'),
+        location: 'custom-process',
+      },
+    );
+
+    expect(mk(['ProcessC', 'ProcessM', 'ProcessY', 'ProcessK'])).toEqual([]);
+    expect(mk(['Cyan']).some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('Table 72'))).toBe(true);
+    expect(
+      mk(['Black', 'Yellow', 'Magenta', 'Cyan'], ['Cyan', 'SpotA'])
+        .some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('[/Cyan /Magenta /Yellow /Black]')),
+    ).toBe(true);
+    // A process name appearing in DeviceN /Names must exist in /Components.
+    expect(
+      mk(['ProcessC', 'ProcessM', 'ProcessY', 'ProcessK'], ['Cyan', 'SpotA'])
+        .some((v) => v.ruleId === 'R-CS-DEVICEN' && v.message.includes('missing process colorant "Cyan"')),
+    ).toBe(true);
   });
 });

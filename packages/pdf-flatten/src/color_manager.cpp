@@ -161,7 +161,6 @@ bool ColorManager::CalGrayToCmyk(double gray, double gamma, const double wp[3],
 bool ColorManager::CalRgbToCmyk(const double rgb[3], const double gamma[3],
                                 const double matrix[9], const double wp[3],
                                 std::array<double, 4>* out) const {
-  (void)wp;
   if (out == nullptr || cmyk_profile_ == nullptr || rgb == nullptr ||
       gamma == nullptr || matrix == nullptr) {
     return false;
@@ -176,12 +175,20 @@ bool ColorManager::CalRgbToCmyk(const double rgb[3], const double gamma[3],
     linear[i] = std::pow(clamp01(rgb[i]), g);
   }
   // PDF CalRGB /Matrix is [XA YA ZA XB YB ZB XC YC ZC] with X = XA*A + XB*B +
-  // XC*C (the first three entries are the A/red column).
-  const double xyz[3] = {
-      clamp01(matrix[0] * linear[0] + matrix[3] * linear[1] + matrix[6] * linear[2]),
-      clamp01(matrix[1] * linear[0] + matrix[4] * linear[1] + matrix[7] * linear[2]),
-      clamp01(matrix[2] * linear[0] + matrix[5] * linear[1] + matrix[8] * linear[2]),
+  // XC*C (the first three entries are the A/red column). ISO 32000-1 §8.6.5.3
+  // XYZ values are relative to /WhitePoint (D65 Z may exceed 1.0), so only
+  // negative excursions are clamped — never truncate the upper range.
+  cmsCIEXYZ src_xyz{
+      std::max(0.0, matrix[0] * linear[0] + matrix[3] * linear[1] + matrix[6] * linear[2]),
+      std::max(0.0, matrix[1] * linear[0] + matrix[4] * linear[1] + matrix[7] * linear[2]),
+      std::max(0.0, matrix[2] * linear[0] + matrix[5] * linear[1] + matrix[8] * linear[2]),
   };
+  const cmsCIEXYZ src_wp = PdfWhitePointToXyz(wp);
+  cmsCIEXYZ d50_xyz{};
+  if (!cmsAdaptToIlluminant(&d50_xyz, &src_wp, cmsD50_XYZ(), &src_xyz)) {
+    return false;
+  }
+  const double xyz_d50[3] = {d50_xyz.X, d50_xyz.Y, d50_xyz.Z};
   cmsHPROFILE xyz_profile = cmsCreateXYZProfile();
   if (xyz_profile == nullptr) return false;
   cmsHTRANSFORM transform = cmsCreateTransform(
@@ -190,7 +197,7 @@ bool ColorManager::CalRgbToCmyk(const double rgb[3], const double gamma[3],
   cmsCloseProfile(xyz_profile);
   if (transform == nullptr) return false;
   double cmyk[4] = {0.0, 0.0, 0.0, 0.0};
-  cmsDoTransform(transform, xyz, cmyk, 1);
+  cmsDoTransform(transform, xyz_d50, cmyk, 1);
   cmsDeleteTransform(transform);
   return NormalizeCmykDouble(cmyk, out);
 }

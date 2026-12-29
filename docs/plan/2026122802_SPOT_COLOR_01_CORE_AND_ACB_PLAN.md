@@ -655,3 +655,23 @@ pnpm --dir packages/pdf-renderer test
 | GATE-06 | ✅ | pdf-flatten CMake build + ctest 13/13 + run-tests.sh exit 0 |
 | GATE-07 | ✅ | `git diff --stat apps/cts packages/cts` 0줄 |
 | GATE-08 | ✅ | 서브모듈 `layout-element` clean(`a6bfc33`), 메인 의도 파일만 변경 후 단일 커밋. 빌드 산출물(`layout-element/dist`, `pdf-flatten/build`, 복원된 ignored `potrace-wasm/dist`)은 git에 추적되지 않음. |
+
+### 7.22 별색 패치 10.1 핫픽스 로그 — 2026-12-29 (WU-10.1-01~14)
+
+> **기준선:** 메인 `828b043` / 서브모듈 `a6bfc33`. 최종 서브모듈 `be083fb` (`4998c64`, `be083fb`), 메인 후속 커밋에 포인터 갱신.
+
+#### Phase A/B — 교차 SSOT 및 columnRule paint
+| WU | 결과 | 구현/검증 |
+| --- | --- | --- |
+| WU-10.1-01 (`DEF-10.1-L3`) | ✅ | `layout-element/src/engine/paragraph-print.ts`의 `columnRules`가 `explicitRuleColor = firstNonEmptyColorName(seg.color)`로 명시 색상 여부를 먼저 판정하고, 명시 색상이 있으면 `seg.tint`/`seg.overprint` 미지정 시 100/undefined를 유지하도록 수정. `paragraph-print.spot.test.ts`에 (a) color 미지정/빈 문자열이면 본문 tint 40/overprint true 상속, (b) 본문과 같은 색상명을 명시하면 tint 100/overprint undefined 유지 테스트 추가. DOM-free PASS, layout tsc 0, **126 files / 1,400 tests PASS**. 서브모듈 커밋 `4998c64`. |
+| WU-10.1-02 (`DEF-10.1-M1`) | ✅ | `core/src/lib/cross-package-ssot-parity.test.ts`가 `@layout-engine/color-resolver.js`·`@layout-engine/tint.js`를 **실제 layout-element 소스**로 import하도록 승격 (`core/vitest.config.ts`의 `@layout-engine`/`@` alias, `core/tsconfig.json`은 NodeNext 유지, `layout-engine-parity.d.ts`는 테스트 호출 타입 계약만 선언). 6종 예약어/프로세스명, systemRole 4종, tint percent/unit 입력 전체를 core ↔ layout 실제 반환값으로 교차 대조. 교차 테스트가 layout `_resolveBasePrintSpec`/`_resolveSpotBaseAndTint`가 `systemRole: "black"`을 별색으로 처리하는 실제 드리프트를 발견해 `systemRole !== undefined`로 수정하고 서브모듈 커밋 `be083fb`로 분리. core tsc 0, **14 files / 101 tests PASS**. |
+| Phase A/B 게이트 | ✅ | G-01 DOM-free exit 0; G-02 layout 1,400 tests PASS; G-03 core 101 tests PASS; `apps/cts`·`packages/cts` diff 0. |
+
+#### Phase C — imaging/pdf-renderer
+| WU | 결과 | 구현/검증 |
+| --- | --- | --- |
+| WU-10.1-03 (`DEF-10.1-C3`) | ✅ | `transformRgbToLabWithIccSync`를 `%[fx:...]` 텍스트 파싱에서 **기존 async Lab raw 파이프라인의 동기 미러(`getLabTransportConfigSync`) + `decodeLabOutput` SSOT**로 교체. raw big-endian 16-bit/HDRI float Lab 출력의 `chromaOffset` 감산이 적용되어 중립 회색/빨강/파랑의 Lab 크로마 바이어스 제거. 신규 `icc-transform-rgb-lab.test.ts`: 중립 gray(128) `|a|,|b|<1.5`, red `a≈80,b≈67`, blue `b<-80` 실 ImageMagick 테스트 PASS. |
+| WU-10.1-04 (`DEF-10.1-M2`) | ✅ | `readPsdMetadata`의 듀오톤 분기에서 `parseDuotoneBlock(colorModeData, irb.iccProfile)`로 IRB 0x040F 임베디드 ICC 전달. RGB 대체색 + embedded ICC 듀오톤 PSD에서 `readSpotRasterMetadata`와 `parsePsdSpotRasterBytes`의 Lab 대체색이 정확히 동일하며 unprofiled `srgbToLabD50` 폴백과 다름을 검증. |
+| WU-10.1-05 (`DEF-10.1-L1`) | ✅ | `handleImageXObject` identity 분기에서 `getDeviceNArray` 정규 배열과 `pdfValuesEqual` 비교 후 비정규 `/Process /Components`/`Colorants`만 교체하고 픽셀은 재인코딩하지 않음. 비교 빌드 중 임시 등록된 Separation/tint 객체는 `context.delete`로 제거해 unchanged 시 객체 수 불변. 또한 `computeDeviceNRebuild`가 process subset을 보존(`hasConvert`일 때만 4채널 확장)하고 `newChannels = rebuild.colorants.length`로 정합해 literal `[/DeviceN [/Cyan /SpotA]]` identity image가 pixel 재인코딩 없이 4원소 Process Components로 교체되도록 함. 테스트 2건 추가. |
+| WU-10.1-06 (`DEF-10.1-L2`) | ✅ | `spot-color-registry.ts` `/Process /Components` 검증을 ISO 32000-1 Table 72 계층으로 정교화: 필수 count(DeviceCMYK=4/RGB=3/Gray=1/ICCBased `/N`), PDF Name/중복 금지, DeviceN `names`의 process colorant 존재 검사. 표준 CMYK 4원소가 모두 있으면서 순서가 뒤바뀐 경우만 순서 오류로 차단하고 커스텀 4원소 프로세스명은 허용. `Process`에 선언된 커스텀 이름을 process colorant로 분류. `spot-color-registry.test.ts`에 custom 4원소 PASS/부분 count FAIL/표준 순서 뒤바뀜 FAIL/missing process FAIL 테스트 추가; 기존 RGB wrong-name 테스트는 새 계약에 맞게 wrong-length 케이스로 조정. |
+| Phase C 게이트 | ✅ | G-04 imaging tsc 0 / **37 files / 554 passed · 1 skipped**; G-05 renderer tsc 0 / **77 files / 983 passed · 1 skipped**; GS 10.08.1에서 게이팅 8건 실행·통과. |

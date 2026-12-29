@@ -594,11 +594,25 @@ export const checkDeviceNColorSpace = (
   const processSpaceNameForNames = processSpaceForNames?.kind === 'name'
     ? processSpaceForNames.value
     : undefined;
-  const processColorantNames = processSpaceNameForNames === 'DeviceRGB'
+  const processComponentsNodeForNames = processNodeForNames?.kind === 'dict'
+    ? processNodeForNames.entries.get('Components')
+    : undefined;
+  const declaredProcessComponents = processComponentsNodeForNames?.kind === 'array'
+    ? processComponentsNodeForNames.items
+        .filter((item): item is Extract<RuleNode, { kind: 'name' }> => item.kind === 'name')
+        .map((item) => item.value)
+    : [];
+  const standardProcessColorantNames = processSpaceNameForNames === 'DeviceRGB'
     ? new Set(['Red', 'Green', 'Blue'])
     : processSpaceNameForNames === 'DeviceGray'
       ? new Set(['Black', 'Gray'])
       : PDF_PROCESS_COLORANT_NAMES;
+  // ISO 32000-1 Table 72 allows profile/localised process colorant names: any
+  // name declared in /Process /Components is a process colorant, not a spot.
+  const processColorantNames = new Set([
+    ...standardProcessColorantNames,
+    ...declaredProcessComponents,
+  ]);
   const nonProcessNames = input.names.filter(
     (name) => !processColorantNames.has(name) && !PDF_RESERVED_SPOT_NAMES.has(name),
   );
@@ -809,48 +823,48 @@ export const checkDeviceNColorSpace = (
             });
           }
           const processSpaceName = processCs?.kind === 'name' ? processCs.value : undefined;
-          const requiresExactCmyk = processSpaceName === 'DeviceCMYK';
-          if (requiresExactCmyk) {
+          // ISO 32000-1 Table 72: /Components count must match the process
+          // colour space (4 CMYK / 3 RGB / 1 Gray / ICCBased /N). Custom
+          // process names are valid; only a wrong count/duplicates or a
+          // reordered full standard CMYK set is rejected.
+          let expectedProcessChannels: number | undefined;
+          if (processSpaceName === 'DeviceCMYK') expectedProcessChannels = 4;
+          else if (processSpaceName === 'DeviceRGB') expectedProcessChannels = 3;
+          else if (processSpaceName === 'DeviceGray') expectedProcessChannels = 1;
+          else if (processCs?.kind === 'array') {
+            const tag = processCs.items[0];
+            if (tag?.kind === 'name' && tag.value === 'ICCBased') {
+              const profile = processCs.items[1];
+              if (profile?.kind === 'stream') {
+                const nNode = profile.entries.get('N');
+                if (nNode?.kind === 'number') expectedProcessChannels = nNode.value;
+              }
+              if (expectedProcessChannels === undefined && isStandaloneCmykProcessColorSpace(processCs).valid) {
+                expectedProcessChannels = ICC_CHANNELS_CMYK;
+              }
+            }
+          }
+          if (
+            expectedProcessChannels !== undefined
+            && componentValues.length !== expectedProcessChannels
+          ) {
+            violations.push({
+              ruleId: 'R-CS-DEVICEN',
+              message: `DeviceN Process /Components must contain ${expectedProcessChannels} colorants for ${processSpaceName !== undefined ? `/${processSpaceName}` : 'ICCBased'} (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
+              objectRef: input.location,
+            });
+          }
+          if (processSpaceName === 'DeviceCMYK') {
             const expected = ['Cyan', 'Magenta', 'Yellow', 'Black'];
+            const hasAllStandardCmyk = expected.every((value) => componentValues.includes(value));
             if (
-              componentValues.length !== expected.length ||
-              componentValues.some((value, index) => value !== expected[index])
+              hasAllStandardCmyk
+              && (componentValues.length !== expected.length
+                || componentValues.some((value, index) => value !== expected[index]))
             ) {
               violations.push({
                 ruleId: 'R-CS-DEVICEN',
-                message: `DeviceN Process /Components must be exactly [/Cyan /Magenta /Yellow /Black] for /DeviceCMYK (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
-                objectRef: input.location,
-              });
-            }
-          } else if (processSpaceName === 'DeviceGray') {
-            if (componentValues.length !== 1 || !['Black', 'Gray'].includes(componentValues[0] ?? '')) {
-              violations.push({
-                ruleId: 'R-CS-DEVICEN',
-                message: `DeviceN Process /Components must be length 1 [/Black] or [/Gray] for /DeviceGray (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
-                objectRef: input.location,
-              });
-            }
-          } else if (processSpaceName === 'DeviceRGB') {
-            const expected = ['Red', 'Green', 'Blue'];
-            if (
-              componentValues.length !== expected.length ||
-              componentValues.some((value, index) => value !== expected[index])
-            ) {
-              violations.push({
-                ruleId: 'R-CS-DEVICEN',
-                message: `DeviceN Process /Components must be exactly [/Red /Green /Blue] for /DeviceRGB (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
-                objectRef: input.location,
-              });
-            }
-          } else if (processCs?.kind === 'array') {
-            // ICCBased CMYK (validated above as 4-channel) must also list four
-            // components; names for ICCBased are profile-defined, but count and
-            // uniqueness must match the process colour space.
-            const iccValid = isStandaloneCmykProcessColorSpace(processCs).valid;
-            if (iccValid && componentValues.length !== 4) {
-              violations.push({
-                ruleId: 'R-CS-DEVICEN',
-                message: `DeviceN Process /Components must contain 4 colorants for 4-channel CMYK ICCBased (ISO 32000-1 §8.6.6.5 Table 72; got ${componentValues.length})`,
+                message: `DeviceN Process /Components must be [/Cyan /Magenta /Yellow /Black] for standard /DeviceCMYK names (ISO 32000-1 §8.6.6.5 Table 72; got [${componentValues.join(' ')}])`,
                 objectRef: input.location,
               });
             }

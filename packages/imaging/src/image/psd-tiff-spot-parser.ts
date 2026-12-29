@@ -2470,7 +2470,7 @@ const readPsdMetadata = (data: Uint8Array, strict = false): SpotRasterMetadata |
     }
 
     if (isDuotone) {
-      const inks = applyAlternateDuotoneColors(parseDuotoneBlock(colorModeData), irb);
+      const inks = applyAlternateDuotoneColors(parseDuotoneBlock(colorModeData, irb.iccProfile), irb);
       return {
         spotChannels: toPlacedSpotInkInfo(
           inks.map((ink) => ({ spotName: ink.spotName, alternate: ink.alternate })),

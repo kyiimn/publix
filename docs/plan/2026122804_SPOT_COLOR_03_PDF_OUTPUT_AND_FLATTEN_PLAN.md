@@ -818,3 +818,22 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 | Phase C 검증 | ✅ | imaging: tsc 0, **36 files / 550 passed · 1 skipped**; renderer: tsc 0, **77 files / 980 passed · 1 skipped** (GS 10.08.1에서 게이팅 8건 실행·통과). |
 | Phase D 검증 | ✅ | CMake build 성공, `ctest` **13/13 PASS**, `bash test/run-tests.sh` exit 0 (Group A-E, 20-scenario PASS, 42 audit checks PASS). |
 | GATE-07/08 | ✅ | `apps/cts`·`packages/cts` diff 0줄; 의도 파일만 메인 단일 커밋, 서브모듈 clean. |
+
+### 6.21 별색 패치 10.1 핫픽스 로그 — 2026-12-29 (WU-10.1-03~13)
+
+> **기준선:** 메인 `828b043` / 서브모듈 `a6bfc33` → `be083fb`. PDF 규격: ISO 32000-1:2008, ISO 15930-1:2001 PDF/X-1a:2001, ISO 15930-7:2010 PDF/X-4.
+
+| WU | 결과 | 구현 및 검증 요약 |
+| --- | --- | --- |
+| WU-10.1-03 | ✅ | `transformRgbToLabWithIccSync`가 raw Lab 파이프라인(`getLabTransportConfigSync` + `decodeLabOutput`)을 재사용하여 `chromaOffset`을 적용; 신규 테스트 gray/red/blue 통과. |
+| WU-10.1-04 | ✅ | `readPsdMetadata` 듀오톤 분기에서 `parseDuotoneBlock(colorModeData, irb.iccProfile)` 전달; metadata↔raster Lab 동일성 테스트 통과. |
+| WU-10.1-05 | ✅ | `handleImageXObject` identity 매핑에서 `pdfValuesEqual`로 ColorSpace만 정규화(픽셀 유지), 비교용 임시 객체 제거; `computeDeviceNRebuild` process subset 보존으로 literal partial Process Components 케이스 지원. 테스트 2건 통과. |
+| WU-10.1-06 | ✅ | DeviceN `/Process /Components` ISO Table 72 계층화(필수 count/Name/중복/process-names, 표준 CMYK 순서 검사, 커스텀 프로세스명 허용). 테스트 추가·통과. |
+| WU-10.1-07/08 (`DEF-10.1-C1/C2`) | ✅ | `ColorSpaceValueIsSpot`를 `visited_oids`+depth 12 재귀로 확장해 `/Indexed [/Separation]`, `/Pattern [/Separation]`, 간접 참조를 탐지. `PruneSpotColorSpacesForConvert` 검증이 모든 객체의 직접 `/ColorSpace` 배열(SHADING/Image 등)·간접 배열·인라인 `/Resources /Shading`을 검사하여 잔존 시 `*error_out`+failure(fail-closed). `needs_raster`에 `!shadings.empty()`를 포함해 opaque spot shading을 `RasterizeCmykNative`로 평탄화 후 리소스에서 제거. C++ 단위 테스트와 Python 회귀 43~45 PASS. |
+| WU-10.1-09 (`DEF-10.1-H1`) | ✅ | `ColorManager::CalRgbToCmyk`가 `/WhitePoint`를 `PdfWhitePointToXyz`로 읽고 `cmsAdaptToIlluminant`(설치된 LittleCMS 2.20의 실제 4-인자 API; 계획서 표기 `cmsAdaptToXYZ`는 헤더에 부재)로 D50 PCS에 Bradford 색순응. XYZ는 음수만 0으로 제한하고 상한 1.0 절단 제거. sRGB-like D65 CalRGB white C/M/Y/K≈0 및 red↔`RgbToCmyk` 일치 테스트 PASS. |
+| WU-10.1-10 (`DEF-10.1-H2`) | ✅ | `color_manager_test.cpp`가 `PDF_FLATTEN_ICC_DIR` 매크로로 ICC 경로를 구성하도록 변경(하드코딩 `/home/...` 제거). 소스/테스트 grep `/home/` 0건 확인(빌드/캐시 산출물은 최종 정리). |
+| WU-10.1-11 (`DEF-10.1-M3`) | ✅ | `ExtGState.has_bm` 추가, `RewriteStream`의 `AlphaState.has_blend`가 `/BM` 명시 시 갱신·미명시 시 유지; 분리된 `/GS1 gs`(BM)+`/GS2 gs`(ca)에서 alpha<1이면 unsupported, 비정상 blend 상태의 paint 연산자도 unsupported; `/BM /Normal` 리셋 테스트 PASS. |
+| WU-10.1-12 (`DEF-10.1-M4`) | ✅ | `kPreserve`에서 non-separable spot 객체를 CMYK로 강등하던 코드 제거. nonsep spot 그룹 + 겹치는 PaintObj의 bbox를 계산해 `RasterizeSpotNChannelNative` 로컬 dirty bbox로 처리하고 vector plane-map에서 제외; 겹치는 text/무효 bbox/페이지 경계 불가 시 전체 페이지 N-channel raster로 폴백. Python 회귀 46에서 PANTONE 185 C(vector `/Separation`)·PANTONE 300 C(preserve `/DeviceN`) 동시 유지 확인. |
+| WU-10.1-13 (`DEF-10.1-L4/L5`) | ✅ | `pdf_rewriter.cpp` 중복 `fn_start` dead statement 제거; `pdf_dom.cpp` `ScrubInlineExtGStateValue`에 `std::set<QPDFObjGen>` 방문 기록 + 깊이 32 상한을 추가해 간접 순환 참조 스택 오버플로우 방어. |
+| 최종 게이트 | ✅ | G-01 DOM-free exit 0; G-02 layout tsc 0 / **1,400 tests PASS**; G-03 core tsc 0 / **101 tests PASS**; G-04 imaging tsc 0 / **554 passed · 1 skipped**; G-05 renderer tsc 0 / **983 passed · 1 skipped**; G-06 CMake Release build + ctest **13/13 PASS**; G-07 `audit_fixes_regression.py` **ALL 46 CHECKS PASSED** (신규 WU-10.1-07/08 3건, WU-10.1-12 1건 포함); G-08 source/test `/home/` 0건, `apps/cts`·`packages/cts` diff 0건. |
+| 정직 비고 | ℹ️ | `packages/pdf-flatten/build`와 `test/__pycache__`는 G-06/G-07 실행 후 G-08 `/home/` grep 0건 조건을 위해 정리함(재실행 시 CMake rebuild 필요). 계획서의 `cmsAdaptToXYZ`는 로컬 lcms2.20에 없어 동일 기능의 실제 API `cmsAdaptToIlluminant`를 사용함. `spot-color-registry.test.ts` 기존 RGB wrong-name 기대는 WU-10.1-06 새 Table 72 커스텀 이름 허용 계약에 맞춰 wrong-length로 조정함. |

@@ -961,6 +961,12 @@ const computeDeviceNRebuild = async (
   }
 
   const hasProcess = classified.some((c) => c.kind === 'process') || hasConvert;
+  // Preserve a subset of process channels for identity/shape-only canonicalization;
+  // an absorbed spot needs all four process channels to carry its CMYK contribution.
+  const processOrder = hasConvert
+    ? [...PROCESS_COLORANT_ORDER]
+    : PROCESS_COLORANT_ORDER.filter((name) =>
+        classified.some((c) => c.kind === 'process' && c.name === name));
 
   // Spot groups in first-appearance order.
   const spotOrder: string[] = [];
@@ -974,9 +980,7 @@ const computeDeviceNRebuild = async (
   });
 
   const colorants: PdfDeviceNColorantDefinition[] = [];
-  if (hasProcess) {
-    for (const name of PROCESS_COLORANT_ORDER) colorants.push({ name, type: 'process' });
-  }
+  for (const name of processOrder) colorants.push({ name, type: 'process' });
   for (const canonical of spotOrder) {
     const def = state.inkPlan.canonicalSeparations.get(canonical);
     const cmyk = cmykByCanonical.get(canonical);
@@ -1017,7 +1021,10 @@ const computeDeviceNRebuild = async (
           factor[3] *= 1 - tint * (cmyk.k / 255);
         }
       });
-      out.push(1 - factor[0], 1 - factor[1], 1 - factor[2], 1 - factor[3]);
+      for (const processName of processOrder) {
+        const channel = PROCESS_COLORANT_CHANNELS[processName];
+        out.push(channel === undefined ? 0 : 1 - factor[channel]);
+      }
     }
     for (const canonical of spotOrder) {
       let sum = 0;
@@ -1195,12 +1202,27 @@ const handleImageXObject = async (state: RewriteState, ref: PDFRef, stream: PDFR
     if (rebuild === null) return;
     const spotCount = countSpots(rebuild.colorants);
     const isPureProcess = rebuild.hasProcess && spotCount === 0;
-    const newChannels = isPureProcess ? CMYK_CHANNELS : (rebuild.hasProcess ? CMYK_CHANNELS + spotCount : spotCount);
+    const newChannels = isPureProcess ? CMYK_CHANNELS : rebuild.colorants.length;
 
     if (rebuild.isIdentityMapping) {
-      // Identity mapping means the image's existing DeviceN names/order already
-      // match the plan: keep its existing ColorSpace reference untouched and
-      // avoid allocating a duplicate DeviceN color space/object.
+      // Identity mapping means sample values need no re-encoding, but the
+      // existing /DeviceN array may still be non-canonical (for example a
+      // partial /Process /Components subset or conflicting /Colorants).
+      const beforeRefs = new Set(
+        state.doc.context.enumerateIndirectObjects().map(([ref]) => ref.toString()),
+      );
+      const canonicalArray = state.factory.getDeviceNArray({ colorants: rebuild.colorants });
+      if (pdfValuesEqual(state.doc, cs, canonicalArray)) {
+        // Building a comparison array registers its internal Separation/tint
+        // objects; drop those temporary objects so an unchanged image leaves
+        // the document object count untouched.
+        for (const [ref] of state.doc.context.enumerateIndirectObjects()) {
+          if (!beforeRefs.has(ref.toString())) state.doc.context.delete(ref);
+        }
+        return;
+      }
+      stream.dict.set(PDFName.of('ColorSpace'), state.doc.context.register(canonicalArray));
+      state.changed = true;
       return;
     }
     reencodeImageSamples(state, ref, stream, devicen.names.length, newChannels, rebuild.toOperands);

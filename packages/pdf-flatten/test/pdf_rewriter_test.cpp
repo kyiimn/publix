@@ -1517,6 +1517,20 @@ int main() {
     if (!res2.unsupported) {
       return fail("WU-10-14: /BM /Multiply + ca<1 did not require rasterization");
     }
+    // WU-10.1-11: split /BM and /ca ExtGState calls must still detect blend+alpha.
+    ExtGState blend_only = ReadExtGState("<< /Type /ExtGState /BM /Multiply >>");
+    ExtGState alpha_only = ReadExtGState("<< /Type /ExtGState /ca 0.5 >>");
+    ExtGState normal_only = ReadExtGState("<< /Type /ExtGState /BM /Normal >>");
+    std::map<std::string, ExtGState> split{{"GS1", blend_only}, {"GS2", alpha_only}};
+    auto split_res = RewriteStream("q /GS1 gs /GS2 gs 0 0 0 1 k 0 0 10 10 re f Q", split, cs);
+    if (!split_res.unsupported || !split_res.content.empty()) {
+      return fail("WU-10.1-11: split /BM + /ca did not require rasterization");
+    }
+    auto reset_res = RewriteStream("q /GS1 gs /GS3 gs 0 0 0 1 k 0 0 10 10 re f Q",
+                                   {{"GS1", blend_only}, {"GS3", normal_only}}, cs);
+    if (reset_res.unsupported) {
+      return fail("WU-10.1-11: /BM /Normal did not reset blend state");
+    }
   }
   {
     // WU-10-17: FlattenRegions propagates opaque topmost overprint + OPM.
@@ -1543,6 +1557,53 @@ int main() {
     const std::string vec2 = WriteVector(regions2, 1, nullptr);
     if (vec2.find("/PF_OP_OFF gs") == std::string::npos) {
       return fail("WU-10-17: WriteVector did not emit knockout reset");
+    }
+  }
+  {
+    // WU-10.1-07/08: recursive wrapped spot detection (/Indexed, /Pattern,
+    // indirect refs) and cycle safety.
+    std::vector<Obj> objs;
+    if (!ColorSpaceValueIsSpot("[/Separation /Spot /DeviceCMYK 5 0 R]", &objs) ||
+        !ColorSpaceValueIsSpot("[/DeviceN [/Spot] /DeviceCMYK 5 0 R]", &objs) ||
+        !ColorSpaceValueIsSpot("[/Indexed [/Separation /SpotIdx /DeviceCMYK 5 0 R] 1 <00FF>]", &objs) ||
+        !ColorSpaceValueIsSpot("[/Pattern [/Separation /SpotPat /DeviceCMYK 5 0 R]]", &objs) ||
+        ColorSpaceValueIsSpot("[/Pattern /DeviceCMYK]", &objs) ||
+        ColorSpaceValueIsSpot("[/Indexed /DeviceRGB 1 <00FF>]", &objs)) {
+      return fail("WU-10.1-07/08: recursive wrapped spot detection failed");
+    }
+    Obj sep;
+    sep.oid = 10;
+    sep.dict = "[/Separation /IndirectSpot /DeviceCMYK 11 0 R]";
+    Obj cyc1;
+    cyc1.oid = 12;
+    cyc1.dict = "13 0 R";
+    Obj cyc2;
+    cyc2.oid = 13;
+    cyc2.dict = "12 0 R";
+    objs = {sep, cyc1, cyc2};
+    if (!ColorSpaceValueIsSpot("[/Pattern 10 0 R]", &objs) ||
+        ColorSpaceValueIsSpot("12 0 R", &objs)) {
+      return fail("WU-10.1-07/08: indirect ref or cycle guard failed");
+    }
+    // Direct /ColorSpace array on a Shading/Image must fail closed in the
+    // final convert-to-process prune verification (never rc=0 with spot left).
+    Obj shading;
+    shading.oid = 20;
+    shading.dict = "<< /ShadingType 2 /ColorSpace [/Separation /SpotSh /DeviceCMYK 11 0 R] >>";
+    std::vector<Obj> prune_objs{shading};
+    std::string prune_err;
+    if (PruneSpotColorSpacesForConvert(&prune_objs, &prune_err) ||
+        prune_err.find("Spot colour-space resource remains") == std::string::npos) {
+      return fail("WU-10.1-07: direct spot /ColorSpace array was not fail-closed");
+    }
+    Obj wrapped;
+    wrapped.oid = 21;
+    wrapped.dict = "<< /ColorSpace << /CS1 [/Indexed [/Separation /SpotIdx /DeviceCMYK 11 0 R] 1 <00FF>] >> >>";
+    std::vector<Obj> prune_wrapped{wrapped};
+    std::string prune_wrapped_err;
+    if (!PruneSpotColorSpacesForConvert(&prune_wrapped, &prune_wrapped_err) ||
+        prune_wrapped[0].dict.find("/Separation") != std::string::npos) {
+      return fail("WU-10.1-08: wrapped spot resource was not pruned");
     }
   }
   std::cout << "pdf_rewriter_test: PASS\n";

@@ -576,3 +576,14 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | 타입체크/전체 테스트 | ✅ | `tsc --noEmit` exit 0; **126 files / 1,398 tests PASS** |
 | `dist/` | ℹ️ | GATE-05 renderer typecheck를 위해 빌드한 `packages/layout-element/dist`는 ignored/untracked 빌드 산출물이며 git에 추적되지 않음. |
 | CTS 불가침 | ✅ | `git diff --stat apps/cts packages/cts` 0줄 |
+
+### 6.11.11 별색 패치 10.1 핫픽스 로그 — 2026-12-29 (Phase A + SSOT 드리프트 수정)
+
+> **기준선:** 서브모듈 `a6bfc33` → 최종 `be083fb` (`4998c64`, `be083fb`).
+
+| 항목 | 결과 | 상세 |
+| --- | --- | --- |
+| WU-10.1-01 (`DEF-10.1-L3`) | ✅ | `paragraph-print.ts` `columnRules`: `explicitRuleColor === undefined`일 때만 본문 `effTextTint`/`effTextOverprint` 상속; 명시 color가 본문과 같은 이름이어도 `tint`/`overprint` 미지정이면 100/undefined. `paragraph-print.spot.test.ts`에 2개 케이스 추가(총 5 tests). |
+| WU-10.1-02 드리프트 수정 | ✅ | 교차 SSOT 파리티 테스트가 `systemRole: "black"` 스와치가 `colorType:'spot'`일 때 `ColorResolver.isSpot`은 false지만 `getPrintColorSpec`은 spot을 반환하는 드리프트를 발견; `_resolveBasePrintSpec`에 black systemRole 프로세스 처리 추가, `_resolveSpotBaseAndTint`는 모든 `systemRole !== undefined` 제외. |
+| 검증 | ✅ | G-01 DOM-free exit 0, layout tsc 0, **126 files / 1,400 tests PASS**. |
+| Git | ✅ | 서브모듈 커밋 `4998c64` (`fix(spot-color): preserve explicit columnRule paint defaults`), `be083fb` (`fix(spot-color): treat black systemRole as non-spot paint`); 메인 포인터 갱신. |

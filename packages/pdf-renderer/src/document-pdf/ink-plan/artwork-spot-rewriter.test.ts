@@ -811,6 +811,83 @@ describe('rewriteArtworkSpots', () => {
     expect(result.changed).toBe(false);
   });
 
+  it('canonicalizes an identity DeviceN image with partial Process/Components without re-encoding pixels', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const cmyk = { c: 10, m: 20, y: 30, k: 40 };
+    const dnRef = ctx.register(ctx.obj([
+      'DeviceN',
+      ['Cyan', 'SpotA'],
+      'DeviceCMYK',
+      { FunctionType: 2, Domain: [0, 1, 0, 1], N: 1, C0: [0, 0, 0, 0], C1: [0.1, 0.2, 0.3, 0.4] },
+      {
+        Subtype: 'NChannel',
+        Colorants: {},
+        Process: { ColorSpace: 'DeviceCMYK', Components: ['Cyan'] },
+      },
+    ]));
+    const imgRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: dnRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([128, 200])),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: imgRef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 1 0 0 1 0 0 cm /Im1 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', cmyk)]]),
+      printingOrder: ['SpotA'],
+    });
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(true);
+    const img = doc.context.lookup(imgRef) as PDFRawStream;
+    expect(Array.from(decodePdfRawStreamBounded(img))).toEqual([128, 200]);
+    const canonical = doc.context.lookup(img.dict.get(PDFName.of('ColorSpace'))) as PDFArray;
+    const names = canonical.lookup(1, PDFArray);
+    expect([0, 1].map((i) => (names.lookup(i, PDFName) as PDFName).decodeText())).toEqual(['Cyan', 'SpotA']);
+    const attrs = canonical.lookup(4, PDFDict);
+    const processComponents = attrs.lookup(PDFName.of('Process'), PDFDict).lookup(PDFName.of('Components'), PDFArray);
+    expect([0, 1, 2, 3].map((i) => (processComponents.lookup(i, PDFName) as PDFName).decodeText()))
+      .toEqual(['Cyan', 'Magenta', 'Yellow', 'Black']);
+  });
+
+  it('does not re-register or mark changed for an already-canonical identity DeviceN image', async () => {
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const ctx = doc.context;
+    const cmyk = { c: 10, m: 20, y: 30, k: 40 };
+    const factory = createPdfColorSpaceFactory(doc, { printingOrder: ['SpotA'], solidities: {} });
+    const dnRef = ctx.register(factory.getDeviceNArray({
+      colorants: [
+        { name: 'Cyan', type: 'process' },
+        { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk }, cmyk },
+      ],
+    }));
+    const imgRef = ctx.register(PDFRawStream.of(
+      ctx.obj({
+        Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8,
+        ColorSpace: dnRef, Filter: 'FlateDecode',
+      }),
+      deflateSync(Buffer.from([128, 200])),
+    ));
+    page.node.set(PDFName.of('Resources'), ctx.obj({ XObject: { Im1: imgRef } }));
+    page.node.set(PDFName.of('Contents'), rawContentStream(doc, 'q 1 0 0 1 0 0 cm /Im1 Do Q'));
+
+    const plan = makePlan({
+      canonicalSeparations: new Map([['SpotA', cmykDef('SpotA', cmyk)]]),
+      printingOrder: ['SpotA'],
+    });
+    const beforeObjects = doc.context.enumerateIndirectObjects().length;
+    const result = await rewriteArtworkSpots(doc, plan);
+    expect(result.changed).toBe(false);
+    expect(doc.context.enumerateIndirectObjects().length).toBe(beforeObjects);
+    const img = doc.context.lookup(imgRef) as PDFRawStream;
+    expect(img.dict.get(PDFName.of('ColorSpace'))).toBe(dnRef);
+  });
+
   it('leaves an already-canonical identity DeviceN resource and its content unchanged', async () => {
     const doc = await PDFDocument.create();
     const page = doc.addPage([100, 100]);

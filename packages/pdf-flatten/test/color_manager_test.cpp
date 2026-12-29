@@ -117,9 +117,46 @@ int main() {
       std::fprintf(stderr, "FAIL: CalRgbToCmyk failed\n");
       ++failures;
     }
+    // WU-10.1-09: sRGB-like CalRGB with D65 WhitePoint must adapt to D50 and
+    // keep white neutral (C/M/Y/K near zero); pure red must match RgbToCmyk.
+    const double srgb_gamma[3] = {2.2, 2.2, 2.2};
+    const double srgb_matrix[9] = {
+        0.4124, 0.2126, 0.0193,
+        0.3576, 0.7152, 0.1192,
+        0.1805, 0.0722, 0.9505,
+    };
+    const double white[3] = {1.0, 1.0, 1.0};
+    std::array<double, 4> cal_white{};
+    if (!manager.CalRgbToCmyk(white, srgb_gamma, srgb_matrix, wp, &cal_white) ||
+        !Near(cal_white[0], 0.0, 0.01) || !Near(cal_white[1], 0.0, 0.01) ||
+        !Near(cal_white[2], 0.0, 0.01) || !Near(cal_white[3], 0.0, 0.01)) {
+      std::fprintf(stderr, "FAIL: CalRGB D65 white CMYK = %.4f %.4f %.4f %.4f\n",
+                   cal_white[0], cal_white[1], cal_white[2], cal_white[3]);
+      ++failures;
+    }
+    const double cal_red_rgb[3] = {1.0, 0.0, 0.0};
+    std::array<double, 4> cal_red{};
+    if (!manager.CalRgbToCmyk(cal_red_rgb, srgb_gamma, srgb_matrix, wp, &cal_red)) {
+      std::fprintf(stderr, "FAIL: CalRGB pure red failed\n");
+      ++failures;
+    } else {
+      for (int i = 0; i < 4; ++i) {
+        if (!Near(cal_red[i], red[i], 0.03)) {
+          std::fprintf(stderr, "FAIL: CalRGB red channel %d = %.4f vs RGB %.4f\n",
+                       i, cal_red[i], red[i]);
+          ++failures;
+          break;
+        }
+      }
+    }
     // ICCBased with the OutputIntent CMYK profile itself must preserve values.
-    std::ifstream ifs("/home/kyiimn/Projects/publix/packages/pdf-flatten/icc/ISOcoated_v2_eci.icc",
-                      std::ios::binary);
+    const std::string icc_path =
+        std::string(PDF_FLATTEN_ICC_DIR) + "/ISOcoated_v2_eci.icc";
+    std::ifstream ifs(icc_path, std::ios::binary);
+    if (!ifs) {
+      std::fprintf(stderr, "FAIL: could not open ICC profile at %s\n", icc_path.c_str());
+      return 1;
+    }
     std::string icc_bytes((std::istreambuf_iterator<char>(ifs)),
                           std::istreambuf_iterator<char>());
     const double in_cmyk[4] = {0.494072, 0.401053, 0.393576, 0.266239};

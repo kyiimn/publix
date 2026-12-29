@@ -56,6 +56,7 @@ struct ExtGState {
   double ca = 1.0;
   bool has_CA = false;
   double CA = 1.0;
+  bool has_bm = false;
   bool has_blend = false;
   std::string blend_name;
   bool has_op = false;
@@ -1353,6 +1354,7 @@ RewriteResult RewriteStream(
   struct AlphaState {
     double fill_alpha = 1.0;
     double stroke_alpha = 1.0;
+    bool has_blend = false;
     std::string fill_cs_name = "DeviceRGB";
     std::string stroke_cs_name = "DeviceRGB";
   };
@@ -1398,22 +1400,26 @@ RewriteResult RewriteStream(
         const auto it = name_to_state.find(name);
         if (it != name_to_state.end()) {
           const ExtGState& gs = it->second;
-          // Non-normal blend mode combined with alpha requires full
-          // compositing, which this constant-alpha vector baker cannot do:
-          // route the page to rasterization instead of silently dropping alpha.
-          if (gs.has_blend &&
-              ((gs.has_ca && gs.ca < 1.0 && !RoundsToOpaque(gs.ca)) ||
-               (gs.has_CA && gs.CA < 1.0 && !RoundsToOpaque(gs.CA)))) {
-            result.unsupported = true;
-            return result;
-          }
-          if (!gs.has_blend && gs.has_ca) {
+          // ISO 32000-1 §8.4.5: omitted keys preserve the current graphics
+          // state. Track non-normal blend across separate ExtGState calls so
+          // /GS1 gs (/BM) + /GS2 gs (/ca) is not missed by a per-dictionary
+          // check.
+          if (gs.has_bm) cur.has_blend = gs.has_blend;
+          if (gs.has_ca) {
             cur.fill_alpha =
                 (gs.ca < 1.0 && !RoundsToOpaque(gs.ca)) ? gs.ca : 1.0;
           }
-          if (!gs.has_blend && gs.has_CA) {
+          if (gs.has_CA) {
             cur.stroke_alpha =
                 (gs.CA < 1.0 && !RoundsToOpaque(gs.CA)) ? gs.CA : 1.0;
+          }
+          // Non-normal blend mode combined with alpha requires full
+          // compositing, which this constant-alpha vector baker cannot do:
+          // route the page to rasterization instead of silently dropping alpha.
+          if (cur.has_blend &&
+              (cur.fill_alpha < 1.0 - 1e-6 || cur.stroke_alpha < 1.0 - 1e-6)) {
+            result.unsupported = true;
+            return result;
           }
         }
       }
@@ -1426,6 +1432,18 @@ RewriteResult RewriteStream(
                    ? operands.front().substr(1) : "";
       flush(tok);
       continue;
+    }
+
+    // A paint operator executed while a non-normal blend mode is active must
+    // go through the full rasterizing/compositing path, not the constant-alpha
+    // vector baker.
+    if (cur.has_blend &&
+        (tok == "f" || tok == "F" || tok == "f*" || tok == "B" ||
+         tok == "B*" || tok == "b" || tok == "b*" || tok == "S" ||
+         tok == "s" || tok == "sh" || tok == "Tj" || tok == "TJ" ||
+         tok == "'" || tok == "\"")) {
+      result.unsupported = true;
+      return result;
     }
 
     const bool fill_device = tok == "rg" || tok == "g" || tok == "k";
@@ -4440,8 +4458,6 @@ bool NormalizeSeparationArrayString(const std::string& arr,
       if (dict_end > raw_fn_pos) {
         alt_text += " ";
         alt_text.append(raw_fn.data() + raw_fn_pos, dict_end - raw_fn_pos);
-        fn_start = el.fn_end +
-                   SkipPdfSpacesAndComments(arr, el.fn_end) - el.fn_end;
         fn_start = SkipPdfSpacesAndComments(arr, el.fn_end);
         fn_end = SkipPdfValue(arr, fn_start);
         if (fn_end <= fn_start) {
@@ -5184,28 +5200,41 @@ bool ValidateContentStreamInlineImages(std::string_view stream,
   return true;
 }
 
-/// True when a colour-space value (name/ref/array text) denotes /Separation or
-/// /DeviceN.
-bool ColorSpaceValueIsSpot(std::string_view value, std::vector<Obj>* objs) {
-  std::string current(value);
-  for (int depth = 0; depth < 8; ++depth) {
-    const size_t p = SkipPdfSpacesAndComments(current, 0);
-    if (p >= current.size()) return false;
-    if (current[p] == '[') {
-      size_t np = p + 1;
-      std::string name;
-      if (ReadColorSpaceNameToken(current, &np, &name)) {
-        return name == "Separation" || name == "DeviceN";
-      }
-      return false;
+/// Recursive spot colour-space detector (handles /Indexed and /Pattern base
+/// colour spaces and indirect references with cycle/depth guards).
+bool ColorSpaceValueIsSpotImpl(std::string_view value, std::vector<Obj>* objs,
+                               int depth, std::unordered_set<int>* visited) {
+  if (depth >= 12) return false;
+  const size_t p = SkipPdfSpacesAndComments(value, 0);
+  if (p >= value.size()) return false;
+  if (value[p] == '[') {
+    size_t np = p + 1;
+    std::string name;
+    if (!ReadColorSpaceNameToken(value, &np, &name)) return false;
+    if (name == "Separation" || name == "DeviceN") return true;
+    if (name == "Indexed" || name == "Pattern") {
+      np = SkipPdfSpacesAndComments(value, np);
+      if (np >= value.size()) return false;
+      const size_t base_end = SkipPdfValue(value, np);
+      if (base_end <= np) return false;
+      return ColorSpaceValueIsSpotImpl(value.substr(np, base_end - np), objs,
+                                       depth + 1, visited);
     }
-    const int oid = ParseRefToken(current.substr(p));
-    if (oid < 0 || objs == nullptr) return false;
-    const Obj* target = FindObj(objs, oid);
-    if (target == nullptr) return false;
-    current = target->dict;
+    return false;
   }
-  return false;
+  const int oid = ParseRefToken(value.substr(p));
+  if (oid < 0 || objs == nullptr) return false;
+  if (!visited->insert(oid).second) return false;
+  const Obj* target = FindObj(objs, oid);
+  if (target == nullptr) return false;
+  return ColorSpaceValueIsSpotImpl(target->dict, objs, depth + 1, visited);
+}
+
+/// True when a colour-space value (name/ref/array text) denotes /Separation or
+/// /DeviceN, including direct/wrapped /Indexed and /Pattern base spaces.
+bool ColorSpaceValueIsSpot(std::string_view value, std::vector<Obj>* objs) {
+  std::unordered_set<int> visited;
+  return ColorSpaceValueIsSpotImpl(value, objs, 0, &visited);
 }
 
 /// True when the document contains any /Separation or /DeviceN colour space
@@ -5320,13 +5349,17 @@ bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
       }
     }
   }
-  // Verify no `/ColorSpace` map still references a spot colour space.
+  // Verify no `/ColorSpace` map, direct Shading/Image `/ColorSpace` array,
+  // or inline `/Resources /Shading` entry still references a spot colour.
   auto dict_has_spot_entry = [&](const std::string& dict) -> bool {
     size_t cvs = 0, cve = 0;
     if (!FindTopLevelDictValue(dict, "/ColorSpace", &cvs, &cve)) return false;
     const std::string_view val =
         std::string_view(dict).substr(cvs, cve - cvs);
     const size_t vp = SkipPdfSpacesAndComments(val, 0);
+    if (vp < val.size() && val[vp] == '[') {
+      return ColorSpaceValueIsSpot(val, objs);
+    }
     std::string_view map;
     if (vp + 1 < val.size() && val[vp] == '<' && val[vp + 1] == '<') {
       map = val;
@@ -5334,7 +5367,15 @@ bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
       const int oid = ParseRefToken(val);
       if (oid >= 0) {
         const Obj* target = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
-        if (target != nullptr) map = target->dict;
+        if (target != nullptr) {
+          const std::string_view target_val =
+              std::string_view(target->dict);
+          const size_t tp = SkipPdfSpacesAndComments(target_val, 0);
+          if (tp < target_val.size() && target_val[tp] == '[') {
+            return ColorSpaceValueIsSpot(target_val, objs);
+          }
+          map = target->dict;
+        }
       }
     }
     if (map.empty()) return false;
@@ -5373,22 +5414,76 @@ bool PruneSpotColorSpacesForConvert(std::vector<Obj>* objs,
       const std::string_view val =
           std::string_view(o.dict).substr(rvs, rve - rvs);
       const size_t vp = SkipPdfSpacesAndComments(val, 0);
+      std::string_view res_dict;
       if (vp + 1 < val.size() && val[vp] == '<' && val[vp + 1] == '<') {
-        if (dict_has_spot_entry(std::string(val))) {
+        res_dict = val;
+      } else {
+        const int oid = ParseRefToken(val);
+        if (oid >= 0) {
+          const Obj* target = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
+          if (target != nullptr) res_dict = target->dict;
+        }
+      }
+      if (!res_dict.empty()) {
+        if (dict_has_spot_entry(std::string(res_dict))) {
           if (error_out != nullptr) {
             *error_out = "Spot colour-space resource remains after convert-to-process normalization";
           }
           return false;
         }
-      } else {
-        const int oid = ParseRefToken(val);
-        if (oid >= 0) {
-          const Obj* target = FindObj(const_cast<std::vector<Obj>*>(objs), oid);
-          if (target != nullptr && dict_has_spot_entry(target->dict)) {
-            if (error_out != nullptr) {
-              *error_out = "Spot colour-space resource remains after convert-to-process normalization";
+        // Inline shading dictionaries directly inside /Resources /Shading
+        // have their own /ColorSpace entry and bypass resource-map pruning.
+        size_t svs = 0, sve = 0;
+        if (FindTopLevelDictValue(res_dict, "/Shading", &svs, &sve)) {
+          const std::string_view sval = res_dict.substr(svs, sve - svs);
+          const size_t sp = SkipPdfSpacesAndComments(sval, 0);
+          std::string_view smap;
+          if (sp + 1 < sval.size() && sval[sp] == '<' && sval[sp + 1] == '<') {
+            smap = sval;
+          } else {
+            const int soid = ParseRefToken(sval);
+            if (soid >= 0) {
+              const Obj* st = FindObj(const_cast<std::vector<Obj>*>(objs), soid);
+              if (st != nullptr) smap = st->dict;
             }
-            return false;
+          }
+          const size_t send = smap.empty() ? 0 : SkipPdfValue(smap, 0);
+          size_t spos = smap.empty() ? 0 : SkipPdfSpacesAndComments(smap, 0);
+          if (smap.size() >= 2 && smap[spos] == '<' && smap[spos + 1] == '<') {
+            spos = SkipPdfSpacesAndComments(smap, spos + 2);
+            while (spos < send - 2) {
+              if (smap[spos] != '/') break;
+              const size_t key_end = SkipPdfValue(smap, spos);
+              if (key_end <= spos) break;
+              const size_t sh_start = SkipPdfSpacesAndComments(smap, key_end);
+              const size_t sh_end = SkipPdfValue(smap, sh_start);
+              if (sh_end <= sh_start) break;
+              const std::string_view sh_val = smap.substr(sh_start, sh_end - sh_start);
+              const size_t shp = SkipPdfSpacesAndComments(sh_val, 0);
+              std::string_view sh_dict;
+              if (shp + 1 < sh_val.size() && sh_val[shp] == '<' && sh_val[shp + 1] == '<') {
+                sh_dict = sh_val;
+              } else {
+                const int sh_oid = ParseRefToken(sh_val);
+                if (sh_oid >= 0) {
+                  const Obj* sh_obj = FindObj(const_cast<std::vector<Obj>*>(objs), sh_oid);
+                  if (sh_obj != nullptr && dict_has_spot_entry(sh_obj->dict)) {
+                    if (error_out != nullptr) {
+                      *error_out = "Spot colour-space resource remains after convert-to-process normalization";
+                    }
+                    return false;
+                  }
+                }
+              }
+              if (!sh_dict.empty() && dict_has_spot_entry(std::string(sh_dict))) {
+                if (error_out != nullptr) {
+                  *error_out = "Spot colour-space resource remains after convert-to-process normalization";
+                }
+                return false;
+              }
+              spos = sh_end;
+              spos = SkipPdfSpacesAndComments(smap, spos);
+            }
           }
         }
       }
@@ -6678,6 +6773,7 @@ ExtGState ReadExtGState(std::string_view dict) {
   // may also be an array of names.
   size_t bm_vs = 0, bm_ve = 0;
   if (FindTopLevelDictValue(dict, "/BM", &bm_vs, &bm_ve)) {
+    gs.has_bm = true;
     const std::string_view bm_val = dict.substr(bm_vs, bm_ve - bm_vs);
     std::string bm_name;
     bool non_normal = false;
@@ -8283,41 +8379,110 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // objects intact when all objects are CMYK/Gray/Spot so FlattenRegions can
     // composite in N-channel space and emit `/DeviceN` (§WU-12).
     const bool preserve_nchannel = (spot_policy == SpotPolicy::kPreserve && has_spot);
-    // Locally isolate non-separable-blend spot objects by converting only
-    // those objects to process; unrelated opaque spot objects remain vectors.
+    bool preserve_force_full_raster = false;
+    std::vector<bool> preserve_nonsep_skip(all_objects.size(), false);
+    std::vector<std::array<double, 4>> preserve_nonsep_bboxes;
     if (spot_policy == SpotPolicy::kPreserve && has_spot) {
-      for (auto& o : all_objects) {
+      auto paint_bbox = [](const PaintObj& o, std::array<double, 4>* bb) -> bool {
+        bool has_pt = false;
+        double x0 = 0.0, y0 = 0.0, x1 = 0.0, y1 = 0.0;
+        for (const auto& sp : o.subpaths) {
+          for (const Pt& p : sp) {
+            if (!has_pt) {
+              x0 = x1 = p.x; y0 = y1 = p.y; has_pt = true;
+            } else {
+              x0 = std::min(x0, p.x); y0 = std::min(y0, p.y);
+              x1 = std::max(x1, p.x); y1 = std::max(y1, p.y);
+            }
+          }
+        }
+        if (!has_pt || x1 <= x0 || y1 <= y0) return false;
+        *bb = {x0, y0, x1, y1};
+        return true;
+      };
+      bool has_nonsep = false;
+      double bx0 = 0.0, by0 = 0.0, bx1 = 0.0, by1 = 0.0;
+      for (size_t i = 0; i < all_objects.size(); ++i) {
+        const PaintObj& o = all_objects[i];
         if (o.space != Space::kDeviceN || !IsNonSeparableBlend(o.blend)) continue;
-        const double t = o.color.empty() ? 0.0 : o.color[0];
-        std::vector<double> proc;
-        if (!EvalSpotToProcess(o.sep_fn_oid, o.alt_space, o.tint_c0,
-                               o.tint_c1, o.tint_n, t, &objs, &proc) ||
-            o.alt_space != Space::kCMYK || proc.size() < 4) {
-          vectorizable = false;
-          continue;
+        std::array<double, 4> bb{};
+        if (!paint_bbox(o, &bb)) {
+          preserve_force_full_raster = true;
+          break;
         }
-        o.space = Space::kCMYK;
-        o.color = proc;
-        for (size_t i = 0; i < 4; ++i) o.cmyk[i] = proc[i];
-        o.spot_name.clear();
-        o.cs_res_name.clear();
-        o.spot_tints.clear();
-        o.has_process = false;
-      }
-      for (auto& tr : text_runs) {
-        if (tr.space != Space::kDeviceN || !IsNonSeparableBlend(tr.blend)) continue;
-        const double t = tr.color.empty() ? 0.0 : tr.color[0];
-        std::vector<double> proc;
-        if (EvalSpotToProcess(tr.sep_fn_oid, tr.alt_space, tr.tint_c0,
-                              tr.tint_c1, tr.tint_n, t, &objs, &proc) &&
-            tr.alt_space == Space::kCMYK && proc.size() >= 4) {
-          tr.space = Space::kCMYK;
-          tr.color = proc;
-          tr.spot_name.clear();
-          tr.cs_res_name.clear();
+        preserve_nonsep_skip[i] = true;
+        if (!has_nonsep) {
+          bx0 = bb[0]; by0 = bb[1]; bx1 = bb[2]; by1 = bb[3];
+          has_nonsep = true;
         } else {
-          vectorizable = false;
+          bx0 = std::min(bx0, bb[0]); by0 = std::min(by0, bb[1]);
+          bx1 = std::max(bx1, bb[2]); by1 = std::max(by1, bb[3]);
         }
+      }
+      for (const auto& tr : text_runs) {
+        if (tr.space == Space::kDeviceN && IsNonSeparableBlend(tr.blend)) {
+          preserve_force_full_raster = true;
+          break;
+        }
+      }
+      if (has_nonsep && !preserve_force_full_raster) {
+        // Include every object geometrically overlapping the dirty bbox so the
+        // local N-channel raster replaces them instead of double-painting.
+        bool changed = true;
+        while (changed) {
+          changed = false;
+          for (size_t i = 0; i < all_objects.size(); ++i) {
+            if (preserve_nonsep_skip[i]) continue;
+            std::array<double, 4> bb{};
+            if (!paint_bbox(all_objects[i], &bb)) continue;
+            if (bb[0] < bx1 && bb[2] > bx0 && bb[1] < by1 && bb[3] > by0) {
+              preserve_nonsep_skip[i] = true;
+              bx0 = std::min(bx0, bb[0]); by0 = std::min(by0, bb[1]);
+              bx1 = std::max(bx1, bb[2]); by1 = std::max(by1, bb[3]);
+              changed = true;
+            }
+          }
+        }
+        // Overlapping text runs cannot be removed from the vector pass
+        // independently, so fall back to whole-page N-channel rasterization.
+        for (const auto& tr : text_runs) {
+          const double asc = tr.font_size;
+          double dx0 = 0.0, dx1 = tr.font_size;
+          EstimateTextRunXSpan(tr, &dx0, &dx1);
+          auto xform = [&](double x, double y) -> Pt {
+            return Pt{x * tr.tm[0] + y * tr.tm[2] + tr.tm[4],
+                      x * tr.tm[1] + y * tr.tm[3] + tr.tm[5]};
+          };
+          const Pt c0 = xform(dx0, -asc), c1 = xform(dx1, -asc);
+          const Pt c2 = xform(dx0, asc), c3 = xform(dx1, asc);
+          const double tx0 = std::min(std::min(c0.x, c1.x), std::min(c2.x, c3.x));
+          const double ty0 = std::min(std::min(c0.y, c1.y), std::min(c2.y, c3.y));
+          const double tx1 = std::max(std::max(c0.x, c1.x), std::max(c2.x, c3.x));
+          const double ty1 = std::max(std::max(c0.y, c1.y), std::max(c2.y, c3.y));
+          if (tx0 < bx1 && tx1 > bx0 && ty0 < by1 && ty1 > by0) {
+            preserve_force_full_raster = true;
+            break;
+          }
+        }
+        if (!has_page_bounds) {
+          preserve_force_full_raster = true;
+        } else if (!preserve_force_full_raster) {
+          const double margin = 0.5;
+          bx0 = std::max(static_cast<double>(page_bounds.left), bx0 - margin);
+          by0 = std::max(static_cast<double>(page_bounds.bottom), by0 - margin);
+          bx1 = std::min(static_cast<double>(page_bounds.right), bx1 + margin);
+          by1 = std::min(static_cast<double>(page_bounds.top), by1 + margin);
+          if (bx1 > bx0 && by1 > by0) {
+            preserve_nonsep_bboxes.push_back({bx0, by0, bx1, by1});
+          } else {
+            preserve_force_full_raster = true;
+          }
+        }
+      }
+      if (preserve_force_full_raster) {
+        preserve_nonsep_skip.assign(all_objects.size(), false);
+        preserve_nonsep_bboxes.clear();
+        vectorizable = false;
       }
     }
     auto convert_spot_text_runs = [&](bool force_all) {
@@ -8545,9 +8710,18 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
                       return tr.space == Space::kRGB;
                     });
     if (vectorizable && !rgb_blocked_for_x1a && !all_objects.empty() &&
-        shadings.empty() && !content_objs.empty()) {
+        !preserve_force_full_raster && shadings.empty() && !content_objs.empty()) {
+      std::vector<PaintObj> plane_objects;
+      const std::vector<PaintObj>* plane_objects_ptr = &all_objects;
+      if (std::any_of(preserve_nonsep_skip.begin(), preserve_nonsep_skip.end(),
+                      [](bool v) { return v; })) {
+        for (size_t i = 0; i < all_objects.size(); ++i) {
+          if (!preserve_nonsep_skip[i]) plane_objects.push_back(all_objects[i]);
+        }
+        plane_objects_ptr = &plane_objects;
+      }
       const std::vector<Region> regions =
-          FlattenRegions(all_objects, /*preserve_spots=*/preserve_nchannel);
+          FlattenRegions(*plane_objects_ptr, /*preserve_spots=*/preserve_nchannel);
       if (!regions.empty()) {
         std::string vec =
             preserve_nchannel
@@ -8767,6 +8941,24 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
             }
             vec += "Q\n";
           }
+        }
+        // WU-10.1-12: local N-channel raster for non-separable blend spot
+        // objects (and any objects overlapping their dirty bbox). Unrelated
+        // opaque spot objects outside the bbox remain vector.
+        if (plane_ok && !preserve_nonsep_bboxes.empty()) {
+          for (const auto& bb : preserve_nonsep_bboxes) {
+            page = by_oid(page_oid);
+            const double bbox[4] = {bb[0], bb[1], bb[2], bb[3]};
+            const std::string op = rasterize_native(bbox);
+            if (!page_error.empty() || op.empty()) {
+              plane_ok = false;
+              break;
+            }
+            vec += op;
+            if (!vec.empty() && vec.back() != '\n') vec += '\n';
+          }
+          page = by_oid(page_oid);
+          refresh_content_objs();
         }
         // Complex regions (§6.2.2 getNextTile, §2.4 path B step 8): enumerate
         // the complex tiles (cells above the quality threshold) and rasterize
@@ -9102,6 +9294,7 @@ FlattenReport RewriteConstantFill(const std::vector<uint8_t>& pdf,
     // non-white backdrop, no shading/image), bake the constant alpha into the
     // fill/stroke colours (over white).
     bool needs_raster = has_shading_image || has_path_fill ||
+                        !shadings.empty() || preserve_force_full_raster ||
                         (page_has_transparency && (!vectorizable || rgb_blocked_for_x1a));
     std::vector<RewriteResult> results;
     if (!needs_raster) {

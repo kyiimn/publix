@@ -704,6 +704,109 @@ const runMagickBatch = async (
  * layout once by converting reference white and cyan from a known sRGB profile
  * into D50 Lab.
  */
+let labTransportConfigSync: LabTransportConfig | undefined;
+
+/**
+ * Synchronous mirror of {@link getLabTransportConfig} for the PSD spot parser.
+ * Uses the same raw binary Lab pipeline and validates the actual channel layout
+ * once via the reference sRGB white/cyan probe.
+ */
+const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
+  if (labTransportConfigSync !== undefined) return labTransportConfigSync;
+  try {
+    const version = execFileSync('magick', ['-version'], {
+      ...IMAGING_EXEC_OPTIONS,
+      encoding: 'utf8',
+    });
+    const build = parseMagickVersionInfo(String(version));
+    const rawOutputArgs =
+      build.transportMode === 'hdri-float'
+        ? LAB_FLOAT_RAW_OUTPUT_ARGS
+        : LAB_Q16_RAW_OUTPUT_ARGS;
+    const tempDir = mkdtempSync(path.join(tmpdir(), 'publix-lab-probe-'));
+    const srgbPath = path.join(tempDir, 'srgb.icc');
+    const labPath = path.join(tempDir, 'lab.icc');
+    try {
+      writeFileSync(srgbPath, getStandardSrgbIccProfile());
+      writeFileSync(labPath, LAB_IDENTITY_ICC_PROFILE);
+      const output = execFileSync(
+        'magick',
+        [
+          'xc:white', 'xc:cyan', '+append',
+          '-type', 'TrueColor',
+          '-intent', 'Relative',
+          '-define', ICC_HIGH_RES,
+          '-profile', `icc:${normalizeMagickPath(srgbPath)}`,
+          '-profile', normalizeMagickPath(labPath),
+          ...rawOutputArgs,
+        ],
+        { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
+      );
+      const tolerance = 1 / QUANTUM_MAX;
+      if (build.transportMode === 'q16-integer') {
+        if (
+          output.length === 2 * LAB_Q16_PIXEL_BYTES &&
+          Math.abs(readUint16BE(output, 0) / QUANTUM_MAX - 1) <= tolerance
+        ) {
+          const whiteA = readUint16BE(output, 2) / QUANTUM_MAX;
+          const whiteB = readUint16BE(output, 4) / QUANTUM_MAX;
+          const cyanA = readUint16BE(output, LAB_Q16_PIXEL_BYTES + 2) / QUANTUM_MAX;
+          if (
+            Math.abs(whiteA - 0.5) <= tolerance &&
+            Math.abs(whiteB - 0.5) <= tolerance &&
+            cyanA < 0.5 - tolerance
+          ) {
+            labTransportConfigSync = { mode: 'q16-integer', chromaOffset: 0.5 };
+            return labTransportConfigSync;
+          }
+        }
+        throw new IccTransformError(
+          'ImageMagick ICC bridge returned an unsupported Q16 Lab channel layout',
+          { code: 'INVALID_OUTPUT', profilePath },
+        );
+      }
+      if (
+        output.length === 2 * LAB_FLOAT_PIXEL_BYTES &&
+        Math.abs(output.readFloatBE(0) - 1) <= tolerance
+      ) {
+        const whiteA = output.readFloatBE(4);
+        const whiteB = output.readFloatBE(8);
+        const cyanA = output.readFloatBE(LAB_FLOAT_PIXEL_BYTES + 4);
+        for (const offset of [0, 0.5] as const) {
+          if (
+            Math.abs(whiteA - offset) <= tolerance &&
+            Math.abs(whiteB - offset) <= tolerance &&
+            Number.isFinite(cyanA) &&
+            cyanA < offset - tolerance
+          ) {
+            labTransportConfigSync = { mode: 'hdri-float', chromaOffset: offset };
+            return labTransportConfigSync;
+          }
+        }
+      }
+      throw new IccTransformError('ImageMagick ICC bridge returned an unsupported Lab channel layout', {
+        code: 'INVALID_OUTPUT',
+        profilePath,
+      });
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true });
+    }
+  } catch (error) {
+    if (error instanceof IccTransformError) throw error;
+    const errorCode = (error as NodeJS.ErrnoException).code;
+    if (errorCode === 'ENOENT') {
+      throw new IccTransformError('ImageMagick "magick" executable was not found on PATH', {
+        code: 'MAGICK_NOT_FOUND',
+        profilePath,
+        cause: error,
+      });
+    }
+    throw new IccTransformError(
+      `ImageMagick Lab transport probe failed: ${errorMessage(error)}`,
+      { code: 'MAGICK_FAILED', profilePath, cause: error },
+    );
+  }
+};
 let labTransportConfig: Promise<LabTransportConfig> | undefined;
 
 const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig> => {
@@ -1345,43 +1448,42 @@ export const transformRgbToLabWithIccSync = (
           Math.max(0, Math.min(255, Math.round(rgb.g))),
           Math.max(0, Math.min(255, Math.round(rgb.b))),
         ]);
+    const transportConfig = getLabTransportConfigSync('<embedded>');
     const args = [
       '-size', '1x1',
       '-depth', '8',
       useGray ? 'gray:-' : 'rgb:-',
       '-intent', 'Relative',
       '-define', ICC_HIGH_RES,
-      '-profile', sourceProfilePath,
-      '-profile', labProfilePath,
-      '-format', '%[fx:r] %[fx:g] %[fx:b]',
-      'info:',
+      '-profile', normalizeMagickPath(sourceProfilePath),
+      '-profile', normalizeMagickPath(labProfilePath),
+      ...(transportConfig.mode === 'hdri-float'
+        ? LAB_FLOAT_RAW_OUTPUT_ARGS
+        : LAB_Q16_RAW_OUTPUT_ARGS),
     ];
-    let stdout: string;
+    let stdout: Buffer;
     try {
       stdout = execFileSync('magick', args, {
         ...IMAGING_EXEC_OPTIONS,
         input,
-        encoding: 'utf8',
+        encoding: 'buffer',
       });
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      const message = errorMessage(error);
       throw new IccTransformError(`Embedded ICC RGB/gray → Lab conversion failed: ${message}`, {
         code: 'MAGICK_FAILED',
         profilePath: '<embedded>',
         cause: error,
       });
     }
-    const parts = stdout.trim().split(/\s+/).map(Number);
-    if (parts.length !== 3 || parts.some((value) => !Number.isFinite(value))) {
-      throw new IccTransformError(`ImageMagick returned invalid Lab output: "${stdout.trim()}"`, {
+    const decoded = decodeLabOutput(stdout, 1, transportConfig, '<embedded>')[0];
+    if (decoded === undefined) {
+      throw new IccTransformError('ImageMagick returned no Lab output for embedded ICC conversion', {
         code: 'INVALID_OUTPUT',
         profilePath: '<embedded>',
       });
     }
-    const l = Math.max(0, Math.min(100, (parts[0] as number) * 100));
-    const a = Math.max(-128, Math.min(127, (parts[1] as number) * 255));
-    const b = Math.max(-128, Math.min(127, (parts[2] as number) * 255));
-    return { l, a, b };
+    return decoded;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

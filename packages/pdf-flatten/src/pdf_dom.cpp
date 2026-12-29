@@ -108,21 +108,36 @@ bool HasExtGStateKeys(QPDFObjectHandle dict) {
   return false;
 }
 
-void ScrubInlineExtGStateValue(QPDFObjectHandle val) {
-  if (!val.isInitialized()) return;
+void ScrubInlineExtGStateValueImpl(QPDFObjectHandle val,
+                                   std::set<QPDFObjGen>* visited_oids,
+                                   int depth) {
+  if (!val.isInitialized() || depth > 32) return;
+  if (val.isIndirect()) {
+    const QPDFObjGen og = val.getObjGen();
+    if (og.getObj() != 0 && !visited_oids->insert(og).second) return;
+  }
   if (val.isDictionary()) {
     if (HasExtGStateKeys(val)) {
       ScrubExtGStateHandle(val);
     } else {
       for (const std::string& key : val.getKeys()) {
         QPDFObjectHandle child = val.getKey(key);
-        if (child.isDictionary()) ScrubInlineExtGStateValue(child);
+        if (child.isDictionary() || child.isIndirect()) {
+          ScrubInlineExtGStateValueImpl(child, visited_oids, depth + 1);
+        }
       }
     }
   } else if (val.isArray()) {
     const int n = val.getArrayNItems();
-    for (int i = 0; i < n; ++i) ScrubInlineExtGStateValue(val.getArrayItem(i));
+    for (int i = 0; i < n; ++i) {
+      ScrubInlineExtGStateValueImpl(val.getArrayItem(i), visited_oids, depth + 1);
+    }
   }
+}
+
+void ScrubInlineExtGStateValue(QPDFObjectHandle val) {
+  std::set<QPDFObjGen> visited_oids;
+  ScrubInlineExtGStateValueImpl(val, &visited_oids, 0);
 }
 
 void ScrubObjectRecursive(QPDFObjectHandle obj, std::set<QPDFObjGen>* visited) {

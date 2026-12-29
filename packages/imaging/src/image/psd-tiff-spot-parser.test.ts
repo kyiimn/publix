@@ -190,14 +190,29 @@ const buildPsd = (o: {
 };
 
 const buildDuotoneBlock = (
-  inks: Array<{ name: string; color: { c: number; m: number; y: number; k: number }; curve: number[] }>,
+  inks: Array<{
+    name: string;
+    color: { c: number; m: number; y: number; k: number };
+    rgb?: { r: number; g: number; b: number };
+    curve: number[];
+  }>,
 ): Bytes => {
   const out: Bytes = [...be16(1), ...be16(inks.length)];
   for (let i = 0; i < 4; i += 1) {
     const ink = inks[i];
     if (ink !== undefined) {
-      const comps = cmykToComponents(ink.color);
-      out.push(...be16(2), ...be16(comps[0]), ...be16(comps[1]), ...be16(comps[2]), ...be16(comps[3]));
+      if (ink.rgb !== undefined) {
+        out.push(
+          ...be16(0),
+          ...be16(Math.round((ink.rgb.r / 255) * 65535)),
+          ...be16(Math.round((ink.rgb.g / 255) * 65535)),
+          ...be16(Math.round((ink.rgb.b / 255) * 65535)),
+          0, 0,
+        );
+      } else {
+        const comps = cmykToComponents(ink.color);
+        out.push(...be16(2), ...be16(comps[0]), ...be16(comps[1]), ...be16(comps[2]), ...be16(comps[3]));
+      }
     } else {
       out.push(...be16(0xffff), 0, 0, 0, 0, 0, 0, 0, 0);
     }
@@ -1417,6 +1432,41 @@ describe('PSD/TIFF embedded ICC and Book Color diagnostics (WU-10-10)', () => {
         expect(Math.abs(alternate.lab.b - pure.b)).toBeLessThan(0.5);
       }
     });
+  });
+
+  it('passes embedded ICC to duotone parsing so metadata and raster alternates match', async () => {
+    const duotone = buildDuotoneBlock([
+      {
+        name: 'RGBSpot',
+        color: { c: 0, m: 0, y: 0, k: 0 },
+        rgb: { r: 255, g: 0, b: 0 },
+        curve: Array(13).fill(500),
+      },
+    ]);
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 8,
+      colorModeData: duotone,
+      irbBlocks: irbBlock(0x040f, Array.from(getStandardSrgbIccProfile())),
+      compression: 0,
+      imageData: [0],
+    });
+    const raster = parsePsdSpotRasterBytes(psd);
+    const rasterAlternate = raster.duotone?.inks[0]?.alternate;
+    const meta = await readSpotRasterMetadata(psd, { strict: true });
+    const metadataAlternate = meta?.spotChannels[0]?.alternate;
+    expect(rasterAlternate).toEqual(metadataAlternate);
+    // Exact ICC conversion result (not the unprofiled srgbToLabD50 fallback).
+    const pure = srgbToLabD50({ r: 255, g: 0, b: 0 });
+    expect(rasterAlternate?.model).toBe('lab');
+    if (rasterAlternate?.model !== 'lab') throw new Error('Expected Lab alternate');
+    const differsFromFallback = Math.abs(rasterAlternate.lab.l - pure.l) > 1e-6
+      || Math.abs(rasterAlternate.lab.a - pure.a) > 1e-6
+      || Math.abs(rasterAlternate.lab.b - pure.b) > 1e-6;
+    expect(differsFromFallback).toBe(true);
   });
 
   it('rejects Book Color (id >= 10) with structured unsupportedColorSpaceId/channelName diagnostics', async () => {
