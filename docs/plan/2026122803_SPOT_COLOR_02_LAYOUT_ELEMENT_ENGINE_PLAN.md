@@ -781,3 +781,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * `packages/layout-element`: `tsc --noEmit` PASS
 * `vitest` (`color-resolver`, `swatch-core-parity`, `spot-color-engine`): **65/65 PASS**
 * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS
+
+---
+
+## Patch 19 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/layout-element` 서브모듈 (`b8ec283..60841e4`, `origin/main` 커밋·푸시 완료)
+* `WU-P19-01` (`W4-H1`): `src/engine/color-resolver.ts` — `normalizeSpotColorantName`에서 `FORBIDDEN_SWATCH_KEYS`, `'default'`, `SYSTEM_SWATCH_NAMES` 차단으로 `@publix/core` `isValidSpotPlateName`과 1:1 정합.
+* `WU-P19-02` (`W4-M1`, `W4-M2`): `ColorResolver` `_resolveBaseRgb`·`_resolveCmyk`·`getCSSColor` 간 `systemRole` (`none`/`paper`) 및 `process`+`lab` 정합, 다단계 틴트 재귀 탐색 런타임 방어 전용 JSDoc 명시.
+* `WU-P19-03` (`W4-M3`): `sanitizeSwatchForSerialization` `tint`·`mixed-ink` 비유한 `tint` `RangeError` 차단.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` PASS
+* `vitest` (`color-resolver`, `swatch-core-parity`, `spot-color-engine`): **67/67 PASS**
+* `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: PASS

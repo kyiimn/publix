@@ -511,10 +511,10 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   if (pageSize === 0 && colorCount > 0) {
     throw new AcbError('INVALID_BOOK_FIELD', 'pageSize must be > 0 when entries is non-empty');
   }
-  if (pageSize > 0 && pageSelectorOffset >= pageSize) {
+  if ((pageSize > 0 && pageSelectorOffset >= pageSize) || (pageSize === 0 && pageSelectorOffset > 0)) {
     throw new AcbError(
       'INVALID_BOOK_FIELD',
-      `pageSelectorOffset (${pageSelectorOffset}) must be < pageSize (${pageSize})`,
+      `pageSelectorOffset (${pageSelectorOffset}) is invalid for pageSize (${pageSize})`,
     );
   }
   if (book.isSpot !== undefined && typeof book.isSpot !== 'boolean') {

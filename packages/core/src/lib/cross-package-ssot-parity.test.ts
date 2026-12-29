@@ -2,10 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   SYSTEM_SWATCH_REGISTRATION,
   createDefaultSystemSwatches,
+  sanitizeSwatchForSerialization,
   type BaseColorSwatch,
   type CMYKColorSet,
 } from './color-swatch.js';
-import { isSpotSwatch, validateSwatchGraph } from './color-swatch-graph.js';
+import { isSpotSwatch, isValidSpotPlateName, validateSwatchGraph } from './color-swatch-graph.js';
 import {
   clampTintPercent,
   clampUnitTint,
@@ -14,6 +15,8 @@ import {
 import {
   ColorResolver,
   combineSubtractiveTintPercent,
+  normalizeSpotColorantName,
+  sanitizeSwatchForSerialization as layoutSanitizeSwatchForSerialization,
 } from '@layout-engine/color-resolver.js';
 import {
   clampTintPercent as layoutClampTintPercent,
@@ -147,5 +150,69 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       const expected = combineSubtractiveCoverage([normalizedA, normalizedB]) * 100;
       expect(combineSubtractiveTintPercent(a, b)).toBeCloseTo(expected, 10);
     }
+  });
+
+  it('maintains 1:1 parity for isValidSpotPlateName/normalizeSpotColorantName and sanitizeSwatchForSerialization (WU-P19-04)', () => {
+    const plateNames = [
+      'PANTONE 185 C',
+      '',
+      '   ',
+      '  Spot  ',
+      '__proto__',
+      'constructor',
+      'prototype',
+      'default',
+      '[None]',
+      '[Paper]',
+      '[Registration]',
+      '[Black]',
+      'All',
+      'all',
+      'None',
+      'none',
+      'Cyan',
+      'cyan',
+      'Magenta',
+      'Yellow',
+      'Black',
+      'Spot/1',
+      'Spot#1',
+      'Spot\0Null',
+      'Spot\nLine',
+    ];
+    for (const name of plateNames) {
+      expect(normalizeSpotColorantName(name) !== null).toBe(isValidSpotPlateName(name));
+    }
+
+    expect(() =>
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: Number.NaN }),
+    ).toThrow(RangeError);
+    expect(() =>
+      layoutSanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: Number.NaN }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ type: 'process', name: 'Cyan', tint: Number.POSITIVE_INFINITY }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      layoutSanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ type: 'process', name: 'Cyan', tint: Number.POSITIVE_INFINITY }],
+      }),
+    ).toThrow(RangeError);
+
+    const labOnly = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'lab',
+      lab: { l: 50, a: 20, b: -10 },
+      spotName: 'LabOnly',
+    } as unknown as BaseColorSwatch;
+    expect(sanitizeSwatchForSerialization(labOnly)).toEqual(
+      layoutSanitizeSwatchForSerialization(labOnly),
+    );
+    expect(validateSwatchGraph({ LabOnly: labOnly })).toEqual([]);
   });
 });

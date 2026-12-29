@@ -67,6 +67,26 @@ export const inkManagerConfigSchema = z
           path: ["inks", inkName, "aliasTo"],
           message: `Ink "${inkName}" cannot alias to itself`,
         });
+        continue;
+      }
+      if (!override.aliasTo) continue;
+      const visiting = new Set<string>([inkName]);
+      let current: string | undefined = override.aliasTo;
+      while (current !== undefined) {
+        if (visiting.has(current)) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["inks", inkName, "aliasTo"],
+            message: `Ink alias cycle detected starting at "${inkName}"`,
+          });
+          break;
+        }
+        visiting.add(current);
+        const nextOverride: { aliasTo?: string | undefined } | undefined =
+          Object.prototype.hasOwnProperty.call(cfg.inks, current)
+            ? cfg.inks[current]
+            : undefined;
+        current = nextOverride?.aliasTo;
       }
     }
   });

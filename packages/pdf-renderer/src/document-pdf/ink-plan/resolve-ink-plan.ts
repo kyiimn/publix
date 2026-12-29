@@ -17,10 +17,9 @@
 
 import {
   FORBIDDEN_ALIAS_TARGETS,
-  PDF_PROCESS_COLORANT_NAMES,
-  PDF_RESERVED_SPOT_NAMES,
   clampTintPercent,
   combineSubtractiveCoverage,
+  isValidSpotPlateName,
   validateSwatchGraph,
   type CMYKColor,
   type CMYKColorSet,
@@ -292,20 +291,11 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const rawDefs = new Map<string, RawSeparationDef>();
   const orderedRawDefs: RawSeparationDef[] = [];
 
-  const RESERVED_SPOT_PLATE_NAMES: ReadonlySet<string> = new Set(
-    [...PDF_RESERVED_SPOT_NAMES, ...PDF_PROCESS_COLORANT_NAMES].map((name) => name.toLowerCase()),
-  );
-
   const validateSpotPlateName = (rawName: string): void => {
-    if (typeof rawName !== 'string' || rawName.trim().length === 0) {
-      throw new Error('Spot colorant name must not be empty or whitespace-only');
-    }
-    if (rawName !== rawName.trim()) {
-      throw new Error(`Spot colorant name "${rawName}" must not have leading or trailing whitespace`);
-    }
-    const lower = rawName.toLowerCase();
-    if (RESERVED_SPOT_PLATE_NAMES.has(lower)) {
-      throw new Error(`Spot colorant name "${rawName}" is reserved by PDF/process inks (ISO 32000-1)`);
+    if (!isValidSpotPlateName(rawName)) {
+      throw new Error(
+        `Invalid spot colorant name "${String(rawName)}" (ISO 32000-1 §7.3.5 / §8.6.6.5)`,
+      );
     }
   };
 
@@ -402,30 +392,58 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   }
 
   // ── 4. Canonical separation definitions (metadata override). ──────────────
-  const resolveChainMetaOverride = (
-    rawName: string,
+  const aliasSourcesByCanonical = new Map<string, string[]>();
+  const addAliasSource = (canonical: string, sourceName: string): void => {
+    if (sourceName === canonical) return;
+    let list = aliasSourcesByCanonical.get(canonical);
+    if (list === undefined) {
+      list = [];
+      aliasSourcesByCanonical.set(canonical, list);
+    }
+    if (!list.includes(sourceName)) list.push(sourceName);
+  };
+  for (const raw of orderedRawDefs) {
+    const canonical = resolveName(raw.rawName);
+    addAliasSource(canonical, raw.rawName);
+  }
+  for (const inkName of Object.keys(inks)) {
+    if (FORBIDDEN_INK_KEYS.has(inkName)) continue;
+    const aliasTo = getOwnInkOverride(inks, inkName)?.aliasTo;
+    if (aliasTo === undefined || aliasTo === '') continue;
+    const canonical = resolveName(inkName);
+    addAliasSource(canonical, inkName);
+  }
+
+  const resolveCanonicalInkOverride = (
     canonical: string,
-  ): { solidity: number | undefined; inkType: InkType | undefined } => {
-    const chain: string[] = [];
-    const seen = new Set<string>();
-    let current = rawName;
-    for (;;) {
-      if (seen.has(current)) break;
-      seen.add(current);
-      chain.push(current);
-      if (current === canonical) break;
-      const next = getOwnInkOverride(inks, current)?.aliasTo;
-      if (next === undefined || next === '') break;
-      current = next;
+  ): {
+    solidity: number | undefined;
+    inkType: InkType | undefined;
+    printingOrder: number | undefined;
+  } => {
+    const own = getOwnInkOverride(inks, canonical);
+    let solidity = own?.solidity;
+    let inkType = own?.inkType;
+    let printingOrder = own?.printingOrder;
+    const aliases = aliasSourcesByCanonical.get(canonical);
+    if (aliases !== undefined) {
+      for (const aliasName of aliases) {
+        const seen = new Set<string>();
+        let current: string | undefined = aliasName;
+        while (current !== undefined && current !== '' && current !== canonical && !seen.has(current)) {
+          seen.add(current);
+          const ov = getOwnInkOverride(inks, current);
+          if (solidity === undefined && ov?.solidity !== undefined) solidity = ov.solidity;
+          if (inkType === undefined && ov?.inkType !== undefined) inkType = ov.inkType;
+          if (printingOrder === undefined && ov?.printingOrder !== undefined) {
+            printingOrder = ov.printingOrder;
+          }
+          current = ov?.aliasTo;
+        }
+        if (solidity !== undefined && inkType !== undefined && printingOrder !== undefined) break;
+      }
     }
-    let solidity: number | undefined;
-    let inkType: InkType | undefined;
-    for (let i = chain.length - 1; i >= 0; i -= 1) {
-      const ov = getOwnInkOverride(inks, chain[i]!);
-      if (solidity === undefined && ov?.solidity !== undefined) solidity = ov.solidity;
-      if (inkType === undefined && ov?.inkType !== undefined) inkType = ov.inkType;
-    }
-    return { solidity, inkType };
+    return { solidity, inkType, printingOrder };
   };
 
   const canonicalSeparations = new Map<string, CanonicalSeparationDef>();
@@ -435,9 +453,9 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
 
     const own = rawDefs.get(canonical);
     const source = own ?? raw;
-    const chainMeta = resolveChainMetaOverride(raw.rawName, canonical);
-    const solidity = chainMeta.solidity ?? source.solidity;
-    const inkType = chainMeta.inkType ?? source.inkType;
+    const resolvedOv = resolveCanonicalInkOverride(canonical);
+    const solidity = resolvedOv.solidity ?? source.solidity;
+    const inkType = resolvedOv.inkType ?? source.inkType;
 
     canonicalSeparations.set(canonical, {
       spotName: canonical,
@@ -674,7 +692,7 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
   const orderedSpots: string[] = [];
   const unorderedSpots: string[] = [];
   for (const name of spotNames) {
-    const order = getOwnInkOverride(inks, name)?.printingOrder;
+    const order = resolveCanonicalInkOverride(name).printingOrder;
     if (typeof order === 'number' && Number.isFinite(order)) orderedSpots.push(name);
     else unorderedSpots.push(name);
   }
@@ -690,8 +708,8 @@ export const resolveInkPlan = async (input: ResolveInkPlanInput): Promise<Resolv
     }
     orderedSpots.sort(
       (a, b) =>
-        (getOwnInkOverride(inks, a)?.printingOrder ?? 0) -
-        (getOwnInkOverride(inks, b)?.printingOrder ?? 0),
+        (resolveCanonicalInkOverride(a).printingOrder ?? 0) -
+        (resolveCanonicalInkOverride(b).printingOrder ?? 0),
     );
     for (const name of [...orderedSpots, ...unorderedSpots]) {
       if (!orderSeen.has(name)) {

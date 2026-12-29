@@ -378,10 +378,10 @@ export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
   if (pageSize === 0 && colorCount > 0) {
     throw new AcbError('INVALID_BOOK_FIELD', 'ACB pageSize must be > 0 when colorCount > 0');
   }
-  if (pageSize > 0 && pageSelectorOffset >= pageSize) {
+  if ((pageSize > 0 && pageSelectorOffset >= pageSize) || (pageSize === 0 && pageSelectorOffset > 0)) {
     throw new AcbError(
       'INVALID_BOOK_FIELD',
-      `ACB pageSelectorOffset (${pageSelectorOffset}) must be < pageSize (${pageSize})`,
+      `ACB pageSelectorOffset (${pageSelectorOffset}) is invalid for pageSize (${pageSize})`,
     );
   }
   const colorSpaceCode = readUint16(state);

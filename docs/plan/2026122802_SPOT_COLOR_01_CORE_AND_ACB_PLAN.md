@@ -857,3 +857,22 @@ pnpm --dir packages/pdf-renderer test
 ### 검증 결과
 * `@publix/core`: `tsc --noEmit` PASS, `vitest` **127/127 PASS**
 * `@publix/dtp-dto`: `tsc --noEmit` PASS, `output-job.schema.test.ts` **9/9 PASS**
+
+---
+
+## Patch 19 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `d7dc5f27` / `packages/layout-element` `60841e4` (서브모듈 커밋·푸시 완료)
+* **제외 구간 무변경**: `git diff --stat -- apps/cts packages/cts packages/layout-editor packages/pdf-flatten` 출력 0줄 확인
+
+### 적용 내역 (`@publix/core`, `@publix/dtp-dto`)
+* `WU-P19-04` (`W4-H2`, `W4-M2`, `W4-M3`, `W4-L2`):
+  * `packages/core/src/lib/color-swatch-graph.ts`: `validateBaseSwatch`에서 `colorModel === 'lab' && cmyk === undefined` 허용 정합.
+  * `packages/core/src/lib/color-swatch.ts`: `sanitizeSwatchForSerialization`에서 `tint`·`mixed-ink` 비유한 `tint`에 `RangeError` 적용.
+  * `packages/core/src/lib/cross-package-ssot-parity.test.ts` (+ `layout-engine-parity.d.ts`): `isValidSpotPlateName` ↔ `normalizeSpotColorantName` 및 `sanitizeSwatchForSerialization` 1:1 패리티 확장.
+* `WU-P19-05` (`W4-L1`):
+  * `packages/dtp/dto/src/output-job/output-job.schema.ts`: `inkManagerConfigSchema.superRefine`에 2-노드 이상 별칭 순환 검출 추가.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` PASS, `vitest` **128/128 PASS**
+* `@publix/dtp-dto`: `tsc --noEmit` PASS, `output-job.schema.test.ts` **10/10 PASS**

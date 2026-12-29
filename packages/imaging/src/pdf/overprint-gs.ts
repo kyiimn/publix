@@ -92,6 +92,10 @@ const buildCacheKey = (state: NormalizedExtGState): string => {
  * @example
  * ```ts
  * buildOverprintGraphicsStateOperator(page, { fillOverprint: true, overprintMode: 1 }); // → '/GS0 gs'
+ * Note (ISO 32000-1 Table 58): Setting `/OP` without specifying `/op` causes
+ * `/op` to implicitly inherit the `/OP` value. Callers that need independent
+ * fill/stroke overprint control must explicitly pass `fillOverprint` (e.g. `false`).
+ *
  * buildOverprintGraphicsStateOperator(page, {}); // → null
  * ```
  */

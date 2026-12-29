@@ -484,7 +484,8 @@ const validateBaseSwatch = (
     }
   }
 
-  if (!isValidCmyk(entry.cmyk)) {
+  const isLabWithoutCmyk = entry.colorModel === 'lab' && entry.cmyk === undefined;
+  if (!isLabWithoutCmyk && !isValidCmyk(entry.cmyk)) {
     pushIssue(issues, 'invalid-cmyk-range', swatchName, 'CMYK channels must be finite numbers in 0–255');
   }
 

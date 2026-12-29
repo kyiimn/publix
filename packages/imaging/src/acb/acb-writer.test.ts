@@ -667,4 +667,17 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
     });
     expect(parseAcb(bytes).isSpot).toBe(true);
   });
+
+  it('rejects pageSelectorOffset > 0 when entries is empty and pageSize === 0 (WU-P19-08 / W4-L3)', () => {
+    expect(() =>
+      serializeAcb({
+        ...baseMeta,
+        colorSpace: 'RGB',
+        isSpot: true,
+        pageSize: 0,
+        pageSelectorOffset: 1,
+        entries: [],
+      }),
+    ).toThrow(/pageSelectorOffset/);
+  });
 });

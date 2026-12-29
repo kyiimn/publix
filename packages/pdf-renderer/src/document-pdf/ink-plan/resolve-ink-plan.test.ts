@@ -348,7 +348,7 @@ describe('resolveInkPlan — DeviceN', () => {
           ),
         ]),
       }),
-    ).rejects.toThrow(/reserved/);
+    ).rejects.toThrow(/Invalid spot colorant name/);
   });
 });
 
@@ -676,21 +676,31 @@ describe('resolveInkPlan — prototype-key safety (WU-13-13)', () => {
     expect(plan.solidities.SpotA).toBe(0.7);
   });
 
-  it('keeps solidities null-prototype and skips forbidden canonical spot names', async () => {
-    const spec: Extract<PrintColorSpec, { kind: 'spot' }> = {
+  it('rejects forbidden __proto__ spot names fail-closed and keeps solidities null-prototype', async () => {
+    const protoSpec: PrintColorSpec = {
       kind: 'spot',
       spotName: '__proto__',
       tint: 100,
       alternate: cmykAlt(CMYK_A),
+      solidity: 0.5,
     };
-    const pageSpec: PrintColorSpec = { ...spec, solidity: 0.5 };
+    await expect(
+      resolveInkPlan({ ...baseInput([makePage({ colorSpec: protoSpec })]) }),
+    ).rejects.toThrow(/Invalid spot colorant name/);
+
+    const okSpec: PrintColorSpec = {
+      kind: 'spot',
+      spotName: 'SpotSafe',
+      tint: 100,
+      alternate: cmykAlt(CMYK_A),
+      solidity: 0.5,
+    };
     const plan = await resolveInkPlan({
-      ...baseInput([makePage({ colorSpec: pageSpec })]),
+      ...baseInput([makePage({ colorSpec: okSpec })]),
     });
     expect(Object.getPrototypeOf(plan.solidities)).toBeNull();
     expect(Object.prototype.hasOwnProperty.call(plan.solidities, '__proto__')).toBe(false);
-    expect(Object.keys(plan.solidities)).toEqual([]);
-    expect(plan.resolveSpec(spec)).toMatchObject({ kind: 'separation', spotName: '__proto__' });
+    expect(plan.solidities.SpotSafe).toBe(0.5);
   });
 
   it('exposes null-prototype process channel lookup without Object.prototype keys', async () => {
@@ -803,5 +813,56 @@ describe('Patch 15 WU-P15-20 & WU-P15-26: spotName & validateSwatchGraph fail-cl
       },
     });
     expect(canonicalWins.solidities.SpotB).toBe(0.3);
+  });
+
+  it('rejects delimiters, control chars, forbidden keys, default, and system swatches via SSOT isValidSpotPlateName (WU-P19-09 / W4-H1)', async () => {
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    for (const bad of ['Spot/1', 'Spot#1', 'Spot\0Null', '__proto__', 'default', '[Registration]']) {
+      await expect(
+        resolveInkPlan(baseInput([makePage({ colorSpec: { kind: 'spot', spotName: bad, tint: 100, alternate: alt } })])),
+      ).rejects.toThrow(/Invalid spot colorant name/);
+      await expect(
+        resolveInkPlan({
+          ...baseInput([makePage({ colorSpec: { kind: 'spot', spotName: 'SpotA', tint: 100, alternate: alt } })]),
+          inkManager: { inks: { SpotA: { aliasTo: bad } } },
+        }),
+      ).rejects.toThrow(/Invalid/);
+    }
+  });
+
+  it('inherits solidity/inkType/printingOrder from alias even when canonical appears first (WU-P19-10 / W4-M6)', async () => {
+    const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
+    const plan = await resolveInkPlan({
+      ...baseInput([
+        makePage({ colorSpec: { kind: 'spot', spotName: 'Canon', tint: 100, alternate: alt } }),
+        makePage({ colorSpec: { kind: 'spot', spotName: 'OtherSpot', tint: 100, alternate: alt } }),
+        makePage({ colorSpec: { kind: 'spot', spotName: 'AliasA', tint: 100, alternate: alt } }),
+      ]),
+      inkManager: {
+        inks: {
+          AliasA: { aliasTo: 'Canon', solidity: 0.8, printingOrder: 1 },
+          OtherSpot: { printingOrder: 2 },
+        },
+      },
+    });
+    expect(plan.solidities.Canon).toBe(0.8);
+    expect(plan.printingOrder).toEqual(['Canon', 'OtherSpot']);
+
+    const canonicalWins = await resolveInkPlan({
+      ...baseInput([
+        makePage({ colorSpec: { kind: 'spot', spotName: 'Canon', tint: 100, alternate: alt } }),
+        makePage({ colorSpec: { kind: 'spot', spotName: 'OtherSpot', tint: 100, alternate: alt } }),
+        makePage({ colorSpec: { kind: 'spot', spotName: 'AliasA', tint: 100, alternate: alt } }),
+      ]),
+      inkManager: {
+        inks: {
+          Canon: { solidity: 0.4, printingOrder: 3 },
+          AliasA: { aliasTo: 'Canon', solidity: 0.8, printingOrder: 1 },
+          OtherSpot: { printingOrder: 2 },
+        },
+      },
+    });
+    expect(canonicalWins.solidities.Canon).toBe(0.4);
+    expect(canonicalWins.printingOrder).toEqual(['OtherSpot', 'Canon']);
   });
 });

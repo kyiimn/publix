@@ -405,6 +405,9 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     return { c: candidate.c, m: candidate.m, y: candidate.y, k: candidate.k };
   }
   if (entry.kind === 'tint') {
+    if (typeof entry.tint !== 'number' || !Number.isFinite(entry.tint)) {
+      throw new RangeError('Tint swatch tint must be a finite number');
+    }
     return (pickAllowedPlainObject(entry, ALLOWED_TINT_SWATCH_KEYS) ?? {
       kind: 'tint',
       parentName: '',
@@ -417,7 +420,17 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     };
     cleaned.components = Array.isArray(entry.components)
       ? entry.components
-          .map((comp) => pickAllowedPlainObject(comp, ALLOWED_MIXED_INK_COMPONENT_KEYS))
+          .map((comp) => {
+            if (
+              typeof comp !== 'object' ||
+              comp === null ||
+              typeof comp.tint !== 'number' ||
+              !Number.isFinite(comp.tint)
+            ) {
+              throw new RangeError('Mixed-ink component tint must be a finite number');
+            }
+            return pickAllowedPlainObject(comp, ALLOWED_MIXED_INK_COMPONENT_KEYS);
+          })
           .filter((comp): comp is Record<string, unknown> => comp !== undefined)
       : [];
     return cleaned as unknown as ColorSwatchEntry;

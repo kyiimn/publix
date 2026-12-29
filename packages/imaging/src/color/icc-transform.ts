@@ -1186,6 +1186,12 @@ const validateImagePlanes = (
     });
   }
   const pixelCount = width * height;
+  if (!Number.isSafeInteger(pixelCount)) {
+    throw new IccTransformError(
+      `Invalid ${label} image pixel count for dimensions ${width}x${height} (exceeds MAX_SAFE_INTEGER)`,
+      { code: 'INVALID_INPUT', profilePath },
+    );
+  }
   if (
     planes.first.length !== pixelCount
     || planes.second.length !== pixelCount
@@ -1566,6 +1572,9 @@ export const transformRgbToLabWithIccSync = (
       { code: 'INVALID_ICC_PROFILE', profilePath: '<embedded>' },
     );
   }
+  // Resolve intent and BPC before creating temp dirs or spawning ImageMagick (W4-L4).
+  const { magickIntent } = resolveIntent(options, '<embedded>');
+  const useBpc = resolveBpcFlag(options);
   let dir: string;
   try {
     dir = mkdtempSync(path.join(tmpdir(), 'publix-spot-icc-'));
@@ -1623,8 +1632,6 @@ export const transformRgbToLabWithIccSync = (
       ]);
     }
     const transportConfig = getLabTransportConfigSync('<embedded>');
-    const { magickIntent } = resolveIntent(options, '<embedded>');
-    const useBpc = resolveBpcFlag(options);
     const args = [
       '-size', '1x1',
       '-depth', '8',

@@ -38,7 +38,19 @@ export type PdfColorEmitOptions = {
   allowUnprofiledFallback?: boolean | undefined;
 };
 
-const clampUnit = (value: number): number => Math.max(0, Math.min(1, value));
+const TINT_QUANTIZE_SCALE = 1e8;
+
+const clampUnit = (value: number): number => {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+};
+
+const normalizeByteChannel = (value: number, label: string): number => {
+  if (!Number.isFinite(value)) {
+    throw new RangeError(`PDF colour channel "${label}" must be finite, got ${String(value)}`);
+  }
+  return Math.max(0, Math.min(255, value)) / 255;
+};
 
 /**
  * 0~255 CMYK 색상을 pdf-lib `cmyk()`(0~1)로 정규화한다.
@@ -50,7 +62,12 @@ const clampUnit = (value: number): number => Math.max(0, Math.min(1, value));
  * toPdfCmyk({ c: 0, m: 0, y: 0, k: 255 }); // cmyk(0, 0, 0, 1)
  */
 export const toPdfCmyk = (color: CMYKColor): ReturnType<typeof cmyk> =>
-  cmyk(color.c / 255, color.m / 255, color.y / 255, color.k / 255);
+  cmyk(
+    normalizeByteChannel(color.c, 'c'),
+    normalizeByteChannel(color.m, 'm'),
+    normalizeByteChannel(color.y, 'y'),
+    normalizeByteChannel(color.k, 'k'),
+  );
 
 /**
  * Converts 0–255 CMYK source colour values into a pdf-lib colour object in the
@@ -77,10 +94,10 @@ export const toPdfTargetColor = (
   targetColorSpace: PdfColorTargetSpace = 'CMYK',
   options: { allowUnprofiledFallback?: boolean } = {},
 ): Color => {
-  const c = color.c / 255;
-  const m = color.m / 255;
-  const y = color.y / 255;
-  const k = color.k / 255;
+  const c = normalizeByteChannel(color.c, 'c');
+  const m = normalizeByteChannel(color.m, 'm');
+  const y = normalizeByteChannel(color.y, 'y');
+  const k = normalizeByteChannel(color.k, 'k');
   if ((targetColorSpace === 'Gray' || targetColorSpace === 'RGB') &&
       options.allowUnprofiledFallback !== true) {
     throw new Error(
@@ -106,13 +123,16 @@ export const toPdfTargetColor = (
  * Normalizes a spot/registration tint (0–100) to a PDF colour value (0–1).
  *
  * Non-finite tints collapse to `0`; finite tints are clamped to `[0, 100]`
- * before dividing by 100.
+ * and quantized to 8 decimal places for ISO 32000-1 Annex C.2 / RIP compatibility.
  *
  * @param tint - Raw tint percentage (0–100).
  * @returns Normalized PDF colour value in `[0, 1]`.
  * @throws This function does not throw.
  */
-const normalizeTint = (tint: number): number => clampTintPercent(tint) / 100;
+const normalizeTint = (tint: number): number => {
+  const quantized = Math.round((clampTintPercent(tint) / 100) * TINT_QUANTIZE_SCALE) / TINT_QUANTIZE_SCALE;
+  return Object.is(quantized, -0) ? 0 : quantized;
+};
 
 /**
  * Type guard checking whether a PDF value is a transparency `/Group` dictionary

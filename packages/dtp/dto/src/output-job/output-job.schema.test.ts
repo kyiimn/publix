@@ -52,4 +52,38 @@ describe("inkOverrideSchema aliasTo validation", () => {
       }).success,
     ).toBe(true);
   });
+
+  it("rejects 2-node and 3-node alias cycles while allowing acyclic chains (WU-P19-05 / W4-L1)", () => {
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: {
+          inks: {
+            SpotA: { aliasTo: "SpotB" },
+            SpotB: { aliasTo: "SpotA" },
+          },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: {
+          inks: {
+            SpotA: { aliasTo: "SpotB" },
+            SpotB: { aliasTo: "SpotC" },
+            SpotC: { aliasTo: "SpotA" },
+          },
+        },
+      }).success,
+    ).toBe(false);
+    expect(
+      exportPdfOptionsSchema.safeParse({
+        inkManager: {
+          inks: {
+            SpotA: { aliasTo: "SpotB" },
+            SpotB: { aliasTo: "SpotC" },
+          },
+        },
+      }).success,
+    ).toBe(true);
+  });
 });

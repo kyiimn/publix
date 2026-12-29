@@ -168,6 +168,7 @@ export const drawDiagonals = (
     const gsOp = buildOverprintGraphicsStateOperator(page, {
       fillOpacity: config.opacity,
       strokeOpacity: config.opacity,
+      fillOverprint: false,
       strokeOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
       explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,

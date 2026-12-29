@@ -383,4 +383,14 @@ describe('parseAcb — error codes', () => {
     expectErrorCode(() => parseAcbBookId('0007'), 'INVALID_BOOK_FIELD');
     expectErrorCode(() => parseAcbBookId('00'), 'INVALID_BOOK_FIELD');
   });
+
+  it('rejects pageSelectorOffset > 0 when colorCount === 0 and pageSize === 0 (WU-P19-08 / W4-L3)', () => {
+    const bad = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 0,
+      pageSelectorOffset: 1,
+      records: [],
+    });
+    expectErrorCode(() => parseAcb(bad), 'INVALID_BOOK_FIELD');
+  });
 });

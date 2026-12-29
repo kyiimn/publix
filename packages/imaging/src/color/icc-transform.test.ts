@@ -662,4 +662,15 @@ describe('blackPointCompensation propagation and cache keys', () => {
       transformCmykToLabWithIcc([{ c: 300, m: -10, y: 0, k: 0 }], ISOCOATED_ICC),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
+
+  it('rejects unsafe pixelCount overflow in plane transforms (WU-P19-08 / W4-L5)', async () => {
+    await expect(
+      transformLabPlanesToCmykWithIcc(
+        { l: new Uint8Array(0), a: new Uint8Array(0), b: new Uint8Array(0) },
+        1e9,
+        1e9,
+        ISOCOATED_ICC,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
 });

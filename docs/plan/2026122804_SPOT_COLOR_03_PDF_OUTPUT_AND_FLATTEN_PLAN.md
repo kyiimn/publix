@@ -1070,3 +1070,18 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`spot-color-space`, `icc-transform`, `lab-conversion`, `icc-profile`, `acb-parser`, `acb-writer`) **226/226 PASS**
 * `@publix/pdf-renderer`: `tsc --noEmit` PASS, `vitest` (`resolve-ink-plan`, `overlay-image`) **66/66 PASS**
 
+---
+
+## Patch 19 검증/패치 로그 (2026-12-30)
+
+* **대상**: `packages/imaging` (`pdf-units.ts`, `overprint-gs.ts`, `draw-column-rules.ts`, `draw-diagonal.ts`, `draw-table-border.ts`, `acb-parser.ts`, `acb-writer.ts`, `icc-transform.ts`), `packages/pdf-renderer/src/document-pdf/ink-plan/resolve-ink-plan.ts`
+* `WU-P19-06` (`W4-H3`, `W4-M4`): `pdf-units.ts` — `normalizeByteChannel`로 `toPdfCmyk`/`toPdfTargetColor` 비유한 `RangeError`·`[0, 255]` 클램핑 적용, `clampUnit` 비유한 가드, `normalizeTint` 8자리(`1e8`) 양자화.
+* `WU-P19-07` (`W4-M5`): `draw-column-rules.ts`, `draw-diagonal.ts`, `draw-table-border.ts` `fillOverprint: false` 명시 및 `overprint-gs.ts` ISO 32000-1 Table 58 JSDoc 명시.
+* `WU-P19-08` (`W4-L3`, `W4-L4`, `W4-L5`): `acb-parser.ts`/`acb-writer.ts` `pageSize === 0 && pageSelectorOffset > 0` 거부, `icc-transform.ts` `resolveIntent`/`resolveBpcFlag` `mkdtempSync` 이전 이동 및 `validateImagePlanes` `Number.isSafeInteger(pixelCount)` 가드.
+* `WU-P19-09` (`W4-H1`): `resolve-ink-plan.ts` `validateSpotPlateName`을 `@publix/core` `isValidSpotPlateName` SSOT로 통합(로컬 `RESERVED_SPOT_PLATE_NAMES` 제거).
+* `WU-P19-10` (`W4-M6`): `resolveCanonicalInkOverride`로 별칭 체인 `solidity`/`inkType`/`printingOrder` 전수 통합 해석(정규 우선).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, `vitest` (`pdf-units`, `spot-color-space`, `acb-parser`, `acb-writer`, `lab-conversion`, `icc-profile`, `icc-transform`) **234/234 PASS**
+* `@publix/pdf-renderer`: `tsc --noEmit` PASS, `resolve-ink-plan.test.ts` **52/52 PASS**
+
