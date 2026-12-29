@@ -519,6 +519,23 @@ const resolveMixingHints = (
   };
 };
 
+const isValidOptionalSolidity = (solidity: unknown): boolean =>
+  solidity === undefined ||
+  (typeof solidity === 'number' && Number.isFinite(solidity) && solidity >= 0 && solidity <= 1);
+
+const isValidOptionalInkType = (inkType: unknown): boolean =>
+  inkType === undefined || (typeof inkType === 'string' && VALID_INK_TYPES.has(inkType));
+
+const isValidLabTuple = (lab: unknown): boolean => {
+  if (typeof lab !== 'object' || lab === null) return false;
+  const rec = lab as { l?: unknown; a?: unknown; b?: unknown };
+  return (
+    typeof rec.l === 'number' && Number.isFinite(rec.l) && rec.l >= 0 && rec.l <= 100 &&
+    typeof rec.a === 'number' && Number.isFinite(rec.a) && rec.a >= -128 && rec.a <= 127 &&
+    typeof rec.b === 'number' && Number.isFinite(rec.b) && rec.b >= -128 && rec.b <= 127
+  );
+};
+
 const serializeSignatureNumber = (v: unknown): number | string =>
   typeof v === 'number' && Number.isFinite(v) ? v : `__invalid__:${String(v)}`;
 
@@ -606,7 +623,24 @@ const deviceNSignature = (
       } catch {
         alternateOrCmyk = canonicalizeAlternateTuple(c.alternate);
       }
-      return [c.name, c.type, alternateOrCmyk, null, null, null];
+      const invalidLabTag =
+        c.alternate?.model === "lab" && !isValidLabTuple(c.alternate.lab)
+          ? ["__invalid_lab__", canonicalizeAlternateTuple(c.alternate)]
+          : null;
+      const invalidSolidityTag = isValidOptionalSolidity(c.solidity)
+        ? null
+        : ["__invalid_solidity__", serializeSignatureNumber(c.solidity)];
+      const invalidInkTypeTag = isValidOptionalInkType(c.inkType)
+        ? null
+        : ["__invalid_inkType__", String(c.inkType)];
+      return [
+        c.name,
+        c.type,
+        alternateOrCmyk,
+        invalidLabTag,
+        invalidSolidityTag,
+        invalidInkTypeTag,
+      ];
     }
     return [
       c.name,

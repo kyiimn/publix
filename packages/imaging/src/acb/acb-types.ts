@@ -36,6 +36,7 @@ export type AcbColorSpace = 'RGB' | 'CMYK' | 'LAB';
 
 /** `.acb` error codes. */
 export type AcbErrorCode =
+  | 'INVALID_INPUT'
   | 'INVALID_SIGNATURE'
   | 'UNSUPPORTED_VERSION'
   | 'TRUNCATED_FILE'

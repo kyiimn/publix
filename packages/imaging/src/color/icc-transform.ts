@@ -1220,6 +1220,18 @@ const validateImagePlanes = (
       { code: 'INVALID_INPUT', profilePath },
     );
   }
+  const isSupportedPlane = (plane: unknown): plane is Uint8Array | Uint16Array =>
+    plane instanceof Uint8Array || plane instanceof Uint16Array;
+  if (
+    !isSupportedPlane(planes.first)
+    || !isSupportedPlane(planes.second)
+    || !isSupportedPlane(planes.third)
+  ) {
+    throw new IccTransformError(
+      `${label} planes must be Uint8Array or Uint16Array instances`,
+      { code: 'INVALID_INPUT', profilePath },
+    );
+  }
   if (
     planes.first.length !== pixelCount
     || planes.second.length !== pixelCount
@@ -1337,6 +1349,12 @@ export const transformRgbPlanesToCmykWithIcc = async (
   iccProfilePath: string,
   options?: IccTransformOptions,
 ): Promise<CmykPlanes> => {
+  if (typeof planes !== 'object' || planes === null) {
+    throw new IccTransformError('RGB planes must be a non-null object', {
+      code: 'INVALID_INPUT',
+      profilePath: iccProfilePath,
+    });
+  }
   const is16Bit = validateImagePlanes(
     { first: planes.r, second: planes.g, third: planes.b },
     width,
@@ -1497,6 +1515,12 @@ export const transformLabPlanesToCmykWithIcc = async (
   iccProfilePath: string,
   options?: IccTransformOptions,
 ): Promise<CmykPlanes> => {
+  if (typeof planes !== 'object' || planes === null) {
+    throw new IccTransformError('Lab planes must be a non-null object', {
+      code: 'INVALID_INPUT',
+      profilePath: iccProfilePath,
+    });
+  }
   const is16Bit = validateImagePlanes(
     { first: planes.l, second: planes.a, third: planes.b },
     width,

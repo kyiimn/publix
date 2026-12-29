@@ -171,7 +171,9 @@ const ALLOWED_NCL2_TYPES = new Set(['ncl2']);
  * @throws This function does not throw.
  */
 export const getIccColorSpaceChannelCount = (colorSpace: string): number | undefined =>
-  ICC_COLOR_SPACE_CHANNELS[colorSpace];
+  Object.prototype.hasOwnProperty.call(ICC_COLOR_SPACE_CHANNELS, colorSpace)
+    ? ICC_COLOR_SPACE_CHANNELS[colorSpace]
+    : undefined;
 
 /**
  * Reads the 4-byte signature at an offset as a latin1 string.
@@ -414,9 +416,12 @@ export const inspectIccProfile = (
         throw new Error(`ICC ${deviceClass} gray profile is missing required tag kTRC`);
       }
     } else if (colorSpace === 'RGB ') {
-      const hasMatrix = RGB_MATRIX_TAGS.every((tag) => tags.has(tag));
+      // ISO 15076-1 §8.3.2 / §8.4.2: Matrix/TRC RGB profiles are valid only when PCS is 'XYZ '.
+      const hasMatrix = pcs === 'XYZ ' && RGB_MATRIX_TAGS.every((tag) => tags.has(tag));
       if (!hasMatrix && !hasAnyTag(A2B_TAGS)) {
-        throw new Error(`ICC ${deviceClass} RGB profile must provide matrix/TRC tags or an A2B transform tag`);
+        throw new Error(
+          `ICC ${deviceClass} RGB profile must provide matrix/TRC tags (with XYZ PCS) or an A2B transform tag`,
+        );
       }
     } else if (!hasAnyTag(A2B_TAGS)) {
       throw new Error(`ICC ${deviceClass} profile must provide an A2B transform tag`);

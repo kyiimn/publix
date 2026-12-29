@@ -682,4 +682,29 @@ describe('blackPointCompensation propagation and cache keys', () => {
       transformCmykToLabWithIcc([undefined as unknown as CMYKColor], ISOCOATED_ICC),
     ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
+
+  it('rejects null planes and non-Uint8Array/Uint16Array channels with INVALID_INPUT (P22-T06)', async () => {
+    await expect(
+      transformRgbPlanesToCmykWithIcc(null as never, 1, 1, ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      transformLabPlanesToCmykWithIcc(null as never, 1, 1, ISOCOATED_ICC),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      transformRgbPlanesToCmykWithIcc(
+        { r: new Float32Array([1]) as never, g: new Uint8Array([0]), b: new Uint8Array([0]) },
+        1,
+        1,
+        ISOCOATED_ICC,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      transformLabPlanesToCmykWithIcc(
+        { l: [50] as never, a: new Uint8Array([0]), b: new Uint8Array([0]) },
+        1,
+        1,
+        ISOCOATED_ICC,
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+  });
 });

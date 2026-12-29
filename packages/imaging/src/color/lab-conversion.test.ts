@@ -222,3 +222,15 @@ describe('Patch 15.2 WU-P15.2-08: srgbToLabD50 & deltaE2000 finite/overflow guar
     expect(deltaE2000({ l: 1e200, a: 0, b: 0 }, { l: 1e200, a: 0, b: 0 })).toBe(0);
   });
 });
+
+describe('Patch 22 P22-T04: lab-conversion null/non-object RangeError guards', () => {
+  it('throws RangeError instead of raw TypeError for null/non-object inputs', () => {
+    expect(() => labD50ToSrgb(null as never)).toThrow(RangeError);
+    expect(() => srgbToLabD50(null as never)).toThrow(RangeError);
+    expect(() => deltaE2000(null as never, { l: 50, a: 0, b: 0 })).toThrow(RangeError);
+    expect(() => deltaE2000({ l: 50, a: 0, b: 0 }, null as never)).toThrow(RangeError);
+    expect(() => applyTintToRgb(null as never, 50)).toThrow(RangeError);
+    expect(() => blendSubtractiveInksToRgb(null as never)).toThrow(RangeError);
+    expect(() => blendSubtractiveInksToRgb([{ rgb: null as never, tintPct: 50 }])).toThrow(RangeError);
+  });
+});

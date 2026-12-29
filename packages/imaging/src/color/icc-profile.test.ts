@@ -936,4 +936,48 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     buf[39] = 'p'.charCodeAt(0);
     expect(() => getIccProfileId(buf)).toThrow(/size mismatch/);
   });
+
+  it('rejects mntr/scnr RGB Matrix/TRC profiles when PCS is Lab instead of XYZ (ISO 15076-1 §8.3.2/§8.4.2, P22-T02)', () => {
+    for (const deviceClass of ['mntr', 'scnr'] as const) {
+      const invalidLabMatrix = buildSyntheticIcc({
+        deviceClass,
+        colorSpace: 'RGB ',
+        pcs: 'Lab ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'rXYZ', typeSig: 'XYZ ' },
+          { sig: 'gXYZ', typeSig: 'XYZ ' },
+          { sig: 'bXYZ', typeSig: 'XYZ ' },
+          { sig: 'rTRC', typeSig: 'curv' },
+          { sig: 'gTRC', typeSig: 'curv' },
+          { sig: 'bTRC', typeSig: 'curv' },
+        ],
+      });
+      expect(() => inspectIccProfile(invalidLabMatrix)).toThrow(/matrix\/TRC tags \(with XYZ PCS\) or an A2B/);
+
+      const validLabLut = buildSyntheticIcc({
+        deviceClass,
+        colorSpace: 'RGB ',
+        pcs: 'Lab ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'A2B0', typeSig: 'mft2' },
+        ],
+      });
+      expect(inspectIccProfile(validLabLut).deviceClass).toBe(deviceClass);
+    }
+  });
+
+  it('returns undefined for Object.prototype keys in getIccColorSpaceChannelCount (P22-T03)', () => {
+    expect(getIccColorSpaceChannelCount('toString')).toBeUndefined();
+    expect(getIccColorSpaceChannelCount('constructor')).toBeUndefined();
+    expect(getIccColorSpaceChannelCount('valueOf')).toBeUndefined();
+    expect(getIccColorSpaceChannelCount('__proto__')).toBeUndefined();
+    expect(getIccColorSpaceChannelCount('CMYK')).toBe(4);
+    expect(getIccColorSpaceChannelCount('RGB ')).toBe(3);
+  });
 });

@@ -231,7 +231,7 @@ const linearToSrgbChannel = (linear: number): number =>
  *
  * @param lab - CIE Lab color with D50 white point.
  * @returns Rounded sRGB channels in 0–255 and an `outOfGamut` flag.
- * @throws This function does not throw.
+ * @throws {RangeError} When `lab` is not an object or contains non-finite coordinates.
  *
  * @example
  * ```ts
@@ -240,6 +240,9 @@ const linearToSrgbChannel = (linear: number): number =>
  * ```
  */
 export const labD50ToSrgb = (lab: LabColor): LabToSrgbResult => {
+  if (typeof lab !== 'object' || lab === null) {
+    throw new RangeError('labD50ToSrgb requires a non-null Lab color object');
+  }
   if (!Number.isFinite(lab.l) || !Number.isFinite(lab.a) || !Number.isFinite(lab.b)) {
     throw new RangeError(
       `labD50ToSrgb requires finite Lab coordinates, got (${String(lab.l)}, ${String(lab.a)}, ${String(lab.b)})`,
@@ -267,7 +270,7 @@ export const labD50ToSrgb = (lab: LabColor): LabToSrgbResult => {
  *
  * @param rgb - sRGB color with channels in 0–255.
  * @returns CIE Lab color with D50 white point.
- * @throws This function does not throw.
+ * @throws {RangeError} When `rgb` is not an object or contains non-finite coordinates.
  *
  * @example
  * ```ts
@@ -276,6 +279,9 @@ export const labD50ToSrgb = (lab: LabColor): LabToSrgbResult => {
  * ```
  */
 export const srgbToLabD50 = (rgb: RgbColor): LabColor => {
+  if (typeof rgb !== 'object' || rgb === null) {
+    throw new RangeError('srgbToLabD50 requires a non-null RGB color object');
+  }
   if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
     throw new RangeError(
       `srgbToLabD50 requires finite RGB coordinates, got (${String(rgb.r)}, ${String(rgb.g)}, ${String(rgb.b)})`,
@@ -312,7 +318,7 @@ const hueAngleDegrees = (b: number, a: number): number => {
  * @param a - First Lab color.
  * @param b - Second Lab color.
  * @returns CIEDE2000 ΔE value (0 for identical colors, symmetric for both argument orders).
- * @throws This function does not throw.
+ * @throws {RangeError} When either input is not an object or contains non-finite coordinates.
  *
  * @example
  * ```ts
@@ -335,6 +341,9 @@ const computeChromaFactor = (c: number): number => {
 };
 
 export const deltaE2000 = (a: LabColor, b: LabColor): number => {
+  if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) {
+    throw new RangeError('deltaE2000 requires non-null Lab color objects');
+  }
   if (
     !Number.isFinite(a.l) || !Number.isFinite(a.a) || !Number.isFinite(a.b) ||
     !Number.isFinite(b.l) || !Number.isFinite(b.a) || !Number.isFinite(b.b)
@@ -420,7 +429,7 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
  * @param rgb - Base RGB color in 0–255.
  * @param tintPct - Tint percentage 0–100 (clamped to the valid domain).
  * @returns Tinted RGB color with rounded channels in 0–255.
- * @throws This function does not throw.
+ * @throws {RangeError} When `rgb` is not a non-null object.
  *
  * @example
  * ```ts
@@ -429,6 +438,9 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
  * ```
  */
 export const applyTintToRgb = (rgb: RgbColor, tintPct: number): RgbColor => {
+  if (typeof rgb !== 'object' || rgb === null) {
+    throw new RangeError('applyTintToRgb requires a non-null RGB color object');
+  }
   const factor = clampPercent(tintPct) / 100;
   const tintChannel = (channel: number): number =>
     normalizeZero(Math.round(255 - (255 - clampByte(channel)) * factor));
@@ -448,7 +460,7 @@ export const applyTintToRgb = (rgb: RgbColor, tintPct: number): RgbColor => {
  *
  * @param inks - Representative ink RGB colors with tint percentages.
  * @returns Composed RGB color with rounded channels in 0–255.
- * @throws This function does not throw.
+ * @throws {RangeError} When `inks` is not an array or an element lacks a non-null `rgb` object.
  *
  * @example
  * ```ts
@@ -459,11 +471,17 @@ export const applyTintToRgb = (rgb: RgbColor, tintPct: number): RgbColor => {
  * ```
  */
 export const blendSubtractiveInksToRgb = (inks: ReadonlyArray<TintedInk>): RgbColor => {
+  if (!Array.isArray(inks)) {
+    throw new RangeError('blendSubtractiveInksToRgb requires an array of tinted inks');
+  }
   let redReflectance = 1;
   let greenReflectance = 1;
   let blueReflectance = 1;
 
   for (const ink of inks) {
+    if (typeof ink !== 'object' || ink === null || typeof ink.rgb !== 'object' || ink.rgb === null) {
+      throw new RangeError('blendSubtractiveInksToRgb requires each ink to have a non-null rgb object');
+    }
     const tint = clampPercent(ink.tintPct) / 100;
     redReflectance *= 1 - (1 - clampByte(ink.rgb.r) / 255) * tint;
     greenReflectance *= 1 - (1 - clampByte(ink.rgb.g) / 255) * tint;

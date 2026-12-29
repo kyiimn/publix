@@ -1111,3 +1111,20 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` PASS, Patch 21 대상 테스트 파일 전부 **PASS** (`spot-color-space.test.ts`, `icc-transform-rgb-args.test.ts`, `icc-transform-rgb-lab.test.ts`, `icc-transform.test.ts`).
 * 기존 실패(범위 외): `@publix/imaging` `src/image/spot-raster-to-pdf.test.ts:560`, `@publix/pdf-renderer` `output-intent-presets.test.ts` (`@publix/core` mock 누락 `MAX_DEVICEN_CHANNELS`), `artwork-spot-rewriter.test.ts` 3건 (`DeviceN MixingHints /PrintingOrder`).
 
+---
+
+## Patch 22 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `bf6cee1a`
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/color/icc-profile.ts`, `packages/imaging/src/color/lab-conversion.ts`, `packages/imaging/src/acb/acb-types.ts`, `packages/imaging/src/acb/acb-parser.ts`, `packages/imaging/src/color/icc-transform.ts`
+* `P22-T01` (`D-1`): PDF/X-1a `deviceNSignature`에서 비정상 `solidity`·`inkType`·`alternate.lab`을 `__invalid_*` 태그로 고유 직렬화해 캐시 히트 검증 우회 차단(정상 중복 제거 유지).
+* `P22-T02` (`D-2`): `icc-profile.ts` RGB `mntr`/`scnr` Matrix/TRC 허용 조건에 `pcs === 'XYZ '` 추가(ISO 15076-1 §8.3.2/§8.4.2).
+* `P22-T03` (`D-3`): `getIccColorSpaceChannelCount`에 `Object.prototype.hasOwnProperty.call` 가드 추가.
+* `P22-T04` (`D-4`): `lab-conversion.ts` 공개 함수 5종 `null`/비객체 `RangeError` 가드 및 JSDoc `@throws` 정정.
+* `P22-T05` (`D-5`): `AcbErrorCode`에 `'INVALID_INPUT'` 추가 및 `parseAcb` 비-`Uint8Array` 가드 추가.
+* `P22-T06` (`D-6`): `validateImagePlanes` 비-`Uint8Array`/`Uint16Array` 및 `planes` `null`/비객체 `INVALID_INPUT` 거부.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` PASS, 대상 8개 테스트 파일 **8/8 files (249/249 tests) PASS**.
+* `@publix/imaging` 전체: **37/38 files (623 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
+

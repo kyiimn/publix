@@ -393,4 +393,16 @@ describe('parseAcb — error codes', () => {
     });
     expectErrorCode(() => parseAcb(bad), 'INVALID_BOOK_FIELD');
   });
+
+  it('throws AcbError(INVALID_INPUT) for null or non-Uint8Array inputs (P22-T05)', () => {
+    for (const bad of [null, undefined, '8BCB', 123, {}]) {
+      expect(() => parseAcb(bad as unknown as Uint8Array)).toThrow(AcbError);
+      try {
+        parseAcb(bad as unknown as Uint8Array);
+      } catch (error) {
+        expect(error).toBeInstanceOf(AcbError);
+        expect((error as AcbError).code).toBe('INVALID_INPUT');
+      }
+    }
+  });
 });

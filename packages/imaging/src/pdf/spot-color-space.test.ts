@@ -1345,4 +1345,70 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     expect(mergedSolidities.lookup(PDFName.of('SpotU'), PDFNumber).asNumber()).toBe(0.6);
     expect(mergedSolidities.lookup(PDFName.of('OtherSpot'), PDFNumber).asNumber()).toBe(0.4);
   });
+
+  it('prevents PDF/X-1a cache hit from bypassing solidity, inkType, and Lab alternate validation (P22-T01)', async () => {
+    const validCmyk = { c: 0, m: 100, y: 100, k: 0 };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page, { profile: 'pdfx1a' });
+
+    const keyValid = reg.registerDeviceN({
+      colorants: [{ name: 'SpotX1a', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+    });
+
+    const keySame = reg.registerDeviceN({
+      colorants: [{
+        name: 'SpotX1a',
+        type: 'spot',
+        alternate: { model: 'lab', lab: { l: 50, a: 20, b: 30 } },
+        cmyk: validCmyk,
+        solidity: 0.7,
+        inkType: 'normal',
+      }],
+    });
+    expect(keySame).toBe(keyValid);
+
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{
+          name: 'SpotX1a',
+          type: 'spot',
+          alternate: { model: 'cmyk', cmyk: validCmyk },
+          solidity: 1.5,
+        }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{
+          name: 'SpotX1a',
+          type: 'spot',
+          alternate: { model: 'cmyk', cmyk: validCmyk },
+          solidity: Number.NaN,
+        }],
+      }),
+    ).toThrow(RangeError);
+
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{
+          name: 'SpotX1a',
+          type: 'spot',
+          alternate: { model: 'cmyk', cmyk: validCmyk },
+          inkType: 'bogus' as never,
+        }],
+      }),
+    ).toThrow(/inkType/i);
+
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{
+          name: 'SpotX1a',
+          type: 'spot',
+          alternate: { model: 'lab', lab: { l: 999, a: Number.NaN, b: 0 } },
+          cmyk: validCmyk,
+        }],
+      }),
+    ).toThrow(/Lab alternate values must be finite/i);
+  });
 });

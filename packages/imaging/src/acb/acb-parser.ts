@@ -322,7 +322,7 @@ const readAcbTrailer = (state: AcbReadState): boolean => {
  *
  * @param bytes - Complete `.acb` file bytes (max 20 MB).
  * @returns Parsed color book with preserved `rawTitle`, spacer entries, `rawCode` bytes and `isSpot`.
- * @throws {AcbError} `FILE_TOO_LARGE`, `INVALID_SIGNATURE`, `UNSUPPORTED_VERSION`,
+ * @throws {AcbError} `INVALID_INPUT`, `FILE_TOO_LARGE`, `INVALID_SIGNATURE`, `UNSUPPORTED_VERSION`,
  *   `TRUNCATED_FILE`, `UNSUPPORTED_COLOR_SPACE`, or `INVALID_TRAILER`.
  *
  * @example
@@ -333,6 +333,9 @@ const readAcbTrailer = (state: AcbReadState): boolean => {
  * ```
  */
 export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
+  if (!(bytes instanceof Uint8Array)) {
+    throw new AcbError('INVALID_INPUT', 'ACB input must be a Uint8Array');
+  }
   if (bytes.byteLength > ACB_MAX_FILE_BYTES) {
     throw new AcbError(
       'FILE_TOO_LARGE',

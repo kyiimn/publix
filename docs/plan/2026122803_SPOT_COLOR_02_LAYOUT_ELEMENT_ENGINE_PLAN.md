@@ -809,3 +809,10 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * `packages/layout-element`: `tsc --noEmit` PASS
 * `vitest`: **131/131 files (1473/1473 tests) PASS**
 * `@publix/core` `cross-package-ssot-parity.test.ts`: **6/6 PASS**
+
+---
+
+## Patch 22 검증/패치 로그 (2026-12-30)
+
+* **대상 범위 확인**: Patch 22(`P22-T01` ~ `P22-T08`)는 `publix` 메인 저장소 `packages/imaging` 및 `docs/plan`에만 한정됨.
+* **`packages/layout-element` 서브모듈**: 변경 없음 (`1db686bb` 유지, Patch 21 `bf6cee1a`에 반영 완료).

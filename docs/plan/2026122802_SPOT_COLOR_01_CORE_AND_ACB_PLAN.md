@@ -911,7 +911,7 @@ pnpm --dir packages/pdf-renderer test
 * `P21-T03` (`N-1c`, `N-5`): `packages/layout-element/src/engine/color-resolver.ts` — `sanitizeSwatchForSerialization`에 최상위 `null`/비객체/배열·미지 `kind`·`tint` `0–100` 범위·`lab` 누락/유한성/범위·`solidity` 유한성/범위(`0–1`) `RangeError` 검증 동기화 (`swatch-core-parity.test.ts`의 배열 `lab` 테스트도 `RangeError` 기대값으로 갱신).
 * `P21-T04` (`N-5`): `packages/core/src/lib/color-swatch.ts` — `sanitizeSwatchForSerialization`에 최상위 `null`/비객체/배열·미지 `kind`·`tint`/`mixed-ink` 컴포넌트 `tint` `0–100` 범위 `RangeError` 가드 추가.
 * `P21-T05` (`N-6`): `packages/core/src/lib/color-swatch-graph.ts` — `validateMixedInkSwatch`의 `entry.groupId`에 `FORBIDDEN_SWATCH_KEYS` 차단 추가.
-* `P21-T06` (`N-1d`): `packages/core/src/lib/cross-package-ssot-parity.test.ts` — 127바이트 PDF Name 경계, 비재귀 Tint `isSpot`, `sanitizeSwatchForSerialization` 전수 예외 패리티 테스트 확장. (`layout-element` 및 메인 저장소 커밋/서브모듈 포인터 갱신은 `AGENTS.md` 규칙에 따라 사용자 명시 승인 전 보류.)
+* `P21-T06` (`N-1d`): `packages/core/src/lib/cross-package-ssot-parity.test.ts` — 127바이트 PDF Name 경계, 비재귀 Tint `isSpot`, `sanitizeSwatchForSerialization` 전수 예외 패리티 테스트 확장. (`bf6cee1a`에서 `packages/layout-element` 서브모듈 포인터 `1db686bb`로 반영 완료.)
 * `P21-T07` (`N-2`): `packages/imaging/src/pdf/spot-color-space.ts` — `serializeSignatureNumber` 헬퍼를 `canonicalizeCmykTuple`, `canonicalizeAlternateTuple`, `deviceNSignature`(`solidities` 및 `colorantTuple`의 `c.solidity`) 4곳에 적용해 비유한 수 캐시 충돌 차단.
 * `P21-T08` (`N-3`): `packages/imaging/src/pdf/spot-color-space.ts` — `getDeviceNArray`에서 `hasExplicitKey` 분리로 `solidities[name] = undefined`가 `colorant.solidity`로 덮어써지는 회귀 수정(`RangeError` 발생).
 * `P21-T09` (`N-4`): `icc-transform-rgb-args.test.ts` (`P20-T08` `deviceClass` 거부, `P20-T09` `icc:` 접두어 단언), `icc-transform-rgb-lab.test.ts` (`P20-T08` `deviceClass` 거부, `P20-T10` `null` 입력 `INVALID_INPUT` 단언) 테스트 추가.
@@ -926,3 +926,24 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/pdf-renderer`: `tsc --noEmit` PASS, `vitest` **75/77 files (1009/1013 tests PASS, 1 skipped, 3 pre-existing fail + 1 mock error)**:
   * 기존 실패(범위 외): `output-intent-presets.test.ts` (`@publix/core` mock 누락 `MAX_DEVICEN_CHANNELS`), `artwork-spot-rewriter.test.ts` 3건 (`DeviceN MixingHints /PrintingOrder` 완전성 검증).
 * `@publix/dtp-api`: **6/33 files (46 passed, 78 failed, 99 skipped)** — 샌드박스 환경에서 DB(Prisma `prisma.company.create()` 등) 연결 불가로 발생한 환경 실패.
+
+---
+
+## Patch 22 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `bf6cee1a` (`packages/layout-element` 서브모듈 `1db686bb`)
+* **대상**: `packages/imaging` (`spot-color-space.ts`, `icc-profile.ts`, `lab-conversion.ts`, `acb-types.ts`, `acb-parser.ts`, `icc-transform.ts` 및 대응 테스트), `docs/plan/*.md`
+
+### 적용 내역 (`P22-T01` ~ `P22-T07`)
+* `P22-T01` (`D-1`, High): `packages/imaging/src/pdf/spot-color-space.ts` — `isValidOptionalSolidity`, `isValidOptionalInkType`, `isValidLabTuple` 판별 헬퍼 추가 및 PDF/X-1a `deviceNSignature`에서 잘못된 `solidity`·`inkType`·`alternate.lab`을 `__invalid_*` 태그로 고유 직렬화해 캐시 히트 검증 우회 차단(정상 입력 캐시 중복 제거는 100% 유지).
+* `P22-T02` (`D-2`, Medium): `packages/imaging/src/color/icc-profile.ts` — ISO 15076-1 §8.3.2/§8.4.2 준수, RGB `mntr`/`scnr` Matrix/TRC 허용 조건에 `pcs === 'XYZ '` 필수화.
+* `P22-T03` (`D-3`, Medium): `packages/imaging/src/color/icc-profile.ts` — `getIccColorSpaceChannelCount`에 `Object.prototype.hasOwnProperty.call` 가드 추가.
+* `P22-T04` (`D-4`, Low): `packages/imaging/src/color/lab-conversion.ts` — `labD50ToSrgb`, `srgbToLabD50`, `deltaE2000`, `applyTintToRgb`, `blendSubtractiveInksToRgb`에 `null`/비객체 `RangeError` 가드 추가 및 JSDoc `@throws` 정정.
+* `P22-T05` (`D-5`, Low): `packages/imaging/src/acb/acb-types.ts` `AcbErrorCode`에 `'INVALID_INPUT'` 추가 및 `packages/imaging/src/acb/acb-parser.ts` `parseAcb`에 `!(bytes instanceof Uint8Array)` 가드 추가.
+* `P22-T06` (`D-6`, Low): `packages/imaging/src/color/icc-transform.ts` — `transformRgbPlanesToCmykWithIcc`/`transformLabPlanesToCmykWithIcc`의 `planes` `null`/비객체 및 `validateImagePlanes`의 비-`Uint8Array`/`Uint16Array` 입력 `IccTransformError('INVALID_INPUT')` 거부.
+* `P22-T07` (`I-1`, Info): Patch 21 로그의 서브모듈 포인터 보류 문구를 실제 상태(`bf6cee1a` / `1db686bb`)로 정정.
+
+### 검증 결과 (`P22-T08`)
+* `@publix/imaging`: `tsc --noEmit` PASS, 대상 8개 테스트 파일 **8/8 files (249/249 tests) PASS**.
+* `@publix/core`: `tsc --noEmit` PASS, **14/14 files (134/134 tests) PASS**.
+* `@publix/imaging` 전체: **37/38 files (623 passed, 1 skipped, 1 pre-existing fail — `src/image/spot-raster-to-pdf.test.ts:560`, 범위 외)**.
