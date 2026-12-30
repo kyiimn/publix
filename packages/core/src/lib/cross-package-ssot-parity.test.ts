@@ -814,5 +814,37 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     // P37-T07: rgbToHex clamping, rounding, -0/NaN/Infinity normalization
     expect(layoutRgbToHex({ r: 256, g: -1, b: 12.5 })).toBe('#FF000D');
     expect(layoutRgbToHex({ r: Number.NaN, g: Number.POSITIVE_INFINITY, b: -0 })).toBe('#000000');
+
+    // P37-T03b: Cartesian product limit is evaluated ONLY on surviving valid/deduplicated inks
+    const filteredProductDoc = layoutNormalizeDocumentData({
+      colors: {
+        SpotA: makeSpot('SpotCaf\u00e9'),
+        SpotB: makeSpot('SpotCafe\u0301'),
+      },
+      mixedInkGroups: [
+        {
+          id: 'ok-after-filter',
+          name: 'OkAfterFilter',
+          inks: [
+            // Surviving spot ink: factor = 101
+            { name: 'SpotA', type: 'spot', initialPct: 0, repeat: 100, incrementPct: 1 },
+            // Filtered duplicate NFC spot (would overflow 101 * 101 = 10201 > 4096 if counted early)
+            { name: 'SpotB', type: 'spot', initialPct: 0, repeat: 100, incrementPct: 1 },
+            // Filtered dangling spot (would overflow if counted early)
+            { name: 'MissingSpot', type: 'spot', initialPct: 0, repeat: 100, incrementPct: 1 },
+          ],
+        },
+        {
+          id: 'exceeds-valid',
+          name: 'ExceedsValid',
+          inks: [
+            { name: 'SpotA', type: 'spot', initialPct: 0, repeat: 100, incrementPct: 1 },
+            { name: 'Cyan', type: 'process', initialPct: 0, repeat: 100, incrementPct: 1 },
+          ],
+        },
+      ],
+    });
+    expect(filteredProductDoc.mixedInkGroups?.map((g) => g.id)).toEqual(['ok-after-filter']);
+    expect(filteredProductDoc.mixedInkGroups?.[0]?.inks).toHaveLength(1);
   });
 });
