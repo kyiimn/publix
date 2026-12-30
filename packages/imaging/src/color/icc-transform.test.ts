@@ -1230,4 +1230,23 @@ describe('blackPointCompensation propagation and cache keys', () => {
     expect(reads).toBe(1);
     expect(out.c.length).toBe(1);
   });
+
+  it('rejects sparse array holes with IccTransformError INVALID_INPUT (Patch 46 follow-up)', async () => {
+    const sparseLab = new Array<LabColor>(2);
+    sparseLab[1] = { l: 50, a: 0, b: 0 };
+    await expect(transformLabToCmykWithIcc(sparseLab, ISOCOATED_ICC)).rejects.toMatchObject({
+      name: 'IccTransformError',
+      code: 'INVALID_INPUT',
+    });
+
+    const sparseCmyk = new Array<CMYKColor>(2);
+    sparseCmyk[1] = { c: 0, m: 0, y: 0, k: 255 };
+    await expect(transformCmykToLabWithIcc(sparseCmyk, ISOCOATED_ICC)).rejects.toMatchObject({
+      name: 'IccTransformError',
+      code: 'INVALID_INPUT',
+    });
+
+    const config: LabTransportConfig = { mode: 'hdri-float', chromaOffset: 0.5 };
+    expect(() => encodeLabInput(sparseLab, config)).toThrow(IccTransformError);
+  });
 });

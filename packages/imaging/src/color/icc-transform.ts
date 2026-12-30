@@ -635,10 +635,10 @@ export const encodeLabInput = (
     config.mode === 'hdri-float' ? LAB_FLOAT_PIXEL_BYTES : LAB_Q16_PIXEL_BYTES;
   const buffer = new Uint8Array(labs.length * pixelBytes);
   const view = new DataView(buffer.buffer);
-  labs.forEach((lab, index) => {
-    const snapshot = snapshotAndValidateLab(lab, index, '<encodeLabInput>');
+  for (let index = 0; index < labs.length; index += 1) {
+    const snapshot = snapshotAndValidateLab(labs[index] as LabColor, index, '<encodeLabInput>');
     writeEncodedLabPixel(view, index * pixelBytes, snapshot, config);
-  });
+  }
   return buffer;
 };
 
@@ -1164,7 +1164,9 @@ export const transformLabToCmykWithIcc = async (
   }
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
-  const snapshots = labs.map((lab, index) => snapshotAndValidateLab(lab, index, iccProfilePath));
+  const snapshots = Array.from({ length: labs.length }, (_, index) =>
+    snapshotAndValidateLab(labs[index] as LabColor, index, iccProfilePath),
+  );
   const profile = await loadCmykProfile(iccProfilePath);
 
   const results: CMYKColor[] = new Array<CMYKColor>(snapshots.length);
@@ -1254,8 +1256,8 @@ export const transformCmykToLabWithIcc = async (
   }
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
-  const snapshots = cmyks.map((cmyk, index) =>
-    snapshotAndValidateCmyk(cmyk, index, iccProfilePath),
+  const snapshots = Array.from({ length: cmyks.length }, (_, index) =>
+    snapshotAndValidateCmyk(cmyks[index] as CMYKColor, index, iccProfilePath),
   );
   const profile = await loadCmykProfile(iccProfilePath);
 
