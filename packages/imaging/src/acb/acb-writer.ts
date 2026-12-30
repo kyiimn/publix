@@ -15,6 +15,7 @@ import {
   ACB_SIGNATURE,
   ACB_VERSION,
   AcbError,
+  assertValidRawCodeBytes,
   type AcbColorBook,
   type AcbColorEntry,
   type AcbCmykColorEntry,
@@ -146,28 +147,6 @@ const normalizeAsciiCodeBytes = (rawCode: Uint8Array): string => {
     text += String.fromCharCode(rawCode[i] as number);
   }
   return text.replace(/^[\x00 ]+|[\x00 ]+$/g, '');
-};
-
-/**
- * Validates raw 6-byte code passthrough bytes for round-trip preservation (`P1-M9`).
- * Leading/trailing padding (`0x00`/`0x20`) and Latin-1 bytes (`0x80..0xFF`) are
- * allowed for parsed codes, while control characters (`0x01..0x1F`, `0x7F`) and
- * interior NUL (`0x00`) bytes are rejected.
- */
-const assertValidRawCodeBytes = (rawCode: Uint8Array): void => {
-  let start = 0;
-  let end = rawCode.length;
-  while (start < end && (rawCode[start] === 0x00 || rawCode[start] === ASCII_SPACE)) start += 1;
-  while (end > start && (rawCode[end - 1] === 0x00 || rawCode[end - 1] === ASCII_SPACE)) end -= 1;
-  for (let i = start; i < end; i += 1) {
-    const b = rawCode[i] as number;
-    if (b === 0x00 || (b >= 0x01 && b <= 0x1f) || b === 0x7f) {
-      throw new AcbError(
-        'INVALID_COLOR_CODE',
-        `Raw color code contains forbidden control or interior NUL byte 0x${b.toString(16)} at index ${i}`,
-      );
-    }
-  }
 };
 
 /**
@@ -599,6 +578,13 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
   totalBytes += unicodeStringByteLength(suffixText);
   totalBytes += unicodeStringByteLength(descriptionText);
   totalBytes += 8; // colorCount + pageSize + pageSelectorOffset + colorSpace
+  totalBytes += 8; // spfl + spot/proc
+  if (totalBytes > ACB_MAX_FILE_BYTES) {
+    throw new AcbError(
+      'FILE_TOO_LARGE',
+      `Serialized ACB header exceeds maximum size of ${ACB_MAX_FILE_BYTES} bytes`,
+    );
+  }
   const preparedEntries: Array<{ name: string; codeBytes: Uint8Array }> = [];
   for (let i = 0; i < book.entries.length; i++) {
     if (!(i in book.entries) || book.entries[i] == null) {
@@ -607,15 +593,14 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
     const entry = book.entries[i] as AcbColorEntry;
     const name = resolveEntryName(entry);
     const codeBytes = encodeColorCode(entry);
-    preparedEntries.push({ name, codeBytes });
     totalBytes += unicodeStringByteLength(name) + ACB_CODE_BYTES + channelByteCount;
-  }
-  totalBytes += 8; // spfl + spot/proc
-  if (totalBytes > ACB_MAX_FILE_BYTES) {
-    throw new AcbError(
-      'FILE_TOO_LARGE',
-      `Serialized ACB file is ${totalBytes} bytes, maximum is ${ACB_MAX_FILE_BYTES}`,
-    );
+    if (totalBytes > ACB_MAX_FILE_BYTES) {
+      throw new AcbError(
+        'FILE_TOO_LARGE',
+        `Serialized ACB file exceeds maximum size of ${ACB_MAX_FILE_BYTES} bytes`,
+      );
+    }
+    preparedEntries.push({ name, codeBytes });
   }
 
   const state: AcbWriteState = { buffer: new Uint8Array(totalBytes), offset: 0 };

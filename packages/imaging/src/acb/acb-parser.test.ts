@@ -405,4 +405,28 @@ describe('parseAcb — error codes', () => {
       }
     }
   });
+
+  it('rejects control bytes and interior NUL in parsed 6-byte color codes while keeping padding/Latin-1 (P30-T32, T33)', () => {
+    const validLatin1 = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 1,
+      pageSelectorOffset: 0,
+      records: [{ name: 'Latin', codeBytes: [0x00, 0x80, 0x90, 0x41, 0x20, 0x20], channels: [1, 2, 3, 4] }],
+    });
+    expect(() => parseAcb(validLatin1)).not.toThrow();
+
+    for (const badCode of [
+      [0x41, 0x00, 0x42, 0x20, 0x20, 0x20],
+      [0x41, 0x07, 0x20, 0x20, 0x20, 0x20],
+      [0x41, 0x7f, 0x20, 0x20, 0x20, 0x20],
+    ]) {
+      const bad = buildAcbBytes({
+        colorSpaceCode: 2,
+        pageSize: 1,
+        pageSelectorOffset: 0,
+        records: [{ name: 'Bad', codeBytes: badCode, channels: [1, 2, 3, 4] }],
+      });
+      expectErrorCode(() => parseAcb(bad), 'INVALID_COLOR_CODE');
+    }
+  });
 });

@@ -764,4 +764,24 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       );
     }
   });
+
+  it('fails fast with FILE_TOO_LARGE when header strings alone exceed ACB_MAX_FILE_BYTES (P30-T34)', () => {
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          version: 1,
+          bookId: 9003,
+          title: 'A'.repeat(11 * 1024 * 1024),
+          prefix: '',
+          suffix: '',
+          description: '',
+          pageSize: 1,
+          pageSelectorOffset: 0,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [],
+        }),
+      'FILE_TOO_LARGE',
+    );
+  });
 });

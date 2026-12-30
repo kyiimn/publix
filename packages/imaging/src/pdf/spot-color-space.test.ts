@@ -1977,4 +1977,82 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toBe(refLab);
   });
+
+  it('enforces Patch 30 solidities prototype isolation, process metadata validation, and PDF/X-4 MixingHints defaults (P30-T16..T25)', async () => {
+    const doc = await PDFDocument.create();
+
+    // P30-T16 & T17: __proto__ key inside solidities does not pollute prototype chain and invalid value throws
+    const rawSoliditiesObj = JSON.parse('{"__proto__":{"polluted":true},"SpotA":0.5}') as Record<string, number>;
+    expect(() => createPdfColorSpaceFactory(doc, { profile: 'pdfx4', solidities: rawSoliditiesObj })).toThrow(RangeError);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+
+    const rawSoliditiesNum = JSON.parse('{"__proto__":0.5,"SpotA":0.5}') as Record<string, number>;
+    const factoryProto = createPdfColorSpaceFactory(doc, {
+      profile: 'pdfx4',
+      printingOrder: ['SpotA'],
+      solidities: rawSoliditiesNum,
+    });
+    expect(() =>
+      factoryProto.getDeviceNArray({
+        colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } } }],
+      }),
+    ).not.toThrow();
+
+    // P30-T18..T20: process colorant validates solidity and inkType in both pdfx4 and pdfx1a
+    const factory1a = createPdfColorSpaceFactory(doc, { profile: 'pdfx1a' });
+    expect(() =>
+      factory1a.getDeviceNArray({
+        colorants: [
+          { name: 'Cyan', type: 'process', solidity: 99 },
+          { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } } },
+        ],
+      }),
+    ).toThrow(/solidity/i);
+    expect(() =>
+      factory1a.getDeviceNArray({
+        colorants: [
+          { name: 'Cyan', type: 'process', inkType: 'bogus' as never },
+          { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } } },
+        ],
+      }),
+    ).toThrow(/inkType/i);
+
+    // P30-T21: encodePdfSpotName rejects internal UTF-8 > 127 bytes (Korean 43 chars = 129B) and allows 42 chars (126B)
+    expect(() => encodePdfSpotName('가'.repeat(42))).not.toThrow();
+    expect(() => encodePdfSpotName('가'.repeat(43))).toThrow(/127/);
+
+    // P30-T22 & T23: createPdfColorSpaceFactory & Registry reject Default key in solidities in PDF/X-4
+    expect(() => createPdfColorSpaceFactory(doc, { profile: 'pdfx4', solidities: { Default: 0.5 } })).toThrow(
+      /must not include the "Default" key/,
+    );
+    const page = doc.addPage();
+    expect(() => createPdfColorSpaceRegistry(page, { profile: 'pdfx4', solidities: { Default: 0.5 } })).toThrow(
+      /must not include the "Default" key/,
+    );
+
+    // P30-T24 & T25: pdfx1a cache hit does not bypass invalid process solidity/inkType
+    const reg1a = createPdfColorSpaceRegistry(page, { profile: 'pdfx1a' });
+    reg1a.registerDeviceN({
+      colorants: [
+        { name: 'Cyan', type: 'process', solidity: 0.5 },
+        { name: 'SpotB', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } } },
+      ],
+    });
+    expect(() =>
+      reg1a.registerDeviceN({
+        colorants: [
+          { name: 'Cyan', type: 'process', solidity: Number.NaN },
+          { name: 'SpotB', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } } },
+        ],
+      }),
+    ).toThrow(/solidity/i);
+    expect(() =>
+      reg1a.registerDeviceN({
+        colorants: [
+          { name: 'Cyan', type: 'process', inkType: 'bogus' as never },
+          { name: 'SpotB', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 } } },
+        ],
+      }),
+    ).toThrow(/inkType/i);
+  });
 });

@@ -902,3 +902,11 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **서브모듈 상태**: Patch 29(`WU-P29-01` ~ `WU-P29-11`)는 `publix` 메인 저장소(`@publix/core`, `@publix/imaging`, `@publix/pdf-renderer`)에만 한정되므로 `packages/layout-element` (`9ff187e`) 수정·리빌드 불필요.
 * 교차 패키지 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **9/9 PASS**.
+
+---
+
+## Patch 30 검증/패치 로그 — SSOT 패리티 동기화 (WU-P30-05, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `hasOnlyAllowedLegacyKeys`, `isValidBookRefText`, `base.spotName` 검증(`[Registration]` `'All'` 예외 허용), `sanitizeSwatchForSerialization` 단일 패스 스냅샷(getter TOCTOU 방지), `-0` → `+0` 정규화 동기화 및 미사용 `ALLOWED_TINT_SWATCH_KEYS`/`ALLOWED_MIXED_INK_SWATCH_KEYS`/`ALLOWED_MIXED_INK_COMPONENT_KEYS` 제거.
+* **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P30-T14`~`P30-T15` 포함) **10/10 PASS**.

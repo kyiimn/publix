@@ -216,6 +216,27 @@ const writeUint16BE = (buffer: Uint8Array, offset: number, value: number): void 
 const readUint16BE = (buffer: Uint8Array, offset: number): number =>
   ((buffer[offset] ?? 0) << 8) | (buffer[offset + 1] ?? 0);
 
+const assertValidOptionsObject = (
+  options: unknown,
+  profilePath: string,
+): options is IccTransformOptions | undefined | null => {
+  if (options === undefined || options === null) return true;
+  if (typeof options !== 'object' || Array.isArray(options)) {
+    throw new IccTransformError(
+      `Invalid ICC transform options: expected plain object, got ${Array.isArray(options) ? 'array' : typeof options}`,
+      { code: 'INVALID_INPUT', profilePath },
+    );
+  }
+  const proto: unknown = Object.getPrototypeOf(options);
+  if (proto !== Object.prototype && proto !== null) {
+    throw new IccTransformError(
+      'Invalid ICC transform options: expected plain object',
+      { code: 'INVALID_INPUT', profilePath },
+    );
+  }
+  return true;
+};
+
 /**
  * Resolves and validates the requested rendering intent.
  *
@@ -228,6 +249,7 @@ const resolveIntent = (
   options: IccTransformOptions | undefined,
   profilePath: string,
 ): { intent: IccTransformIntent; magickIntent: string } => {
+  assertValidOptionsObject(options, profilePath);
   const intent = options?.intent ?? 'relative';
   const magickIntent =
     typeof intent === 'string' &&
@@ -255,6 +277,7 @@ const resolveBpcFlag = (
   options: IccTransformOptions | undefined,
   profilePath: string,
 ): boolean => {
+  assertValidOptionsObject(options, profilePath);
   if (options == null || options.blackPointCompensation === undefined) {
     return true;
   }
@@ -700,7 +723,7 @@ const safeNormalizeMagickPath = (
   } catch (error) {
     throw new IccTransformError(
       `Invalid ImageMagick path "${rawPath}": ${errorMessage(error)}`,
-      { code: 'INVALID_INPUT', profilePath, cause: error },
+      { code: 'TEMP_FILE_FAILED', profilePath, cause: error },
     );
   }
 };
@@ -979,7 +1002,11 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
     labTransportConfigSync = interpretLabProbeOutput(output, build.transportMode, profilePath);
     return labTransportConfigSync;
   } finally {
-    rmSync(tempDir, { recursive: true, force: true });
+    try {
+      rmSync(tempDir, { recursive: true, force: true });
+    } catch {
+      // Best-effort temp cleanup must not mask probe result or primary error.
+    }
   }
 };
 let labTransportConfig: Promise<LabTransportConfig> | undefined;
@@ -1084,9 +1111,9 @@ export const transformLabToCmykWithIcc = async (
       profilePath: iccProfilePath,
     });
   }
-  const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
+  const profile = await loadCmykProfile(iccProfilePath);
 
   const results: CMYKColor[] = new Array<CMYKColor>(labs.length);
   const uniqueMisses: Array<{ key: string; lab: LabColor; indices: number[] }> = [];
@@ -1174,9 +1201,9 @@ export const transformCmykToLabWithIcc = async (
       profilePath: iccProfilePath,
     });
   }
-  const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
+  const profile = await loadCmykProfile(iccProfilePath);
 
   const results: LabColor[] = new Array<LabColor>(cmyks.length);
   const uniqueMisses: Array<{ key: string; cmyk: CMYKColor; indices: number[] }> = [];
@@ -1451,9 +1478,9 @@ export const transformRgbPlanesToCmykWithIcc = async (
     iccProfilePath,
   );
   const pixelCount = width * height;
-  const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
   const useBpc = resolveBpcFlag(options, iccProfilePath);
+  const profile = await loadCmykProfile(iccProfilePath);
 
   let inputRgbProfile: Uint8Array;
   if (options?.sourceIccProfile !== undefined) {
@@ -1627,9 +1654,9 @@ export const transformLabPlanesToCmykWithIcc = async (
     iccProfilePath,
   );
   const pixelCount = width * height;
-  const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
   const useBpc = resolveBpcFlag(options, iccProfilePath);
+  const profile = await loadCmykProfile(iccProfilePath);
 
   const transportConfig = await getLabTransportConfig(iccProfilePath);
   const pixelBytes =
@@ -1784,6 +1811,7 @@ export const transformRgbToLabWithIccSync = (
       Math.round(rgb.b),
     ]);
   }
+  const transportConfig = getLabTransportConfigSync('<embedded>');
   let dir: string;
   try {
     dir = mkdtempSync(path.join(getTempDirSync(), 'publix-spot-icc-'));
@@ -1805,7 +1833,6 @@ export const transformRgbToLabWithIccSync = (
         { code: 'TEMP_FILE_FAILED', profilePath: '<embedded>', cause: error },
       );
     }
-    const transportConfig = getLabTransportConfigSync('<embedded>');
     const args = [
       '-size', '1x1',
       '-depth', '8',
@@ -1835,7 +1862,8 @@ export const transformRgbToLabWithIccSync = (
           cause: error,
         });
       }
-      const message = errorMessage(error);
+      const stderrText = ((error as { stderr?: Buffer | string } | null)?.stderr?.toString('utf8') ?? '').trim();
+      const message = stderrText.length > 0 ? stderrText : errorMessage(error);
       throw new IccTransformError(`Embedded ICC RGB/gray → Lab conversion failed: ${message}`, {
         code: 'MAGICK_FAILED',
         profilePath: '<embedded>',
@@ -1851,7 +1879,11 @@ export const transformRgbToLabWithIccSync = (
     }
     return decoded;
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Best-effort temp cleanup must not mask conversion result or primary error.
+    }
   }
 };
 

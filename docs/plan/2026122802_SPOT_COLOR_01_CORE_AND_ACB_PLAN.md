@@ -1248,3 +1248,32 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 * `@publix/dtp-dto`: `tsc --noEmit` **PASS**.
 * 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적.
+
+---
+
+## Patch 30 검증/패치 로그 — Core · Layout-Element SSOT · PDF · ICC · ACB (M-01~M-06, L-01~L-11, 2026-12-30)
+
+* **기준 커밋**: `publix` `0ccf4981` (`packages/layout-element` 서브모듈 `9ff187e` 기준 소스 동기화, `dist/` 미빌드)
+* **대상**: `packages/core/src/lib/color-swatch.ts`, `color-swatch-graph.ts`, `packages/layout-element/src/engine/color-resolver.ts`, `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/lib/magick-cli.ts`, `packages/imaging/src/color/icc-transform.ts`, `packages/imaging/src/acb/{acb-types,acb-parser,acb-writer}.ts` 및 테스트 파일(`P30-T01`~`P30-T34`)
+
+### 적용 내역 (`WU-P30-01` ~ `WU-P30-14`)
+* `WU-P30-01` (`M-03`): `color-swatch.ts`에 `isValidSpotPlateName` 및 관련 PDF Name SSOT 헬퍼 이전·단일 정의(`color-swatch-graph.ts`에서 import/re-export), `sanitizeSwatchForSerialization`의 `base.spotName` 검증 추가(`[Registration]` `'All'` 예외 허용, `P30-T01`~`P30-T04`).
+* `WU-P30-02` (`M-04`, `L-04`): `ALLOWED_LEGACY_CMYK_KEYS`/`hasOnlyAllowedLegacyKeys` 도입으로 extra 키 레거시 CMYK 차단, partial-legacy 분기 `isValidCmyk` 검사(`F1-L2`/`P24-T07` 계약 유지), `normalizeSwatchEntry` JSDoc 정렬 및 참조 동일성 유지 (`P30-T05`~`P30-T07`).
+* `WU-P30-03` (`L-05`, `L-06`): `isValidBookRefText`로 `bookRef` 공백 패딩·제어문자 차단, `sanitizeSwatchForSerialization` 단일 패스 스냅샷(getter TOCTOU 방지) 및 `-0` → `+0` 정규화 (`P30-T08`~`P30-T09`).
+* `WU-P30-04` (`L-07`, `L-08`): `validateBaseSwatch`의 `cmyk`/`lab` extra 키 검사에 `isPlainObjectRecord` 적용, `collectSwatchDependents` 반환 순서를 스와치 삽입 순서로 정합화 (`P30-T10`~`P30-T13`).
+* `WU-P30-05` (SSOT Parity): `packages/layout-element/src/engine/color-resolver.ts`에 `hasOnlyAllowedLegacyKeys`, `isValidBookRefText`, `base.spotName` 검증, 단일 패스 스냅샷, `-0` 정규화 동기화 및 미사용 `ALLOWED_*` 상수 3개 제거 (`P30-T14`~`P30-T15`).
+* `WU-P30-06` (`M-01`): `spot-color-space.ts` — `cloneSoliditiesRecord`(null-prototype) 도입으로 `solidities` `__proto__` 오염 차단 (`P30-T16`~`P30-T17`).
+* `WU-P30-07` (`M-02`): `spot-color-space.ts` — `process` 컬러런트 `solidity`/`inkType` 검증 및 `pdfx1a` 캐시 서명 우회 차단 (`P30-T18`~`P30-T20`, `P30-T24`~`P30-T25`).
+* `WU-P30-08` (`L-01`, `L-02`): `encodePdfSpotName` 내부 UTF-8 `bytes.length > 127` 검사 추가(`pdf-renderer` `cross-package-ssot-parity.test.ts` `'A'.repeat(128)` 및 `'가'.repeat(42/43)` 갱신), `validateMixingHintDefaults`로 factory/registry 진입부 `'Default'` 키 거부 (`P30-T21`~`P30-T23`).
+* `WU-P30-09` (`L-03`): `buildDeviceNTintTransformPs` 행 튜플 검증 추가.
+* `WU-P30-10` (`M-05`): `magick-cli.ts` — `assertSafeCliPath` 비문자열/빈/공백 경로 거부 (`packages/imaging/src/lib/magick-cli.test.ts`, `P30-T26`).
+* `WU-P30-11` (`L-09`, `L-10`, `L-11a`): `icc-transform.ts` — `assertValidOptionsObject`(`undefined`/`null` 허용, 비-plain 객체 `INVALID_INPUT` 거부), `safeNormalizeMagickPath` 기본 오류 코드 `TEMP_FILE_FAILED`, 비동기 4개 함수에서 `resolveIntent`/`resolveBpcFlag`를 `loadCmykProfile` 이전으로 이동, `transformRgbToLabWithIccSync`에서 `getLabTransportConfigSync`를 `mkdtempSync` 이전으로 이동·`stderr` 포함·`rmSync` `try/catch` (`P30-T27`~`P30-T31`).
+* `WU-P30-12` (`M-06`, `L-11b`): `assertValidRawCodeBytes`를 `acb-types.ts` 단일소스로 이전하고 `acb-parser.ts` `readAcbCode` 및 `acb-writer.ts`에서 재사용, `parseAcb` JSDoc에 `INVALID_COLOR_CODE` 추가, `serializeAcb` 조기 `ACB_MAX_FILE_BYTES` 검사 추가 (`P30-T32`~`P30-T34`).
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (157/157 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 테스트 파일(`icc-profile`, `icc-transform`, `icc-transform-rgb-args`, `icc-transform-rgb-lab`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`, `magick-cli`) **9/9 files (286/286 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+* `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
+* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `assertValidRawCodeBytes`·`isValidSpotPlateName` 단일소스 확인.

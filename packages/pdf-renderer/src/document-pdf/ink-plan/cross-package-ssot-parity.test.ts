@@ -157,10 +157,10 @@ describe('cross-package SSOT parity', () => {
     const lengthVectors = [
       'PANTONE 185 C',
       'A'.repeat(127),
-      'A'.repeat(128),
       'Spot(1) [2] <3> {4} %5 /6 #7',
       '가'.repeat(14),
       '가'.repeat(15),
+      '가'.repeat(42),
       '🎨Spot',
     ];
     for (const raw of lengthVectors) {
@@ -170,6 +170,11 @@ describe('cross-package SSOT parity', () => {
       expect(getPdfNameInternalByteLength(raw)).toBe(
         Buffer.byteLength(raw, 'utf8'),
       );
+    }
+    // ISO 32000-1 §7.3.5 / Annex C.2: internal UTF-8 length > 127 bytes rejected by encodePdfSpotName (WU-P30-08)
+    for (const overLimit of ['A'.repeat(128), '가'.repeat(43)]) {
+      expect(getPdfNameInternalByteLength(overLimit)).toBeGreaterThan(127);
+      expect(() => encodePdfSpotName(overLimit)).toThrow(/127/);
     }
 
     const plateVectors = [

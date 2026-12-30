@@ -367,4 +367,49 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(() => sanitizeSwatchForSerialization(blankBookRef)).toThrow(RangeError);
     expect(() => layoutSanitizeSwatchForSerialization(blankBookRef)).toThrow(RangeError);
   });
+
+  it('maintains parity for Patch 30 spotName, legacy extra keys, and bookRef control chars (P30-T14, P30-T15)', () => {
+    const invalidInputs: unknown[] = [
+      { c: 0, m: 0, y: 0, k: 0, extra: 1 },
+      {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        spotName: 'Cyan',
+      },
+      {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        spotName: '가'.repeat(43),
+      },
+      {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        bookRef: { bookId: '1\u00072', bookName: 'Book', code: 'C1' },
+      },
+    ];
+    for (const input of invalidInputs) {
+      expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+      expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+    }
+
+    const extraLegacy = { c: 0, m: 0, y: 0, k: 0, extra: 1 } as unknown as BaseColorSwatch;
+    expect(isLegacyCmykColor(extraLegacy)).toBe(false);
+    expect(layoutIsLegacyCmykColor(extraLegacy)).toBe(false);
+
+    const regAll = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 255, m: 255, y: 255, k: 255 },
+      spotName: 'All',
+      systemRole: 'registration',
+    } as const;
+    expect(sanitizeSwatchForSerialization(regAll)).toEqual(layoutSanitizeSwatchForSerialization(regAll));
+  });
 });

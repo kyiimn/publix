@@ -11,15 +11,20 @@
 import {
   FORBIDDEN_ALIAS_TARGETS,
   FORBIDDEN_SWATCH_KEYS,
+  INVALID_SPOT_NAME_CHAR_RE,
   MAX_DEVICEN_CHANNELS,
   MAX_PDF_NAME_BYTES,
   MAX_PDF_NAME_ENCODED_BYTES,
-  PDF_NAME_DELIMITER_BYTES,
   PDF_PROCESS_COLORANT_NAMES,
-  PDF_RESERVED_SPOT_NAMES,
   createDefaultSystemSwatches,
+  getEncodedPdfNameByteLength,
+  getPdfNameInternalByteLength,
+  hasLoneUtf16Surrogate,
   isLegacyCmykColor,
   isPlainObjectRecord,
+  isReservedSpotNameInsensitive,
+  isValidBookRefText,
+  isValidSpotPlateName,
   type BaseColorSwatch,
   type CMYKColorSet,
   type ColorSwatchEntry,
@@ -29,86 +34,15 @@ import {
   type TintColorSwatch,
 } from './color-swatch.js';
 
-export { FORBIDDEN_SWATCH_KEYS, MAX_PDF_NAME_BYTES, MAX_PDF_NAME_ENCODED_BYTES };
-
-// Note (W2-L2): Remaining ISO 32000-1 Table 2 delimiters `( ) < > [ ] { } %` and
-// internal spaces are intentionally allowed here and escaped as `#XX` by
-// `encodePdfSpotName` when serialized to a PDF Name token.
-export const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
-
-const UTF8_ENCODER = new TextEncoder();
-
-/**
- * Returns `true` when `value` contains an unpaired (lone) UTF-16 surrogate
- * code unit (`0xD800`–`0xDFFF`). Lone surrogates cannot be encoded as valid
- * RFC 3629 UTF-8 (ISO 15930-7 §6.6).
- *
- * @param value - Candidate string.
- * @returns `true` if any lone high or low surrogate is present.
- * @throws This function does not throw.
- */
-export const hasLoneUtf16Surrogate = (value: string): boolean => {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = i + 1 < value.length ? value.charCodeAt(i + 1) : 0;
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        i += 1;
-      } else {
-        return true;
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
-};
-
-/**
- * Computes the internal UTF-8 byte length of a PDF Name per ISO 32000-1:2008
- * §7.3.5 and Annex C.2 Table C.1 (the decoded internal representation before
- * `#XX` token escaping).
- *
- * @param rawName - Unescaped spot/colorant name.
- * @returns UTF-8 byte length of the internal representation.
- * @throws This function does not throw.
- */
-export const getPdfNameInternalByteLength = (rawName: string): number =>
-  UTF8_ENCODER.encode(rawName).byteLength;
-
-/**
- * Computes the exact ASCII byte length of a string after ISO 32000-1 §7.3.5
- * `#XX` escaping (matching `encodePdfSpotName` in `@publix/imaging`).
- * Use {@link getPdfNameInternalByteLength} for ISO 32000-1 127-byte name limit checks.
- */
-export const getEncodedPdfNameByteLength = (rawName: string): number => {
-  const bytes = UTF8_ENCODER.encode(rawName);
-  let total = 0;
-  for (let i = 0; i < bytes.length; i += 1) {
-    const b = bytes[i]!;
-    const needsEscape = b < 0x21 || b > 0x7e || PDF_NAME_DELIMITER_BYTES.has(b);
-    total += needsEscape ? 3 : 1;
-  }
-  return total;
-};
-
-/**
- * Validates whether a string is a legal, non-reserved PDF spot plate / ink name.
- *
- * Blocks empty/whitespace/padded strings, prototype-pollution keys, `'default'`,
- * system swatches, PDF reserved/process colorant names (case-insensitive),
- * control characters, lone UTF-16 surrogates, PDF Name delimiters (`/` and `#`),
- * and strings whose ISO 32000-1 §7.3.5 internal UTF-8 byte length exceeds 127 bytes.
- */
-export const isValidSpotPlateName = (name: string): boolean => {
-  if (typeof name !== 'string') return false;
-  const trimmed = name.trim();
-  if (trimmed.length === 0 || name !== trimmed) return false;
-  if (FORBIDDEN_SWATCH_KEYS.has(name) || name === 'default') return false;
-  if (FORBIDDEN_ALIAS_TARGETS.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
-  if (INVALID_SPOT_NAME_CHAR_RE.test(name) || hasLoneUtf16Surrogate(name)) return false;
-  if (getPdfNameInternalByteLength(name) > MAX_PDF_NAME_BYTES) return false;
-  return !isReservedSpotNameInsensitive(trimmed);
+export {
+  FORBIDDEN_SWATCH_KEYS,
+  INVALID_SPOT_NAME_CHAR_RE,
+  MAX_PDF_NAME_BYTES,
+  MAX_PDF_NAME_ENCODED_BYTES,
+  getEncodedPdfNameByteLength,
+  getPdfNameInternalByteLength,
+  hasLoneUtf16Surrogate,
+  isValidSpotPlateName,
 };
 
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
@@ -143,18 +77,6 @@ const ALLOWED_SYSTEM_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'description',
   'linkedExternal',
 ]);
-
-const RESERVED_SPOT_NAMES_LOWER: ReadonlySet<string> = new Set(
-  [...PDF_RESERVED_SPOT_NAMES].map((name) => name.toLowerCase()),
-);
-const PROCESS_COLORANT_NAMES_LOWER: ReadonlySet<string> = new Set(
-  [...PDF_PROCESS_COLORANT_NAMES].map((name) => name.toLowerCase()),
-);
-
-const isReservedSpotNameInsensitive = (name: string): boolean => {
-  const lower = name.trim().toLowerCase();
-  return RESERVED_SPOT_NAMES_LOWER.has(lower) || PROCESS_COLORANT_NAMES_LOWER.has(lower);
-};
 
 /** Issue codes reported by {@link validateSwatchGraph}. */
 export type SwatchGraphIssueCode =
@@ -451,8 +373,7 @@ const validateBaseSwatch = (
     );
   }
   if (
-    typeof entry.cmyk === 'object' &&
-    entry.cmyk !== null &&
+    isPlainObjectRecord(entry.cmyk) &&
     !hasOnlyAllowedKeys(entry.cmyk, ALLOWED_CMYK_KEYS)
   ) {
     pushIssue(
@@ -463,8 +384,7 @@ const validateBaseSwatch = (
     );
   }
   if (
-    typeof entry.lab === 'object' &&
-    entry.lab !== null &&
+    isPlainObjectRecord(entry.lab) &&
     !hasOnlyAllowedKeys(entry.lab, ALLOWED_LAB_KEYS)
   ) {
     pushIssue(
@@ -503,12 +423,9 @@ const validateBaseSwatch = (
     const validRef =
       isPlainObjectRecord(ref) &&
       hasOnlyAllowedKeys(ref, ALLOWED_BOOK_REF_KEYS) &&
-      typeof (ref as Record<string, unknown>).bookId === 'string' &&
-      ((ref as Record<string, unknown>).bookId as string).trim().length > 0 &&
-      typeof (ref as Record<string, unknown>).bookName === 'string' &&
-      ((ref as Record<string, unknown>).bookName as string).trim().length > 0 &&
-      typeof (ref as Record<string, unknown>).code === 'string' &&
-      ((ref as Record<string, unknown>).code as string).trim().length > 0 &&
+      isValidBookRefText((ref as Record<string, unknown>).bookId) &&
+      isValidBookRefText((ref as Record<string, unknown>).bookName) &&
+      isValidBookRefText((ref as Record<string, unknown>).code) &&
       ((ref as Record<string, unknown>).acbVersion === undefined ||
         (typeof (ref as Record<string, unknown>).acbVersion === 'number' &&
           Number.isInteger((ref as Record<string, unknown>).acbVersion) &&
@@ -1033,12 +950,14 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           `Reserved swatch "${swatchName}" must remain a canonical system swatch`,
         );
       }
-      pushIssue(
-        issues,
-        'invalid-cmyk-range',
-        swatchName,
-        'CMYK channels must be finite numbers in 0–255',
-      );
+      if (!isValidCmyk(entryRecord)) {
+        pushIssue(
+          issues,
+          'invalid-cmyk-range',
+          swatchName,
+          'CMYK channels must be finite numbers in 0–255',
+        );
+      }
       if (!hasOnlyAllowedKeys(entryRecord, ALLOWED_CMYK_KEYS)) {
         pushIssue(
           issues,
@@ -1152,7 +1071,7 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
       }
     }
   }
-  return [...visited];
+  return entries.filter(([key]) => visited.has(key)).map(([key]) => key);
 };
 
 /**

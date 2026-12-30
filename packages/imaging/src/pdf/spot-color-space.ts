@@ -215,6 +215,45 @@ const formatPsNumber = (value: number): string => {
   return out === '-0' ? '0' : out;
 };
 
+const cloneSoliditiesRecord = (
+  source: Readonly<Record<string, number>>,
+): Record<string, number> => {
+  const out = Object.create(null) as Record<string, number>;
+  for (const [key, value] of Object.entries(source)) {
+    out[key] = value;
+  }
+  return out;
+};
+
+const validateMixingHintDefaults = (options: PdfMixingHintOptions): void => {
+  if (options.printingOrder !== undefined) {
+    if (!Array.isArray(options.printingOrder)) {
+      throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
+    }
+    const seen = new Set<string>();
+    for (const name of options.printingOrder) {
+      validateSpotColorantName(name, 'DeviceN PrintingOrder');
+      if (seen.has(name)) {
+        throw new Error(`DeviceN MixingHints /PrintingOrder contains duplicate colorant "${name}"`);
+      }
+      seen.add(name);
+    }
+  }
+  if (options.solidities !== undefined) {
+    if (!isPlainRecord(options.solidities)) {
+      throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
+    }
+    for (const [name, value] of Object.entries(options.solidities)) {
+      validateSpotColorantName(name, 'DeviceN Solidities');
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+        throw new RangeError(
+          `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
+        );
+      }
+    }
+  }
+};
+
 const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
@@ -259,6 +298,11 @@ export const encodePdfSpotName = (name: string | Uint8Array): string => {
       throw new Error('PDF Name bytes must be a valid UTF-8 sequence (ISO 15930-7 §6.6 / RFC 3629)');
     }
     bytes = name;
+  }
+  if (bytes.length > MAX_PDF_NAME_BYTES) {
+    throw new Error(
+      `PDF Name exceeds ISO 32000-1 §7.3.5 / Annex C.2 ${MAX_PDF_NAME_BYTES}-byte internal length limit (got ${bytes.length} bytes)`,
+    );
   }
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) {
@@ -306,7 +350,13 @@ export const buildDeviceNTintTransformPs = (
   if (weights.length > MAX_DEVICE_N_COLORANTS) {
     throw new Error(`DeviceN tint transform supports at most ${MAX_DEVICE_N_COLORANTS} colourants`);
   }
-  for (const row of weights) {
+  for (let i = 0; i < weights.length; i += 1) {
+    const row = weights[i];
+    if (!Array.isArray(row) || row.length !== CMYK_CHANNELS) {
+      throw new RangeError(
+        `DeviceN tint transform weight row at index ${i} must be a 4-element tuple`,
+      );
+    }
     for (let k = 0; k < CMYK_CHANNELS; k += 1) {
       const w = row[k];
       if (typeof w !== 'number' || !Number.isFinite(w) || w < 0 || w > 1) {
@@ -760,13 +810,19 @@ const deviceNSignature = (
         invalidInkTypeTag,
       ];
     }
+    const invalidSolidityTag = isValidOptionalSolidity(c.solidity)
+      ? null
+      : ["__invalid_solidity__", serializeSignatureNumber(c.solidity)];
+    const invalidInkTypeTag = isValidOptionalInkType(c.inkType)
+      ? null
+      : ["__invalid_inkType__", String(c.inkType)];
     return [
       c.name,
       c.type,
       canonicalizeAlternateTuple(c.alternate),
       canonicalizeCmykTuple(c.cmyk),
-      null,
-      null,
+      invalidSolidityTag,
+      invalidInkTypeTag,
     ];
   };
   const serializedColorants = Array.isArray(def.colorants)
@@ -806,15 +862,10 @@ export const createPdfColorSpaceFactory = (
       `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
     );
   }
-  if (options.printingOrder !== undefined && !Array.isArray(options.printingOrder)) {
-    throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
-  }
-  if (options.solidities !== undefined && !isPlainRecord(options.solidities)) {
-    throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
-  }
+  validateMixingHintDefaults(options);
   const defaultOptions: PdfMixingHintOptions = Object.freeze({
     ...(options.printingOrder !== undefined && { printingOrder: Object.freeze([...options.printingOrder]) }),
-    ...(options.solidities !== undefined && { solidities: Object.freeze({ ...options.solidities }) }),
+    ...(options.solidities !== undefined && { solidities: Object.freeze(cloneSoliditiesRecord(options.solidities)) }),
     ...(options.profile !== undefined && { profile: options.profile }),
   });
   const profile: PdfSpotProfile = defaultOptions.profile ?? 'pdfx4';
@@ -883,6 +934,7 @@ export const createPdfColorSpaceFactory = (
     const weights: Array<readonly [number, number, number, number]> = [];
     const spotColorantDefs: PdfSeparationDefinition[] = [];
     const processColorants: string[] = [];
+    const processSolidityDefs: Array<{ name: string; solidity: number }> = [];
     for (const colorant of def.colorants) {
       if (!isPlainRecord(colorant)) {
         throw new Error('DeviceN colorant entry must be a non-null plain object');
@@ -900,6 +952,10 @@ export const createPdfColorSpaceFactory = (
           throw new Error(
             `DeviceN process colourant "${colorant.name}" must be one of Cyan|Magenta|Yellow|Black`,
           );
+        }
+        validateSpotMetadata(colorant.solidity, colorant.inkType, `DeviceN process colorant "${colorant.name}"`);
+        if (profile !== 'pdfx1a' && colorant.solidity !== undefined) {
+          processSolidityDefs.push({ name: colorant.name, solidity: colorant.solidity });
         }
         processColorants.push(colorant.name);
         weights.push(vector);
@@ -963,18 +1019,23 @@ export const createPdfColorSpaceFactory = (
       const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
       const explicitSolidities = solidities ?? {};
       const hasExplicitSolidities = Object.keys(explicitSolidities).length > 0;
-      const mergedSolidities: Record<string, number> = { ...explicitSolidities };
-      for (const spotDef of spotColorantDefs) {
-        if (spotDef.solidity === undefined) continue;
-        const hasExplicitKey = Object.prototype.hasOwnProperty.call(explicitSolidities, spotDef.spotName);
-        const explicit = hasExplicitKey ? explicitSolidities[spotDef.spotName] : undefined;
-        if (hasExplicitKey && explicit !== spotDef.solidity) {
+      const mergedSolidities = cloneSoliditiesRecord(explicitSolidities);
+      const colorantSolidities: Array<{ name: string; solidity: number }> = [
+        ...spotColorantDefs
+          .filter((d): d is PdfSeparationDefinition & { solidity: number } => d.solidity !== undefined)
+          .map((d) => ({ name: d.spotName, solidity: d.solidity })),
+        ...processSolidityDefs,
+      ];
+      for (const { name, solidity } of colorantSolidities) {
+        const hasExplicitKey = Object.prototype.hasOwnProperty.call(explicitSolidities, name);
+        const explicit = hasExplicitKey ? explicitSolidities[name] : undefined;
+        if (hasExplicitKey && explicit !== solidity) {
           throw new RangeError(
-            `Conflicting solidity for DeviceN colorant "${spotDef.spotName}": colorant.solidity=${spotDef.solidity} vs solidities[${spotDef.spotName}]=${String(explicit)}`,
+            `Conflicting solidity for DeviceN colorant "${name}": colorant.solidity=${solidity} vs solidities[${name}]=${String(explicit)}`,
           );
         }
         if (hasOrder && !hasExplicitKey) {
-          mergedSolidities[spotDef.spotName] = spotDef.solidity;
+          mergedSolidities[name] = solidity;
         }
       }
       const hasSolidities = hasExplicitSolidities || (hasOrder && Object.keys(mergedSolidities).length > 0);
@@ -1207,16 +1268,11 @@ export const createPdfColorSpaceRegistry = (
       );
     }
   }
-  if (options.printingOrder !== undefined && !Array.isArray(options.printingOrder)) {
-    throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
-  }
-  if (options.solidities !== undefined && !isPlainRecord(options.solidities)) {
-    throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
-  }
+  validateMixingHintDefaults(options);
   const frozenRegistryPrintingOrder: readonly string[] | undefined =
     options.printingOrder !== undefined ? Object.freeze([...options.printingOrder]) : undefined;
   const frozenRegistrySolidities: Readonly<Record<string, number>> | undefined =
-    options.solidities !== undefined ? Object.freeze({ ...options.solidities }) : undefined;
+    options.solidities !== undefined ? Object.freeze(cloneSoliditiesRecord(options.solidities)) : undefined;
 
   const factory = options.factory ?? createPdfColorSpaceFactory(page.doc, {
     ...(frozenRegistryPrintingOrder !== undefined && { printingOrder: frozenRegistryPrintingOrder }),

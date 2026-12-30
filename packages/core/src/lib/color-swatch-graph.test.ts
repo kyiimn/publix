@@ -1302,4 +1302,47 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(isSpotSwatch('DateMix', set)).toBe(false);
     expect(isSpotSwatch('NullProtoMix', set)).toBe(true);
   });
+
+  it('enforces Patch 30 partial-legacy, extra-key plain-object, bookRef text, and dependent order checks (P30-T07, T10..T13)', () => {
+    // P30-T07: partial-legacy preserves F1-L2 (only invalid-swatch-entry) and P24-T07 (both when NaN)
+    const extraOnlyIssues = issueCodes({ Extra: { c: 0, m: 0, y: 0, k: 0, extra: 1 } as unknown as ColorSwatchEntry });
+    expect(extraOnlyIssues).toContain('invalid-swatch-entry');
+    expect(extraOnlyIssues).not.toContain('invalid-cmyk-range');
+
+    const extraNaNIssues = issueCodes({ ExtraNaN: { c: Number.NaN, m: 0, y: 0, k: 0, extra: 1 } as unknown as ColorSwatchEntry });
+    expect(extraNaNIssues).toContain('invalid-swatch-entry');
+    expect(extraNaNIssues).toContain('invalid-cmyk-range');
+
+    // P30-T10: non-plain cmyk/lab wrappers are rejected without extra-key misreporting
+    const dateCmykIssues = issueCodes({
+      BadCmyk: {
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+        cmyk: Object.assign(new Date(), { c: 0, m: 0, y: 0, k: 0 }),
+      } as unknown as ColorSwatchEntry,
+    });
+    expect(dateCmykIssues).toContain('invalid-cmyk-range');
+
+    // P30-T11: bookRef control characters/padding rejected by validateSwatchGraph
+    const badBookRefIssues = issueCodes({
+      BadBookRef: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        bookRef: { bookId: '1\n2', bookName: 'Book', code: 'C1' },
+      },
+    });
+    expect(badBookRefIssues).toContain('invalid-swatch-entry');
+
+    // P30-T12 & P30-T13: collectSwatchDependents returns dependents in swatch insertion order
+    const orderedSet: CMYKColorSet = {
+      SpotA: makeSpotBase('SpotA'),
+      DepFirst: { kind: 'tint', parentName: 'SpotA', tint: 40 },
+      DepSecond: { kind: 'tint', parentName: 'DepFirst', tint: 50 },
+      DepThird: { kind: 'mixed-ink', components: [{ name: 'SpotA', type: 'spot', tint: 20 }] },
+    };
+    expect(collectSwatchDependents('SpotA', orderedSet)).toEqual(['DepFirst', 'DepSecond', 'DepThird']);
+  });
 });

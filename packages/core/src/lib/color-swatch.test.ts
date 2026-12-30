@@ -684,4 +684,102 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       }),
     ).not.toThrow();
   });
+
+  it('enforces Patch 30 spotName, legacy extra keys, getter TOCTOU, bookRef control chars, and -0 normalization (P30-T01..T06, T08, T09)', () => {
+    // P30-T01: invalid spotName on spot base rejected
+    for (const badSpotName of ['Cyan', 'All', 'None', 'A/B', 'A#B', '  Spot  ', '\uD800', '가'.repeat(43)]) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 0, k: 0 },
+          spotName: badSpotName,
+        }),
+      ).toThrow(RangeError);
+    }
+
+    // P30-T02: [Registration] with spotName: 'All' remains allowed
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+        spotName: 'All',
+        systemRole: 'registration',
+      }),
+    ).not.toThrow();
+
+    // P30-T03: valid Korean 42-char spotName (126B <= 127B) allowed
+    const korean42 = '가'.repeat(42);
+    expect(
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        spotName: korean42,
+      }),
+    ).toMatchObject({ spotName: korean42 });
+
+    // P30-T04: single-pass snapshot prevents getter TOCTOU on base.spotName
+    let reads = 0;
+    const toctouBase = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+      get spotName(): string {
+        reads += 1;
+        return reads === 1 ? 'ValidSpot' : 'Bad/Name';
+      },
+    } as unknown as ColorSwatchEntry;
+    const sanitizedToctou = sanitizeSwatchForSerialization(toctouBase) as BaseColorSwatch;
+    expect(reads).toBe(1);
+    expect(sanitizedToctou.spotName).toBe('ValidSpot');
+
+    // P30-T05 & P30-T06: legacy CMYK with extra key rejected by isLegacyCmykColor and sanitizeSwatchForSerialization
+    const extraLegacy = { c: 0, m: 0, y: 0, k: 0, extra: 1 } as unknown as ColorSwatchEntry;
+    expect(isLegacyCmykColor(extraLegacy)).toBe(false);
+    expect(() => sanitizeSwatchForSerialization(extraLegacy)).toThrow(RangeError);
+    expect(isLegacyCmykColor({ c: 0, m: 255, y: 0, k: 0, kind: undefined } as unknown as ColorSwatchEntry)).toBe(true);
+
+    // P30-T08: bookRef rejects padded or control-char text fields
+    for (const badField of ['  id', 'id  ', 'a\nb', 'a\u0000b', 'a\u007fb']) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 0, k: 0 },
+          bookRef: { bookId: badField, bookName: 'Book', code: 'C1' },
+        }),
+      ).toThrow(RangeError);
+    }
+
+    // P30-T09: -0 normalized to +0 in legacy, tint, mixed-ink, base cmyk/lab/solidity
+    const negZeroLegacy = sanitizeSwatchForSerialization({ c: -0, m: 0, y: 0, k: 0 }) as { c: number };
+    expect(Object.is(negZeroLegacy.c, 0)).toBe(true);
+    const negZeroTint = sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'SpotA', tint: -0 }) as { tint: number };
+    expect(Object.is(negZeroTint.tint, 0)).toBe(true);
+    const negZeroMix = sanitizeSwatchForSerialization({
+      kind: 'mixed-ink',
+      components: [{ name: 'SpotA', type: 'spot', tint: -0 }],
+    }) as { components: Array<{ tint: number }> };
+    expect(Object.is(negZeroMix.components[0]!.tint, 0)).toBe(true);
+    const negZeroBase = sanitizeSwatchForSerialization({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'lab',
+      cmyk: { c: -0, m: 0, y: 0, k: 0 },
+      lab: { l: -0, a: -0, b: -0 },
+      solidity: -0,
+    }) as BaseColorSwatch;
+    expect(Object.is(negZeroBase.cmyk?.c, 0)).toBe(true);
+    expect(Object.is(negZeroBase.lab?.l, 0)).toBe(true);
+    expect(Object.is(negZeroBase.lab?.a, 0)).toBe(true);
+    expect(Object.is(negZeroBase.lab?.b, 0)).toBe(true);
+    expect(Object.is(negZeroBase.solidity, 0)).toBe(true);
+  });
 });

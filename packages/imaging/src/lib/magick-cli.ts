@@ -34,6 +34,9 @@ export const IMAGING_EXEC_OPTIONS = {
  * @throws {Error} When `filePath === '-'` or contains `\0`, `\r`, or `\n`.
  */
 export const assertSafeCliPath = (filePath: string, label = 'CLI'): string => {
+  if (typeof filePath !== 'string' || filePath.trim().length === 0) {
+    throw new Error(`Unsafe ${label} path: path must be a non-empty string`);
+  }
   if (filePath === '-') {
     throw new Error(`Unsafe ${label} path: stdin ("-") is not allowed`);
   }

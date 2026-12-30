@@ -916,4 +916,50 @@ describe('blackPointCompensation propagation and cache keys', () => {
       vi.resetModules();
     }
   });
+
+  it('rejects non-plain options before loading ICC profile and validates sync transport before mkdtemp (P30-T27..T31)', async () => {
+    const srgb = getStandardSrgbIccProfile();
+    const missingProfile = '/nonexistent-icc-profile-p30.icc';
+
+    // P30-T27 & T28: non-plain options fail with INVALID_INPUT before ICC_READ_FAILED
+    for (const badOptions of [[], new Date(), 'relative', 123]) {
+      await expect(
+        transformLabToCmykWithIcc(
+          [{ l: 50, a: 0, b: 0 }],
+          missingProfile,
+          badOptions as unknown as Parameters<typeof transformLabToCmykWithIcc>[2],
+        ),
+      ).rejects.toMatchObject({ name: 'IccTransformError', code: 'INVALID_INPUT' });
+
+      await expect(
+        transformCmykToLabWithIcc(
+          [{ c: 0, m: 0, y: 0, k: 255 }],
+          missingProfile,
+          badOptions as unknown as Parameters<typeof transformCmykToLabWithIcc>[2],
+        ),
+      ).rejects.toMatchObject({ name: 'IccTransformError', code: 'INVALID_INPUT' });
+    }
+
+    // P30-T29: invalid intent fails with INVALID_INTENT before reading missing profile
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], missingProfile, {
+        intent: 'bogus' as never,
+      }),
+    ).rejects.toMatchObject({ name: 'IccTransformError', code: 'INVALID_INTENT' });
+
+    // P30-T30 & T31: invalid options on sync transform throw INVALID_INPUT before creating temp dir
+    const prevTempDir = process.env.PUBLIX_TEMP_DIR;
+    process.env.PUBLIX_TEMP_DIR = '/nonexistent-publix-temp-dir-p30';
+    try {
+      expect(() =>
+        transformRgbToLabWithIccSync({ r: 255, g: 0, b: 0 }, srgb, undefined, [] as never),
+      ).toThrow(IccTransformError);
+    } finally {
+      if (prevTempDir === undefined) {
+        delete process.env.PUBLIX_TEMP_DIR;
+      } else {
+        process.env.PUBLIX_TEMP_DIR = prevTempDir;
+      }
+    }
+  });
 });

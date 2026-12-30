@@ -14,6 +14,7 @@ import {
   ACB_SIGNATURE,
   ACB_VERSION,
   AcbError,
+  assertValidRawCodeBytes,
   type AcbCmykChannels,
   type AcbCmykColorBook,
   type AcbCmykColorEntry,
@@ -199,10 +200,11 @@ const readUnicodeString = (state: AcbReadState): string => {
  *
  * @param state - Byte cursor.
  * @returns Trimmed code string and original 6-byte array.
- * @throws {AcbError} `TRUNCATED_FILE` when fewer than 6 bytes remain.
+ * @throws {AcbError} `TRUNCATED_FILE` when fewer than 6 bytes remain, or `INVALID_COLOR_CODE` when control or interior NUL bytes are present.
  */
 const readAcbCode = (state: AcbReadState): { code: string; rawCode: Uint8Array } => {
   const rawCode = readBytes(state, ACB_CODE_BYTES);
+  assertValidRawCodeBytes(rawCode);
   const code = decodeLatin1(rawCode).replace(/^[\x00 ]+|[\x00 ]+$/g, '');
   return { code, rawCode };
 };
@@ -326,7 +328,7 @@ const readAcbTrailer = (state: AcbReadState): boolean => {
  * @param bytes - Complete `.acb` file bytes (max 20 MB).
  * @returns Parsed color book with preserved `rawTitle`, spacer entries, `rawCode` bytes and `isSpot`.
  * @throws {AcbError} `INVALID_INPUT`, `FILE_TOO_LARGE`, `INVALID_SIGNATURE`, `UNSUPPORTED_VERSION`,
- *   `TRUNCATED_FILE`, `INVALID_BOOK_FIELD`, `UNSUPPORTED_COLOR_SPACE`, or `INVALID_TRAILER`.
+ *   `TRUNCATED_FILE`, `INVALID_BOOK_FIELD`, `UNSUPPORTED_COLOR_SPACE`, `INVALID_COLOR_CODE`, or `INVALID_TRAILER`.
  *
  * @example
  * ```ts

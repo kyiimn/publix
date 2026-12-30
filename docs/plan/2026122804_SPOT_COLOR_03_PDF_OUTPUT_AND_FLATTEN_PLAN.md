@@ -1297,3 +1297,19 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 8개 테스트 파일 **8/8 files (279/279 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 
+---
+
+## Patch 30 검증/패치 로그 — PDF DeviceN/Separation · ICC 변환 · CLI · ACB 보강 (2026-12-30)
+
+* `WU-P30-06` (`M-01`): `spot-color-space.ts` — `cloneSoliditiesRecord`(null-prototype)로 `solidities` `__proto__` 오염 차단 (`P30-T16`~`P30-T17`).
+* `WU-P30-07` (`M-02`): `spot-color-space.ts` — `process` 컬러런트 `solidity`/`inkType` 검증 및 `pdfx1a` 캐시 서명 우회 차단 (`P30-T18`~`P30-T20`, `P30-T24`~`P30-T25`).
+* `WU-P30-08` (`L-01`, `L-02`): `encodePdfSpotName` 내부 UTF-8 `bytes.length > 127` 차단 및 `validateMixingHintDefaults` factory/registry `'Default'` 키 거부 (`P30-T21`~`P30-T23`).
+* `WU-P30-09` (`L-03`): `buildDeviceNTintTransformPs` 행 튜플 검증 추가.
+* `WU-P30-10` (`M-05`): `magick-cli.ts` — `assertSafeCliPath` 비문자열/빈/공백 경로 거부 (`P30-T26`).
+* `WU-P30-11` (`L-09`, `L-10`, `L-11a`): `icc-transform.ts` — `assertValidOptionsObject`, `safeNormalizeMagickPath` 기본 오류 코드 `TEMP_FILE_FAILED`, 비동기/동기 검증 순서 및 `rmSync` `try/catch` 보강 (`P30-T27`~`P30-T31`).
+* `WU-P30-12` (`M-06`, `L-11b`): `assertValidRawCodeBytes` `acb-types.ts` 단일소스 이전 및 `acb-parser.ts`/`acb-writer.ts` 재사용, `serializeAcb` 조기 크기 초과 검사 (`P30-T32`~`P30-T34`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 테스트 파일 **9/9 files (286/286 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS** (`'A'.repeat(128)` 및 `'가'.repeat(43)` 거부 단언 갱신).
+
