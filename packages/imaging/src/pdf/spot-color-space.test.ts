@@ -972,14 +972,17 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     }
   });
 
-  it('enforces ISO 32000-1 Annex C.2 127-byte PDF Name limit (WU-P15.2-06)', async () => {
+  it('enforces ISO 32000-1 §7.3.5 / Annex C.2 127-byte internal PDF Name limit (WU-P15.2-06, F-01, F-02)', async () => {
     const doc = await PDFDocument.create();
     const factory = createPdfColorSpaceFactory(doc);
     const alt = { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 255, k: 0 } };
     expect(() => factory.getSeparationRef({ spotName: 'A'.repeat(127), alternate: alt })).not.toThrow();
     expect(() => factory.getSeparationRef({ spotName: '별색1', alternate: alt })).not.toThrow();
+    expect(() => factory.getSeparationRef({ spotName: '별'.repeat(15), alternate: alt })).not.toThrow();
+    expect(() => factory.getSeparationRef({ spotName: '별'.repeat(42), alternate: alt })).not.toThrow();
     expect(() => factory.getSeparationRef({ spotName: 'A'.repeat(128), alternate: alt })).toThrow(/127-byte/);
-    expect(() => factory.getSeparationRef({ spotName: '별'.repeat(15), alternate: alt })).toThrow(/127-byte/);
+    expect(() => factory.getSeparationRef({ spotName: '별'.repeat(43), alternate: alt })).toThrow(/127-byte/);
+    expect(() => factory.getSeparationRef({ spotName: 'Spot\uD800Red', alternate: alt })).toThrow(/lone UTF-16 surrogates/);
   });
 
   it('rejects invalid solidity and inkType in getSeparationRef and getDeviceNArray (WU-P15.3-05 / F2-L2)', async () => {
@@ -1787,5 +1790,41 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
         solidities: { default: 0.5 },
       }),
     ).not.toThrow();
+  });
+
+  it('freezes registry options against post-creation mutation and guards null/non-object entry points (F-03, F-05)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+
+    // F-03: mutating printingOrder / solidities after registry creation must not affect registered DeviceN
+    const order = ['Cyan', 'SpotA'];
+    const solidities: Record<string, number> = { SpotA: 0.8 };
+    const reg = createPdfColorSpaceRegistry(page, { factory, printingOrder: order, solidities });
+    order.push('SpotB');
+    solidities.SpotA = 0.1;
+    const key = reg.registerDeviceN({
+      colorants: [
+        { name: 'Cyan', type: 'process' },
+        { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } },
+      ],
+    });
+    const csDict = page.node.Resources()!.lookup(PDFName.of('ColorSpace'), PDFDict);
+    const dnArr = csDict.lookup(key, PDFArray);
+    const attrs = dnArr.lookup(4, PDFDict);
+    const hints = attrs.lookup(PDFName.of('MixingHints'), PDFDict);
+    const po = hints.lookup(PDFName.of('PrintingOrder'), PDFArray);
+    expect(po.size()).toBe(2);
+    const solDict = hints.lookup(PDFName.of('Solidities'), PDFDict);
+    expect((solDict.lookup(PDFName.of('SpotA')) as unknown as { asNumber: () => number }).asNumber()).toBe(0.8);
+
+    // F-05: all 6 public entry points throw RangeError on null instead of raw TypeError
+    expect(() => createPdfColorSpaceFactory(doc, null as never)).toThrow(RangeError);
+    expect(() => createPdfColorSpaceRegistry(page, null as never)).toThrow(RangeError);
+    expect(() => factory.getSeparationRef(null as never)).toThrow(RangeError);
+    expect(() => factory.getDeviceNArray(null as never)).toThrow(RangeError);
+    expect(() => reg.registerSeparation(null as never)).toThrow(RangeError);
+    expect(() => reg.registerDeviceN(null as never)).toThrow(RangeError);
   });
 });

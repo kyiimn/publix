@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   FORBIDDEN_ALIAS_TARGETS,
   getEncodedPdfNameByteLength,
+  getPdfNameInternalByteLength,
   isSpotSwatch,
   isValidMixedInkSpotComponent,
   isValidSpotPlateName,
@@ -166,6 +167,9 @@ describe('cross-package SSOT parity', () => {
       expect(getEncodedPdfNameByteLength(raw)).toBe(
         Buffer.byteLength(encodePdfSpotName(raw), 'ascii'),
       );
+      expect(getPdfNameInternalByteLength(raw)).toBe(
+        Buffer.byteLength(raw, 'utf8'),
+      );
     }
 
     const plateVectors = [
@@ -179,6 +183,9 @@ describe('cross-package SSOT parity', () => {
       'prototype',
       '가'.repeat(14),
       '가'.repeat(15),
+      '가'.repeat(42),
+      '가'.repeat(43),
+      'Spot\uD800Red',
       'A'.repeat(127),
       'A'.repeat(128),
     ];

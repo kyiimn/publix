@@ -15,9 +15,11 @@ import {
   type TintColorSwatch,
 } from './color-swatch.js';
 import {
+  MAX_PDF_NAME_BYTES,
   MAX_PDF_NAME_ENCODED_BYTES,
   collectSwatchDependents,
   getEncodedPdfNameByteLength,
+  getPdfNameInternalByteLength,
   isSpotSwatch,
   isValidMixedInkSpotComponent,
   isValidSpotPlateName,
@@ -842,7 +844,8 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(isValidSpotPlateName('Spot\0Null')).toBe(false);
   });
 
-  it('computes encoded PDF Name byte length and enforces 127-byte limit (P20-T01, P20-T02)', () => {
+  it('computes internal and encoded PDF Name byte length and enforces 127-byte internal limit (P20-T01, P20-T02, F-01, F-02, F-06)', () => {
+    expect(MAX_PDF_NAME_BYTES).toBe(127);
     expect(MAX_PDF_NAME_ENCODED_BYTES).toBe(127);
     expect(getEncodedPdfNameByteLength('A'.repeat(127))).toBe(127);
     expect(getEncodedPdfNameByteLength('A'.repeat(128))).toBe(128);
@@ -851,10 +854,25 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(getEncodedPdfNameByteLength('가'.repeat(14))).toBe(126);
     expect(getEncodedPdfNameByteLength('가'.repeat(15))).toBe(135);
 
+    // ISO 32000-1 §7.3.5 internal UTF-8 byte length
+    expect(getPdfNameInternalByteLength('A B')).toBe(3);
+    expect(getPdfNameInternalByteLength('가'.repeat(15))).toBe(45);
+    expect(getPdfNameInternalByteLength('가'.repeat(42))).toBe(126);
+    expect(getPdfNameInternalByteLength('가'.repeat(43))).toBe(129);
+
     expect(isValidSpotPlateName('가'.repeat(14))).toBe(true);
-    expect(isValidSpotPlateName('가'.repeat(15))).toBe(false);
+    expect(isValidSpotPlateName('가'.repeat(15))).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(42))).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(42) + 'A')).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(43))).toBe(false);
     expect(isValidSpotPlateName('A'.repeat(127))).toBe(true);
     expect(isValidSpotPlateName('A'.repeat(128))).toBe(false);
+
+    // F-02: lone UTF-16 surrogates rejected, valid surrogate pair allowed
+    expect(isValidSpotPlateName('Spot\uD800Red')).toBe(false);
+    expect(isValidSpotPlateName('Spot\uDC00Red')).toBe(false);
+    expect(isValidSpotPlateName('🎨Spot')).toBe(true);
+    expect(issueCodes({ Bad: makeSpotBase('Spot\uD800Red') })).toContain('invalid-spot-name');
 
     for (const reserved of ['[Registration]', '[Black]', '[None]', '[Paper]', 'default', '__proto__', 'constructor', 'prototype']) {
       const s: CMYKColorSet = {
@@ -865,7 +883,17 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
       expect(isSpotSwatch('MySpot', s)).toBe(false);
       expect(isValidMixedInkSpotComponent(s, 'MySpot')).toBe(false);
     }
-    expect(issueCodes({ TooLong: makeSpotBase('가'.repeat(15)) })).toContain('invalid-spot-name');
+    expect(issueCodes({ Ok42: makeSpotBase('가'.repeat(42)) })).toEqual([]);
+    expect(issueCodes({ TooLong: makeSpotBase('가'.repeat(43)) })).toContain('invalid-spot-name');
+
+    // F-06: Date / Map / Set / RegExp rejected as non-plain swatch sets
+    for (const nonPlain of [new Date(), new Map(), new Set(), /re/]) {
+      const issues = validateSwatchGraph(nonPlain as unknown as CMYKColorSet);
+      expect(issues).toHaveLength(1);
+      expect(issues[0]?.code).toBe('invalid-swatch-entry');
+      expect(isSpotSwatch('A', nonPlain as unknown as CMYKColorSet)).toBe(false);
+      expect(collectSwatchDependents('A', nonPlain as unknown as CMYKColorSet)).toEqual([]);
+    }
   });
 
   it('detects duplicate spot plate names across base swatches (P20-T03)', () => {

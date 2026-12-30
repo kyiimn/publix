@@ -536,4 +536,48 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       }),
     ).toThrow(/sparse array/);
   });
+
+  it('rejects empty, padded, and forbidden identifiers in parentName/groupId/spotName (F-07)', () => {
+    const invalidEntries: ColorSwatchEntry[] = [
+      { kind: 'tint', parentName: '', tint: 50 },
+      { kind: 'tint', parentName: '  SpotA  ', tint: 50 },
+      { kind: 'tint', parentName: '__proto__', tint: 50 },
+      { kind: 'mixed-ink', groupId: '', components: [{ name: 'SpotA', type: 'spot', tint: 50 }] },
+      { kind: 'mixed-ink', groupId: ' grp ', components: [{ name: 'SpotA', type: 'spot', tint: 50 }] },
+      { kind: 'mixed-ink', groupId: 'constructor', components: [{ name: 'SpotA', type: 'spot', tint: 50 }] },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, spotName: '' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, spotName: ' Spot ' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, spotName: 'prototype' },
+    ];
+    for (const bad of invalidEntries) {
+      expect(() => sanitizeSwatchForSerialization(bad)).toThrow(RangeError);
+    }
+
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        groupId: 'grp-1',
+        description: '',
+        components: [{ name: 'SpotA', type: 'spot', tint: 50 }],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'tint',
+        parentName: 'SpotA',
+        tint: 50,
+        description: '',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        spotName: 'PANTONE 185 C',
+        description: '',
+      }),
+    ).not.toThrow();
+  });
 });

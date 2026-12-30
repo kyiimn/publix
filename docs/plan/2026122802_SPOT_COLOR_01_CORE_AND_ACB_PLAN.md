@@ -1159,3 +1159,29 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (150/150 tests) PASS**.
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (260/260 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+
+---
+
+## Patch 27 검증/패치 로그 — Core & ACB 확정 결함 (F-01 ~ F-07, 2026-12-30)
+
+* **기준 커밋**: `publix` `c4312ccf`, `packages/layout-element` 서브모듈 `7310b87` (소스 동기화 완료, `dist/` 미생성)
+* **대상**: `@publix/core`, `packages/layout-element`, `@publix/imaging`, `@publix/pdf-renderer`
+
+### 적용 내역 (`WU-01` ~ `WU-10`)
+* `WU-01` (`F-01`, `F-02`): `color-swatch.ts` — `MAX_PDF_NAME_BYTES = 127` 정식 추가(`MAX_PDF_NAME_ENCODED_BYTES`는 `@deprecated` alias 유지), `FORBIDDEN_SWATCH_KEYS` 단일소스 이동·export. `color-swatch-graph.ts` — `hasLoneUtf16Surrogate`, `getPdfNameInternalByteLength` SSOT 헬퍼 추가·export.
+* `WU-02` (`F-01`, `F-02`): `color-swatch-graph.ts` — `isValidSpotPlateName` 및 `validateBaseSwatch`의 127바이트 한도 판정을 내부 UTF-8 바이트 길이(`getPdfNameInternalByteLength <= MAX_PDF_NAME_BYTES`)로 정정(한글 15~42자 허용, 43자 거부) 및 단독 UTF-16 서로게이트 차단.
+* `WU-03` (`F-06`): `color-swatch-graph.ts` — `isPlainObjectRecord`에 프로토타입 검사(`Object.prototype || null`) 추가(`Date`/`Map`/`Set`/`RegExp` 거부).
+* `WU-04` (`F-07`): `color-swatch.ts` — `sanitizeSwatchForSerialization`의 `tint.parentName`, `mixed-ink.groupId`, `base.spotName`에 `isValidIdentifierString`(빈 문자열·공백 패딩·`FORBIDDEN_SWATCH_KEYS` 거부) 적용.
+* `WU-05` (`F-01`, `F-02`, `F-07`): `packages/layout-element/src/engine/color-resolver.ts` — `normalizeSpotColorantName`(내부 UTF-8 127B, 단독 서로게이트 거부) 및 `sanitizeSwatchForSerialization`(식별자 검증) 1:1 SSOT 패리티 동기화 (`dist/` 미빌드).
+* `WU-06` (`F-01`, `F-02`): `spot-color-space.ts` — `@publix/core`에서 `MAX_PDF_NAME_BYTES`, `getPdfNameInternalByteLength`, `hasLoneUtf16Surrogate` import 사용(로컬 중복 제거).
+* `WU-07` (`F-03`, `F-05`): `spot-color-space.ts` — `createPdfColorSpaceRegistry`에서 `printingOrder`/`solidities` 방어적 복제·동결, 공개 진입점 6곳(`createPdfColorSpaceFactory`, `createPdfColorSpaceRegistry`, `assertSeparationCompatible`, `getDeviceNArray`, `registerSeparation`, `registerDeviceN`)에 `isPlainRecord` 최상위 가드 추가.
+* `WU-08` (`F-04`): `icc-transform.ts` — `getLabTransportConfigSync`를 1) `magick -version`, 2) 임시 디렉터리/파일 생성(`TEMP_FILE_FAILED`), 3) `magick` 프로브 실행으로 분리 + `@internal resetLabTransportConfigForTesting` 추가.
+* `WU-09`: `color-swatch-graph.test.ts`, `color-swatch.test.ts`, `cross-package-ssot-parity.test.ts` (`@publix/core` & `@publix/pdf-renderer`), `color-resolver.test.ts` (`layout-element`), `spot-color-space.test.ts`, `icc-transform.test.ts` 갱신 및 회귀 테스트 추가.
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (151/151 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (262/262 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+* `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
+* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `FORBIDDEN_SWATCH_KEYS` 단일 정의(`color-swatch.ts`) 확인.

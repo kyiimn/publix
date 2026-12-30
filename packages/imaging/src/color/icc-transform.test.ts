@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { cmykByteToPercent, type CMYKColor, type LabColor } from '@publix/core';
+import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
 import {
   IccTransformError,
   buildCmykCacheKey,
@@ -11,11 +12,13 @@ import {
   decodeLabOutput,
   encodeLabInput,
   parseMagickVersionInfo,
+  resetLabTransportConfigForTesting,
   setCachedValue,
   transformCmykToLabWithIcc,
   transformLabPlanesToCmykWithIcc,
   transformLabToCmykWithIcc,
   transformRgbPlanesToCmykWithIcc,
+  transformRgbToLabWithIccSync,
   type IccTransformIntent,
   type LabTransportConfig,
 } from './icc-transform.js';
@@ -768,6 +771,31 @@ describe('blackPointCompensation propagation and cache keys', () => {
         process.env.PUBLIX_TEMP_DIR = prevTempDir;
       }
       await rm(pctDir, { recursive: true, force: true });
+    }
+  });
+
+  it('classifies missing PUBLIX_TEMP_DIR in getLabTransportConfigSync as TEMP_FILE_FAILED instead of MAGICK_NOT_FOUND (F-04)', () => {
+    const prevTempDir = process.env.PUBLIX_TEMP_DIR;
+    resetLabTransportConfigForTesting();
+    process.env.PUBLIX_TEMP_DIR = '/nonexistent-publix-temp-dir-p27';
+    try {
+      const srgbBytes = getStandardSrgbIccProfile();
+      let caught: unknown;
+      try {
+        transformRgbToLabWithIccSync({ r: 255, g: 0, b: 0 }, srgbBytes);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(IccTransformError);
+      expect((caught as IccTransformError).code).toBe('TEMP_FILE_FAILED');
+      expect((caught as IccTransformError).code).not.toBe('MAGICK_NOT_FOUND');
+    } finally {
+      if (prevTempDir === undefined) {
+        delete process.env.PUBLIX_TEMP_DIR;
+      } else {
+        process.env.PUBLIX_TEMP_DIR = prevTempDir;
+      }
+      resetLabTransportConfigForTesting();
     }
   });
 });

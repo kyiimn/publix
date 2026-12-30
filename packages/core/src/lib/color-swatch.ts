@@ -239,8 +239,33 @@ export const PDF_PROCESS_COLORANT_ORDER = ['Cyan', 'Magenta', 'Yellow', 'Black']
 /** PDF process colorant names (`/DeviceN` colorant names for CMYK). */
 export const PDF_PROCESS_COLORANT_NAMES: ReadonlySet<string> = new Set(PDF_PROCESS_COLORANT_ORDER);
 
-/** ISO 32000-1 Annex C.2 Table C.1 maximum encoded PDF Name byte length. */
-export const MAX_PDF_NAME_ENCODED_BYTES = 127;
+/**
+ * Maximum internal byte length of a PDF Name object per ISO 32000-1:2008
+ * §7.3.5 and Annex C.2 Table C.1 ("The limit applies to the number of
+ * characters in the name's internal representation. For example, `/A#20B`
+ * has three characters, not six.").
+ */
+export const MAX_PDF_NAME_BYTES = 127;
+
+/**
+ * @deprecated Use {@link MAX_PDF_NAME_BYTES}. Retained as an alias for
+ * backward compatibility; ISO 32000-1 §7.3.5 limits the decoded internal
+ * representation (127 bytes), not the `#XX`-escaped token length.
+ */
+export const MAX_PDF_NAME_ENCODED_BYTES = MAX_PDF_NAME_BYTES;
+
+/** Prototype-pollution keys forbidden as swatch identifiers or references. */
+export const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
+
+const isValidIdentifierString = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.trim().length > 0 &&
+  value === value.trim() &&
+  !FORBIDDEN_SWATCH_KEYS.has(value);
 
 /** ISO 32000-1 Table 2 delimiter bytes (plus `#`) that must be `#XX`-escaped in PDF Names. */
 export const PDF_NAME_DELIMITER_BYTES: ReadonlySet<number> = new Set([
@@ -471,8 +496,10 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     };
   }
   if (entry.kind === 'tint') {
-    if (typeof entry.parentName !== 'string') {
-      throw new RangeError('Tint swatch parentName must be a string');
+    if (!isValidIdentifierString(entry.parentName)) {
+      throw new RangeError(
+        'Tint swatch parentName must be a non-empty, unpadded, non-forbidden string',
+      );
     }
     if (entry.description !== undefined && typeof entry.description !== 'string') {
       throw new RangeError('Tint swatch description must be a string');
@@ -491,8 +518,10 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     if (!Array.isArray(entry.components)) {
       throw new RangeError('Mixed-ink swatch components must be an array');
     }
-    if (entry.groupId !== undefined && typeof entry.groupId !== 'string') {
-      throw new RangeError('Mixed-ink swatch groupId must be a string');
+    if (entry.groupId !== undefined && !isValidIdentifierString(entry.groupId)) {
+      throw new RangeError(
+        'Mixed-ink swatch groupId must be a non-empty, unpadded, non-forbidden string',
+      );
     }
     if (entry.description !== undefined && typeof entry.description !== 'string') {
       throw new RangeError('Mixed-ink swatch description must be a string');
@@ -543,8 +572,10 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   if (entry.systemRole !== undefined && !VALID_SYSTEM_ROLES.has(entry.systemRole)) {
     throw new RangeError(`Base swatch systemRole is invalid: "${String(entry.systemRole)}"`);
   }
-  if (entry.spotName !== undefined && typeof entry.spotName !== 'string') {
-    throw new RangeError('Base swatch spotName must be a string');
+  if (entry.spotName !== undefined && !isValidIdentifierString(entry.spotName)) {
+    throw new RangeError(
+      'Base swatch spotName must be a non-empty, unpadded, non-forbidden string',
+    );
   }
   if (entry.colorType === 'process' && entry.spotName !== undefined) {
     throw new RangeError('Process swatch must not define spotName');

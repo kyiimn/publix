@@ -1248,3 +1248,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (260/260 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
 
+---
+
+## Patch 27 검증/패치 로그 — PDF Name 내부 길이, 레지스트리 동결, 임시 파일 오류 분리 (2026-12-30)
+
+* `WU-06` (`F-01`, `F-02`): `spot-color-space.ts` — `@publix/core` SSOT(`MAX_PDF_NAME_BYTES`, `getPdfNameInternalByteLength`, `hasLoneUtf16Surrogate`) import 사용, 로컬 중복 `hasLoneUtf16Surrogate` 제거, 한글 15~42자 허용 / 43자 거부 / 단독 서로게이트 거부.
+* `WU-07` (`F-03`, `F-05`): `spot-color-space.ts` — `createPdfColorSpaceRegistry` 옵션(`printingOrder`/`solidities`) 방어적 복제·동결, 공개 진입점 6곳 `isPlainRecord` 최상위 가드 추가.
+* `WU-08` (`F-04`): `icc-transform.ts` — `getLabTransportConfigSync` 3단계 분리(`mkdtempSync`/`writeFileSync` `ENOENT` → `TEMP_FILE_FAILED`) + `@internal resetLabTransportConfigForTesting`.
+* `WU-09`: `spot-color-space.test.ts`, `icc-transform.test.ts`, `pdf-renderer` `cross-package-ssot-parity.test.ts` 갱신·추가.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (262/262 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+

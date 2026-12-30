@@ -223,16 +223,27 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(validateSwatchGraph({ LabOnly: labOnly })).toEqual([]);
   });
 
-  it('enforces 127-byte PDF Name limit, non-recursive tint isSpot, and sanitizeSwatchForSerialization parity (P21-T06)', () => {
-    // 127-byte PDF Name boundary parity
-    const boundaryNames = ['가'.repeat(14), '가'.repeat(15), 'A'.repeat(127), 'A'.repeat(128)];
+  it('enforces 127-byte PDF Name limit, non-recursive tint isSpot, and sanitizeSwatchForSerialization parity (P21-T06, F-01, F-02, F-07)', () => {
+    // 127-byte PDF Name internal UTF-8 boundary parity
+    const boundaryNames = [
+      '가'.repeat(15),
+      '가'.repeat(42),
+      '가'.repeat(43),
+      'A'.repeat(127),
+      'A'.repeat(128),
+      'Spot\uD800Red',
+      '🎨Spot',
+    ];
     for (const name of boundaryNames) {
       expect(normalizeSpotColorantName(name) !== null).toBe(isValidSpotPlateName(name));
     }
-    expect(isValidSpotPlateName('가'.repeat(14))).toBe(true);
-    expect(isValidSpotPlateName('가'.repeat(15))).toBe(false);
+    expect(isValidSpotPlateName('가'.repeat(15))).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(42))).toBe(true);
+    expect(isValidSpotPlateName('가'.repeat(43))).toBe(false);
     expect(isValidSpotPlateName('A'.repeat(127))).toBe(true);
     expect(isValidSpotPlateName('A'.repeat(128))).toBe(false);
+    expect(isValidSpotPlateName('Spot\uD800Red')).toBe(false);
+    expect(isValidSpotPlateName('🎨Spot')).toBe(true);
 
     // Non-recursive tint isSpot parity
     const tintSet: CMYKColorSet = {
@@ -263,6 +274,15 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, solidity: 1.1, spotName: 'S' },
       { kind: 'tint', parentName: 'SpotBase', tint: -1 },
       { kind: 'tint', parentName: 'SpotBase', tint: 101 },
+      { kind: 'tint', parentName: '', tint: 50 },
+      { kind: 'tint', parentName: ' SpotBase ', tint: 50 },
+      { kind: 'tint', parentName: '__proto__', tint: 50 },
+      { kind: 'mixed-ink', groupId: '', components: [{ name: 'SpotBase', type: 'spot', tint: 50 }] },
+      { kind: 'mixed-ink', groupId: ' grp ', components: [{ name: 'SpotBase', type: 'spot', tint: 50 }] },
+      { kind: 'mixed-ink', groupId: 'constructor', components: [{ name: 'SpotBase', type: 'spot', tint: 50 }] },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, spotName: '' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, spotName: ' Spot ' },
+      { kind: 'base', colorType: 'spot', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 0, k: 0 }, spotName: 'prototype' },
       { kind: 'mixed-ink', components: [{ name: 'Cyan', type: 'process', tint: -1 }] },
       { kind: 'mixed-ink', components: [{ name: 'Cyan', type: 'process', tint: 101 }] },
       null,

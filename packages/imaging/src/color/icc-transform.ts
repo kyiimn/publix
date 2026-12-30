@@ -870,23 +870,62 @@ export const interpretLabProbeOutput = (
  */
 const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
   if (labTransportConfigSync !== undefined) return labTransportConfigSync;
+
+  let version: string;
   try {
-    const version = execFileSync('magick', ['-version'], {
-      ...IMAGING_EXEC_OPTIONS,
-      encoding: 'utf8',
-    });
-    const build = parseMagickVersionInfo(String(version));
-    const rawOutputArgs =
-      build.transportMode === 'hdri-float'
-        ? LAB_FLOAT_RAW_OUTPUT_ARGS
-        : LAB_Q16_RAW_OUTPUT_ARGS;
-    const tempDir = mkdtempSync(path.join(getTempDirSync(), 'publix-lab-probe-'));
-    const srgbPath = path.join(tempDir, 'srgb.icc');
-    const labPath = path.join(tempDir, 'lab.icc');
+    version = String(
+      execFileSync('magick', ['-version'], {
+        ...IMAGING_EXEC_OPTIONS,
+        encoding: 'utf8',
+      }),
+    );
+  } catch (error) {
+    const errorCode = (error as NodeJS.ErrnoException | null)?.code;
+    if (errorCode === 'ENOENT') {
+      throw new IccTransformError('ImageMagick "magick" executable was not found on PATH', {
+        code: 'MAGICK_NOT_FOUND',
+        profilePath,
+        cause: error,
+      });
+    }
+    throw new IccTransformError(
+      `ImageMagick Lab transport probe failed: ${errorMessage(error)}`,
+      { code: 'MAGICK_FAILED', profilePath, cause: error },
+    );
+  }
+
+  const build = parseMagickVersionInfo(version);
+  const rawOutputArgs =
+    build.transportMode === 'hdri-float'
+      ? LAB_FLOAT_RAW_OUTPUT_ARGS
+      : LAB_Q16_RAW_OUTPUT_ARGS;
+
+  let tempDir: string;
+  try {
+    tempDir = mkdtempSync(path.join(getTempDirSync(), 'publix-lab-probe-'));
+  } catch (error) {
+    throw new IccTransformError(
+      `Failed to create temporary directory for Lab transport probe: ${errorMessage(error)}`,
+      { code: 'TEMP_FILE_FAILED', profilePath, cause: error },
+    );
+  }
+
+  const srgbPath = path.join(tempDir, 'srgb.icc');
+  const labPath = path.join(tempDir, 'lab.icc');
+  try {
     try {
       writeFileSync(srgbPath, getStandardSrgbIccProfile());
       writeFileSync(labPath, LAB_IDENTITY_ICC_PROFILE);
-      const output = execFileSync(
+    } catch (error) {
+      throw new IccTransformError(
+        `Failed to write temporary ICC files for Lab transport probe: ${errorMessage(error)}`,
+        { code: 'TEMP_FILE_FAILED', profilePath, cause: error },
+      );
+    }
+
+    let output: Buffer;
+    try {
+      output = execFileSync(
         'magick',
         [
           'xc:white', 'xc:cyan', '+append',
@@ -899,25 +938,26 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
         ],
         { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
       );
-      labTransportConfigSync = interpretLabProbeOutput(output, build.transportMode, profilePath);
-      return labTransportConfigSync;
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true });
+    } catch (error) {
+      if (error instanceof IccTransformError) throw error;
+      const errorCode = (error as NodeJS.ErrnoException | null)?.code;
+      if (errorCode === 'ENOENT') {
+        throw new IccTransformError('ImageMagick "magick" executable was not found on PATH', {
+          code: 'MAGICK_NOT_FOUND',
+          profilePath,
+          cause: error,
+        });
+      }
+      throw new IccTransformError(
+        `ImageMagick Lab transport probe failed: ${errorMessage(error)}`,
+        { code: 'MAGICK_FAILED', profilePath, cause: error },
+      );
     }
-  } catch (error) {
-    if (error instanceof IccTransformError) throw error;
-    const errorCode = (error as NodeJS.ErrnoException).code;
-    if (errorCode === 'ENOENT') {
-      throw new IccTransformError('ImageMagick "magick" executable was not found on PATH', {
-        code: 'MAGICK_NOT_FOUND',
-        profilePath,
-        cause: error,
-      });
-    }
-    throw new IccTransformError(
-      `ImageMagick Lab transport probe failed: ${errorMessage(error)}`,
-      { code: 'MAGICK_FAILED', profilePath, cause: error },
-    );
+
+    labTransportConfigSync = interpretLabProbeOutput(output, build.transportMode, profilePath);
+    return labTransportConfigSync;
+  } finally {
+    rmSync(tempDir, { recursive: true, force: true });
   }
 };
 let labTransportConfig: Promise<LabTransportConfig> | undefined;
@@ -1805,4 +1845,11 @@ export const transformRgbToLabWithIccSync = (
 export const clearIccTransformCache = (): void => {
   labToCmykCache.clear();
   cmykToLabCache.clear();
+};
+
+/** @internal Resets cached Lab transport probe state for unit testing. */
+export const resetLabTransportConfigForTesting = (): void => {
+  labTransportConfigSync = undefined;
+  labTransportConfig = undefined;
+  magickBuildInfoPromise = undefined;
 };

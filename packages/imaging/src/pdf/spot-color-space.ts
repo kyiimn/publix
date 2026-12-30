@@ -14,11 +14,13 @@ import { PDFArray, PDFDict, PDFName, PDFRef } from 'pdf-lib';
 import type { PDFDocument, PDFPage } from 'pdf-lib';
 import {
   MAX_DEVICEN_CHANNELS,
-  MAX_PDF_NAME_ENCODED_BYTES,
+  MAX_PDF_NAME_BYTES,
   PDF_NAME_DELIMITER_BYTES,
   PDF_PROCESS_COLORANT_ORDER,
   PDF_RESERVED_SPOT_NAMES,
   VALID_INK_TYPES,
+  getPdfNameInternalByteLength,
+  hasLoneUtf16Surrogate,
   type CMYKColor,
   type InkType,
   type SpotAlternateSpec,
@@ -214,23 +216,6 @@ const formatPsNumber = (value: number): string => {
 };
 
 const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
-
-const hasLoneUtf16Surrogate = (value: string): boolean => {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code >= 0xd800 && code <= 0xdbff) {
-      const next = i + 1 < value.length ? value.charCodeAt(i + 1) : 0;
-      if (next >= 0xdc00 && next <= 0xdfff) {
-        i += 1;
-      } else {
-        return true;
-      }
-    } else if (code >= 0xdc00 && code <= 0xdfff) {
-      return true;
-    }
-  }
-  return false;
-};
 
 const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
@@ -536,9 +521,15 @@ const validateSpotColorantName = (
       'DeviceN MixingHints /Solidities must not include the "Default" key in PDF/X-4 (ISO 15930-7 §6.4.3.4)',
     );
   }
-  if (Buffer.byteLength(encodePdfSpotName(rawName), 'ascii') > MAX_PDF_NAME_ENCODED_BYTES) {
+  // Validate RFC 3629 UTF-8 (rejects lone UTF-16 surrogates before byte-length measurement).
+  if (hasLoneUtf16Surrogate(rawName)) {
     throw new Error(
-      `${context} colorant name "${rawName}" exceeds ISO 32000-1 Annex C.2 127-byte PDF Name limit`,
+      `${context} colorant name must not contain lone UTF-16 surrogates (ISO 15930-7 §6.6)`,
+    );
+  }
+  if (getPdfNameInternalByteLength(rawName) > MAX_PDF_NAME_BYTES) {
+    throw new Error(
+      `${context} colorant name "${rawName}" exceeds ISO 32000-1 §7.3.5 / Annex C.2 127-byte PDF Name internal length limit`,
     );
   }
 };
@@ -798,6 +789,9 @@ export const createPdfColorSpaceFactory = (
   doc: PDFDocument,
   options: PdfMixingHintOptions = {},
 ): PdfColorSpaceFactory => {
+  if (!isPlainRecord(options)) {
+    throw new RangeError('PdfColorSpaceFactory options must be a non-null plain object');
+  }
   if (options.profile !== undefined && options.profile !== 'pdfx4' && options.profile !== 'pdfx1a') {
     throw new Error(
       `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
@@ -820,6 +814,9 @@ export const createPdfColorSpaceFactory = (
   const printingOrderAdj = new Map<string, Set<string>>();
 
   const assertSeparationCompatible = (def: PdfSeparationDefinition): string => {
+    if (!isPlainRecord(def)) {
+      throw new RangeError('Separation definition must be a non-null plain object');
+    }
     validateSpotColorantName(def.spotName, 'Separation');
     validateSpotMetadata(def.solidity, def.inkType, `Separation "${def.spotName}"`);
     assertValidAlternateModel(def.alternate, `Separation "${def.spotName}"`, profile);
@@ -858,6 +855,9 @@ export const createPdfColorSpaceFactory = (
   };
 
   const getDeviceNArray = (def: PdfDeviceNDefinition): PDFArray => {
+    if (!isPlainRecord(def)) {
+      throw new RangeError('DeviceN definition must be a non-null plain object');
+    }
     if (!Array.isArray(def.colorants) || def.colorants.length === 0) {
       throw new Error('DeviceN colour space must contain at least one colourant');
     }
@@ -1177,6 +1177,9 @@ export const createPdfColorSpaceRegistry = (
   page: PDFPage,
   options: PdfColorSpaceRegistryOptions = {},
 ): PdfColorSpaceRegistry => {
+  if (!isPlainRecord(options)) {
+    throw new RangeError('PdfColorSpaceRegistry options must be a non-null plain object');
+  }
   if (options.profile !== undefined && options.profile !== 'pdfx4' && options.profile !== 'pdfx1a') {
     throw new Error(
       `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
@@ -1196,9 +1199,14 @@ export const createPdfColorSpaceRegistry = (
   if (options.solidities !== undefined && !isPlainRecord(options.solidities)) {
     throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
   }
+  const frozenRegistryPrintingOrder: readonly string[] | undefined =
+    options.printingOrder !== undefined ? Object.freeze([...options.printingOrder]) : undefined;
+  const frozenRegistrySolidities: Readonly<Record<string, number>> | undefined =
+    options.solidities !== undefined ? Object.freeze({ ...options.solidities }) : undefined;
+
   const factory = options.factory ?? createPdfColorSpaceFactory(page.doc, {
-    ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),
-    ...(options.solidities !== undefined && { solidities: options.solidities }),
+    ...(frozenRegistryPrintingOrder !== undefined && { printingOrder: frozenRegistryPrintingOrder }),
+    ...(frozenRegistrySolidities !== undefined && { solidities: frozenRegistrySolidities }),
     ...(options.profile !== undefined && { profile: options.profile }),
   });
   const separationKeys = new Map<string, PDFName>();
@@ -1225,6 +1233,9 @@ export const createPdfColorSpaceRegistry = (
   };
 
   const registerSeparation = (def: PdfSeparationDefinition): PDFName => {
+    if (!isPlainRecord(def)) {
+      throw new RangeError('Separation definition must be a non-null plain object');
+    }
     const cached = separationKeys.get(def.spotName);
     if (cached !== undefined) {
       factory.getSeparationRef(def);
@@ -1239,17 +1250,20 @@ export const createPdfColorSpaceRegistry = (
   };
 
   const registerDeviceN = (def: PdfDeviceNDefinition): PDFName => {
+    if (!isPlainRecord(def)) {
+      throw new RangeError('DeviceN definition must be a non-null plain object');
+    }
     const printingOrder =
       def.printingOrder !== undefined
         ? def.printingOrder
-        : options.printingOrder !== undefined
-          ? options.printingOrder
+        : frozenRegistryPrintingOrder !== undefined
+          ? frozenRegistryPrintingOrder
           : factory.defaultOptions.printingOrder;
     const solidities =
       def.solidities !== undefined
         ? def.solidities
-        : options.solidities !== undefined
-          ? options.solidities
+        : frozenRegistrySolidities !== undefined
+          ? frozenRegistrySolidities
           : factory.defaultOptions.solidities;
     const normalizedDef: PdfDeviceNDefinition = {
       colorants: def.colorants,

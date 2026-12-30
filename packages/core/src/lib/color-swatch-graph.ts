@@ -10,7 +10,9 @@
 
 import {
   FORBIDDEN_ALIAS_TARGETS,
+  FORBIDDEN_SWATCH_KEYS,
   MAX_DEVICEN_CHANNELS,
+  MAX_PDF_NAME_BYTES,
   MAX_PDF_NAME_ENCODED_BYTES,
   PDF_NAME_DELIMITER_BYTES,
   PDF_PROCESS_COLORANT_NAMES,
@@ -26,16 +28,13 @@ import {
   type TintColorSwatch,
 } from './color-swatch.js';
 
-export { MAX_PDF_NAME_ENCODED_BYTES };
+export { FORBIDDEN_SWATCH_KEYS, MAX_PDF_NAME_BYTES, MAX_PDF_NAME_ENCODED_BYTES };
 
-const isPlainObjectRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
-export const FORBIDDEN_SWATCH_KEYS: ReadonlySet<string> = new Set([
-  '__proto__',
-  'constructor',
-  'prototype',
-]);
+const isPlainObjectRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
 
 // Note (W2-L2): Remaining ISO 32000-1 Table 2 delimiters `( ) < > [ ] { } %` and
 // internal spaces are intentionally allowed here and escaped as `#XX` by
@@ -45,8 +44,47 @@ export const INVALID_SPOT_NAME_CHAR_RE = /[\x00-\x1F\x7F/#]/;
 const UTF8_ENCODER = new TextEncoder();
 
 /**
+ * Returns `true` when `value` contains an unpaired (lone) UTF-16 surrogate
+ * code unit (`0xD800`–`0xDFFF`). Lone surrogates cannot be encoded as valid
+ * RFC 3629 UTF-8 (ISO 15930-7 §6.6).
+ *
+ * @param value - Candidate string.
+ * @returns `true` if any lone high or low surrogate is present.
+ * @throws This function does not throw.
+ */
+export const hasLoneUtf16Surrogate = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < value.length ? value.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      } else {
+        return true;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+};
+
+/**
+ * Computes the internal UTF-8 byte length of a PDF Name per ISO 32000-1:2008
+ * §7.3.5 and Annex C.2 Table C.1 (the decoded internal representation before
+ * `#XX` token escaping).
+ *
+ * @param rawName - Unescaped spot/colorant name.
+ * @returns UTF-8 byte length of the internal representation.
+ * @throws This function does not throw.
+ */
+export const getPdfNameInternalByteLength = (rawName: string): number =>
+  UTF8_ENCODER.encode(rawName).byteLength;
+
+/**
  * Computes the exact ASCII byte length of a string after ISO 32000-1 §7.3.5
  * `#XX` escaping (matching `encodePdfSpotName` in `@publix/imaging`).
+ * Use {@link getPdfNameInternalByteLength} for ISO 32000-1 127-byte name limit checks.
  */
 export const getEncodedPdfNameByteLength = (rawName: string): number => {
   const bytes = UTF8_ENCODER.encode(rawName);
@@ -64,8 +102,8 @@ export const getEncodedPdfNameByteLength = (rawName: string): number => {
  *
  * Blocks empty/whitespace/padded strings, prototype-pollution keys, `'default'`,
  * system swatches, PDF reserved/process colorant names (case-insensitive),
- * control characters, PDF Name delimiters (`/` and `#`), and strings whose
- * ISO 32000-1 §7.3.5 encoded byte length exceeds 127 bytes.
+ * control characters, lone UTF-16 surrogates, PDF Name delimiters (`/` and `#`),
+ * and strings whose ISO 32000-1 §7.3.5 internal UTF-8 byte length exceeds 127 bytes.
  */
 export const isValidSpotPlateName = (name: string): boolean => {
   if (typeof name !== 'string') return false;
@@ -73,8 +111,8 @@ export const isValidSpotPlateName = (name: string): boolean => {
   if (trimmed.length === 0 || name !== trimmed) return false;
   if (FORBIDDEN_SWATCH_KEYS.has(name) || name === 'default') return false;
   if (FORBIDDEN_ALIAS_TARGETS.has(name) || SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
-  if (INVALID_SPOT_NAME_CHAR_RE.test(name)) return false;
-  if (getEncodedPdfNameByteLength(name) > MAX_PDF_NAME_ENCODED_BYTES) return false;
+  if (INVALID_SPOT_NAME_CHAR_RE.test(name) || hasLoneUtf16Surrogate(name)) return false;
+  if (getPdfNameInternalByteLength(name) > MAX_PDF_NAME_BYTES) return false;
   return !isReservedSpotNameInsensitive(trimmed);
 };
 
@@ -546,20 +584,21 @@ const validateBaseSwatch = (
     } else if (
       rawSpotName !== rawSpotName.trim() ||
       INVALID_SPOT_NAME_CHAR_RE.test(rawSpotName) ||
+      hasLoneUtf16Surrogate(rawSpotName) ||
       FORBIDDEN_SWATCH_KEYS.has(rawSpotName)
     ) {
       pushIssue(
         issues,
         'invalid-spot-name',
         swatchName,
-        `Spot name "${rawSpotName}" must not have leading/trailing whitespace, control characters, forbidden keys, or PDF delimiters (/ or #)`,
+        `Spot name "${rawSpotName}" must not have leading/trailing whitespace, control characters, lone UTF-16 surrogates, forbidden keys, or PDF delimiters (/ or #)`,
       );
-    } else if (getEncodedPdfNameByteLength(rawSpotName) > MAX_PDF_NAME_ENCODED_BYTES) {
+    } else if (getPdfNameInternalByteLength(rawSpotName) > MAX_PDF_NAME_BYTES) {
       pushIssue(
         issues,
         'invalid-spot-name',
         swatchName,
-        `Spot name "${rawSpotName}" exceeds ISO 32000-1 Annex C.2 127-byte encoded PDF Name limit`,
+        `Spot name "${rawSpotName}" exceeds ISO 32000-1 §7.3.5 / Annex C.2 127-byte PDF Name internal length limit`,
       );
     } else if (
       rawSpotName === 'default' ||
