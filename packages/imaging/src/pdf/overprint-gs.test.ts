@@ -215,4 +215,29 @@ describe('buildOverprintGraphicsStateOperator', () => {
       buildOverprintGraphicsStateOperator(page, { profile: 'pdfx4', fillOpacity: 0.5 }),
     ).not.toThrow();
   });
+
+  it('rejects non-finite opacity under pdfx1a before normalization (P36-T21)', async () => {
+    const page = await makePage();
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, { profile: 'pdfx1a', fillOpacity: Number.NaN }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, {
+        profile: 'pdfx1a',
+        strokeOpacity: Number.POSITIVE_INFINITY,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, {
+        profile: 'pdfx1a',
+        fillOpacity: Number.NEGATIVE_INFINITY,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, { profile: 'pdfx1a', fillOpacity: 1 }),
+    ).not.toThrow();
+    expect(
+      buildOverprintGraphicsStateOperator(page, { profile: 'pdfx4', fillOpacity: Number.NaN }),
+    ).toBeNull();
+  });
 });

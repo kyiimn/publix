@@ -40,6 +40,8 @@ const buildSyntheticIcc = (options: {
   deviceClass: string;
   colorSpace: string;
   pcs?: string;
+  versionMajor?: number;
+  versionMinor?: number;
   tags: Array<{ sig: string; typeSig: string; payloadLength?: number }>;
 }): Uint8Array => {
   const tagCount = options.tags.length;
@@ -77,8 +79,8 @@ const buildSyntheticIcc = (options: {
   const bytes = new Uint8Array(totalSize);
   const view = new DataView(bytes.buffer);
   view.setUint32(0, totalSize, false);
-  bytes[8] = 2;
-  bytes[9] = 0x40;
+  bytes[8] = options.versionMajor ?? 2;
+  bytes[9] = (options.versionMinor ?? 4) << 4;
   writeAscii(bytes, 12, options.deviceClass);
   writeAscii(bytes, 16, options.colorSpace);
   writeAscii(bytes, 20, options.pcs ?? 'Lab ');
@@ -625,9 +627,31 @@ describe('inspectIccProfile — 버전 엣지 케이스', () => {
   });
 
   it('허용된 ICC v4 마이너 버전을 통과시킨다', () => {
-    expect(inspectIccProfile(setVersion(4, 0)).version).toBe('4.0.0');
-    expect(inspectIccProfile(setVersion(4, 1)).version).toBe('4.1.0');
-    expect(inspectIccProfile(setVersion(4, 2)).version).toBe('4.2.0');
+    const makeV4 = (minor: number): Uint8Array => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        versionMajor: 4,
+        versionMinor: minor,
+        tags: [
+          { sig: 'desc', typeSig: 'mluc', payloadLength: 16 },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 16 },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+        ],
+      });
+      const v = new DataView(buf.buffer);
+      for (const sig of ['desc', 'cprt']) {
+        const idx = findTagRecordIndex(buf, sig);
+        const off = v.getUint32(128 + 4 + idx * 12 + 4, false);
+        v.setUint32(off + 12, 12, false); // recordSize = 12 per ISO 15076-1 §10.13
+      }
+      return buf;
+    };
+    expect(inspectIccProfile(makeV4(0)).version).toBe('4.0.0');
+    expect(inspectIccProfile(makeV4(1)).version).toBe('4.1.0');
+    expect(inspectIccProfile(makeV4(2)).version).toBe('4.2.0');
   });
 
   it('허용 범위를 벗어난 v4 마이너 버전을 거부한다', () => {
@@ -1276,7 +1300,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 16 },
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -1482,6 +1506,8 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     const tsOff = tsView.getUint32(128 + 4 + tsIdx * 12 + 4, false);
     tsView.setUint32(tsOff + 8, 2, false);
     tsView.setUint32(tsOff + 14 + 4, 0, false);
+    // Non-zero trailing bytes distinguish a truncated ScriptCode header from 4-byte zero padding (P36-T12).
+    truncScript[tsOff + 22] = 0x01;
     expect(() => inspectIccProfile(truncScript)).toThrow(/truncated ScriptCode header/);
 
     // P29-T14: minimal ASCII-only desc (asciiCount=0, payloadLength=12) passes
@@ -1663,13 +1689,18 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
 
     const validTwoXyz = buildSyntheticIcc({
       deviceClass: 'mntr',
-      colorSpace: 'GRAY',
+      colorSpace: 'RGB ',
       pcs: 'XYZ ',
       tags: [
         { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 32 },
-        { sig: 'kTRC', typeSig: 'curv' },
+        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
+        { sig: 'rXYZ', typeSig: 'XYZ ', payloadLength: 32 },
+        { sig: 'gXYZ', typeSig: 'XYZ ', payloadLength: 20 },
+        { sig: 'bXYZ', typeSig: 'XYZ ', payloadLength: 20 },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+        { sig: 'bTRC', typeSig: 'curv' },
       ],
     });
     expect(() => inspectIccProfile(validTwoXyz)).not.toThrow();
@@ -1760,5 +1791,147 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
 
     // P35-T14: identical shared rTRC/gTRC/bTRC range allowed (standard sRGB shares TRC)
     expect(() => inspectIccProfile(getStandardSrgbIccProfile())).not.toThrow();
+  });
+
+  it('enforces O(N log N) tag overlap detection, ICC v4 mluc-only desc/cprt, exact 20-byte wtpt, and v2 desc alignment pad (P36-T09..T12)', () => {
+    // P36-T09: 20,000 unique tags sharing identical wtpt range complete well under 100ms
+    const base = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
+        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
+        { sig: 'kTRC', typeSig: 'curv', payloadLength: 16 },
+      ],
+    });
+    const extraCount = 20_000;
+    const totalTags = 4 + extraCount;
+    const newTableSize = 128 + 4 + totalTags * 12;
+    const dataBytes = base.subarray(128 + 4 + 4 * 12);
+    const big = new Uint8Array(newTableSize + dataBytes.length);
+    big.set(base.subarray(0, 128), 0);
+    big.set(dataBytes, newTableSize);
+    const bv = new DataView(big.buffer);
+    const shift = newTableSize - (128 + 4 + 4 * 12);
+    bv.setUint32(0, big.length, false);
+    bv.setUint32(128, totalTags, false);
+    const oldView = new DataView(base.buffer);
+    let wtptOffset = 0;
+    for (let i = 0; i < 4; i += 1) {
+      const oldRec = 132 + i * 12;
+      const newRec = 132 + i * 12;
+      big.set(base.subarray(oldRec, oldRec + 4), newRec);
+      const off = oldView.getUint32(oldRec + 4, false) + shift;
+      const len = oldView.getUint32(oldRec + 8, false);
+      bv.setUint32(newRec + 4, off, false);
+      bv.setUint32(newRec + 8, len, false);
+      if (i === 2) wtptOffset = off;
+    }
+    for (let i = 0; i < extraCount; i += 1) {
+      const rec = 132 + (4 + i) * 12;
+      big[rec] = 0x61 + (i % 26);
+      big[rec + 1] = 0x61 + (Math.floor(i / 26) % 26);
+      big[rec + 2] = 0x61 + (Math.floor(i / 676) % 26);
+      big[rec + 3] = 0x61 + (Math.floor(i / 17576) % 26);
+      bv.setUint32(rec + 4, wtptOffset, false);
+      bv.setUint32(rec + 8, 20, false);
+    }
+    const start = performance.now();
+    expect(() => inspectIccProfile(big)).not.toThrow();
+    expect(performance.now() - start).toBeLessThan(100);
+
+    // P36-T09b: contained range with same start offset rejected
+    const contained = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 40 },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 20 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const cv = new DataView(contained.buffer);
+    const descIdx = findTagRecordIndex(contained, 'desc');
+    const cprtIdx = findTagRecordIndex(contained, 'cprt');
+    cv.setUint32(
+      128 + 4 + cprtIdx * 12 + 4,
+      cv.getUint32(128 + 4 + descIdx * 12 + 4, false),
+      false,
+    );
+    expect(() => inspectIccProfile(contained)).toThrow(/partially overlap/);
+
+    // P36-T10: ICC v4 rejects v2 desc/text for desc/cprt tags
+    const v4BadDesc = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      versionMajor: 4,
+      versionMinor: 0,
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 16 },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 16 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(v4BadDesc)).toThrow(/invalid type signature/);
+
+    const v4BadCprt = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      versionMajor: 4,
+      versionMinor: 0,
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 16 },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const v4cView = new DataView(v4BadCprt.buffer);
+    const v4cDescIdx = findTagRecordIndex(v4BadCprt, 'desc');
+    const v4cDescOff = v4cView.getUint32(128 + 4 + v4cDescIdx * 12 + 4, false);
+    v4cView.setUint32(v4cDescOff + 12, 12, false);
+    expect(() => inspectIccProfile(v4BadCprt)).toThrow(/invalid type signature/);
+
+    // P36-T11: wtpt length must be exactly 20 bytes
+    const wtptTwoTriples = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 32 },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(wtptTwoTriples)).toThrow(/must be exactly 20 bytes/);
+
+    // P36-T12: v2 desc with 2-byte zero alignment padding passes; non-zero 2 bytes rejected
+    const descPad = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 16 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const dv = new DataView(descPad.buffer);
+    const padDescIdx = findTagRecordIndex(descPad, 'desc');
+    const padDescOff = dv.getUint32(128 + 4 + padDescIdx * 12 + 4, false);
+    dv.setUint32(padDescOff + 8, 2, false); // asciiCount=2 -> unicodeOffset=14, 2 zero pad bytes
+    expect(() => inspectIccProfile(descPad)).not.toThrow();
+
+    descPad[padDescOff + 14] = 0x01;
+    expect(() => inspectIccProfile(descPad)).toThrow(/truncated Unicode header/);
   });
 });

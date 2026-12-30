@@ -1499,4 +1499,81 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(colorTypeReads).toBe(1);
     expect(codes).toContain('reserved-spot-name');
   });
+
+  it('snapshots swatches once inside validateMixedInkGroups to avoid getter TOCTOU (P36-T01)', () => {
+    let reads = 0;
+    const swatches = {} as CMYKColorSet;
+    Object.defineProperty(swatches, 'SpotA', {
+      enumerable: true,
+      get() {
+        reads += 1;
+        return reads === 1 ? makeSpotBase('Pantone 185 C') : undefined;
+      },
+    });
+    const issues = validateMixedInkGroups(
+      [
+        {
+          id: 'g1',
+          name: 'Group 1',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 20, repeat: 1, incrementPct: 10 }],
+        },
+      ],
+      swatches,
+    );
+    expect(reads).toBe(1);
+    expect(issues).toEqual([]);
+  });
+
+  it('deep-snapshots nested cmyk and components objects inside validateSwatchGraph (P36-T02)', () => {
+    let cReads = 0;
+    const cmyk = { m: 0, y: 0, k: 255 } as Record<string, unknown>;
+    Object.defineProperty(cmyk, 'c', {
+      enumerable: true,
+      get() {
+        cReads += 1;
+        return 0;
+      },
+    });
+    const blackEntry = {
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      systemRole: 'black',
+      cmyk,
+    } as unknown as ColorSwatchEntry;
+    expect(issueCodes({ '[Black]': blackEntry })).toEqual([]);
+    expect(cReads).toBe(1);
+
+    let tintReads = 0;
+    const comp = { name: 'SpotA', type: 'spot' } as Record<string, unknown>;
+    Object.defineProperty(comp, 'tint', {
+      enumerable: true,
+      get() {
+        tintReads += 1;
+        return 50;
+      },
+    });
+    const mixedEntry = {
+      kind: 'mixed-ink',
+      components: [comp],
+    } as unknown as ColorSwatchEntry;
+    expect(issueCodes({ SpotA: makeSpotBase('Pantone 185 C'), Mix: mixedEntry })).toEqual([]);
+    expect(tintReads).toBe(1);
+  });
+
+  it('reads entry.kind only once inside isSpotSwatch (P36-T03)', () => {
+    let kindReads = 0;
+    const spotEntry = {
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName: 'Pantone 185 C',
+      get kind(): 'base' {
+        kindReads += 1;
+        return 'base';
+      },
+    } as unknown as ColorSwatchEntry;
+    expect(isSpotSwatch('SpotA', { SpotA: spotEntry })).toBe(true);
+    expect(kindReads).toBe(1);
+  });
 });

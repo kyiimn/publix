@@ -593,4 +593,117 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(layoutOpacityToHex(0.5)).toBe('80');
     expect(layoutOpacityToHex(1)).toBe('FF');
   });
+
+  it('keeps ColorResolver aligned with core on invalid mixed-ink types, Lab bounds, [None] tint chains, and non-plain components (P36-T04..T07)', () => {
+    const makeSpot = (spotName: string): BaseColorSwatch => ({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName,
+    });
+
+    // P36-T04: invalid component type is ignored consistently across CSS/get/printSpec/isSpot
+    const invalidTypeSet: CMYKColorSet = {
+      SpotRed: makeSpot('SpotRed'),
+      BadMix: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotRed', type: 'invalid', tint: 50 } as unknown as {
+            name: string;
+            type: 'spot';
+            tint: number;
+          },
+        ],
+      },
+    };
+    const badMixResolver = new ColorResolver();
+    badMixResolver.init(invalidTypeSet);
+    expect(badMixResolver.isSpot('BadMix')).toBe(false);
+    expect(badMixResolver.getPrintColorSpec('BadMix')).toEqual({ kind: 'none' });
+    expect(badMixResolver.getCSSColor('BadMix')).toBe('#FFFFFF');
+
+    // P36-T05: null/out-of-range Lab falls back safely and strips extra keys
+    const labSet: CMYKColorSet = {
+      NullLab: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        lab: null as unknown as { l: number; a: number; b: number },
+        spotName: 'NullLab',
+      },
+      BadLab: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        lab: { l: Number.NaN, a: 999, b: -500, extra: 'x' } as unknown as {
+          l: number;
+          a: number;
+          b: number;
+        },
+        spotName: 'BadLab',
+      },
+      ValidLabExtra: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        lab: { l: 50, a: 20, b: -10, extra: 'ignored' } as unknown as {
+          l: number;
+          a: number;
+          b: number;
+        },
+        spotName: 'ValidLabExtra',
+      },
+    };
+    const labResolver = new ColorResolver();
+    labResolver.init(labSet);
+    expect(labResolver.getPrintColorSpec('NullLab').kind).toBe('spot');
+    expect(
+      (labResolver.getPrintColorSpec('NullLab') as unknown as { alternate: { model: string } })
+        .alternate.model,
+    ).toBe('cmyk');
+    expect(() => labResolver.getCSSColor('NullLab')).not.toThrow();
+    const badLabSpec = labResolver.getPrintColorSpec('BadLab') as unknown as {
+      alternate: { model: string; extra?: unknown };
+    };
+    expect(badLabSpec.alternate.model).toBe('cmyk');
+    expect(Object.prototype.hasOwnProperty.call(badLabSpec.alternate, 'extra')).toBe(false);
+    const validLabSpec = labResolver.getPrintColorSpec('ValidLabExtra') as unknown as {
+      alternate: { model: string; lab: Record<string, unknown> };
+    };
+    expect(validLabSpec.alternate.model).toBe('lab');
+    expect(validLabSpec.alternate.lab).toEqual({ l: 50, a: 20, b: -10 });
+
+    // P36-T06: tint chains resolving to [None] return 'transparent' and do not loop on cycles
+    const noneTintSet: CMYKColorSet = {
+      TintOfNone: { kind: 'tint', parentName: '[None]', tint: 50 },
+      NestedTintOfNone: { kind: 'tint', parentName: 'TintOfNone', tint: 50 },
+      CycleA: { kind: 'tint', parentName: 'CycleB', tint: 50 },
+      CycleB: { kind: 'tint', parentName: 'CycleA', tint: 50 },
+    };
+    const noneResolver = new ColorResolver();
+    noneResolver.init(noneTintSet);
+    expect(noneResolver.getCSSColor('TintOfNone')).toBe('transparent');
+    expect(noneResolver.getCSSColor('NestedTintOfNone')).toBe('transparent');
+    expect(noneResolver.getPrintColorSpec('TintOfNone')).toEqual({ kind: 'none' });
+    expect(() => noneResolver.getCSSColor('CycleA')).not.toThrow();
+
+    // P36-T07: Array-backed non-plain mixed-ink component rejected identically by core & layout-element
+    const arrComp = Object.assign([], { type: 'spot', name: 'SpotRed', tint: 50 });
+    const arrCompSet: CMYKColorSet = {
+      SpotRed: makeSpot('SpotRed'),
+      ArrMix: {
+        kind: 'mixed-ink',
+        components: [arrComp as unknown as { name: string; type: 'spot'; tint: number }],
+      },
+    };
+    const arrResolver = new ColorResolver();
+    arrResolver.init(arrCompSet);
+    expect(isSpotSwatch('ArrMix', arrCompSet)).toBe(false);
+    expect(arrResolver.isSpot('ArrMix')).toBe(false);
+    expect(arrResolver.getPrintColorSpec('ArrMix')).toEqual({ kind: 'none' });
+  });
 });

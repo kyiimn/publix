@@ -231,9 +231,9 @@ const ASCII_SPACE_BYTE = 0x20;
 
 /**
  * Validates raw 6-byte code passthrough bytes for round-trip preservation (`P1-M9`).
- * Leading/trailing padding (`0x00`/`0x20`) and Latin-1 bytes (`0x80..0xFF`) are
- * allowed for parsed codes, while control characters (`0x01..0x1F`, `0x7F`) and
- * interior NUL (`0x00`) bytes are rejected.
+ * Leading/trailing padding (`0x00`/`0x20`) and Latin-1 printable bytes (`0xA0..0xFF`)
+ * are allowed for parsed codes, while C0/DEL/C1 control characters
+ * (`0x01..0x1F`, `0x7F`, `0x80..0x9F`) and interior NUL (`0x00`) bytes are rejected.
  *
  * @param rawCode - Fixed 6-byte `.acb` color code field.
  * @returns This function does not return a value.
@@ -246,7 +246,7 @@ export const assertValidRawCodeBytes = (rawCode: Uint8Array): void => {
   while (end > start && (rawCode[end - 1] === 0x00 || rawCode[end - 1] === ASCII_SPACE_BYTE)) end -= 1;
   for (let i = start; i < end; i += 1) {
     const b = rawCode[i] as number;
-    if (b === 0x00 || (b >= 0x01 && b <= 0x1f) || b === 0x7f) {
+    if (b === 0x00 || (b >= 0x01 && b <= 0x1f) || b === 0x7f || (b >= 0x80 && b <= 0x9f)) {
       throw new AcbError(
         'INVALID_COLOR_CODE',
         `Raw color code contains forbidden control or interior NUL byte 0x${b.toString(16)} at index ${i}`,

@@ -458,14 +458,14 @@ describe('serializeAcb — validation', () => {
   });
 
   it('preserves rawCode bytes when code matches and re-encodes when code is edited (P1-M9)', () => {
-    const rawCode = new Uint8Array([0x80, 0x90, 0x41, 0x20, 0x20, 0x20]);
+    const rawCode = new Uint8Array([0xc0, 0xe9, 0x41, 0x20, 0x20, 0x20]);
     const book: AcbRgbColorBook = {
       ...baseMeta,
       colorSpace: 'RGB',
       isSpot: true,
       entries: [{
         name: 'Legacy Code',
-        code: '\u0080\u0090A',
+        code: '\u00c0\u00e9A',
         rawCode,
         channels: { r: 1, g: 2, b: 3 },
       }],
@@ -473,7 +473,7 @@ describe('serializeAcb — validation', () => {
     const parsed = parseAcb(serializeAcb(book));
     if (parsed.colorSpace !== 'RGB') throw new Error('Expected RGB book');
     expect(parsed.entries[0]?.rawCode).toEqual(rawCode);
-    expect(parsed.entries[0]?.code).toBe('\u0080\u0090A');
+    expect(parsed.entries[0]?.code).toBe('\u00c0\u00e9A');
 
     const editedBook: AcbRgbColorBook = {
       ...book,

@@ -1382,3 +1382,23 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (680 passed, 1 skipped, 0 failed)**.
 
+---
+
+## Patch 36 검증/패치 로그 — ICC O(N log N)/v4 mluc/wtpt/desc · PSD/TIFF 패리티 · Overprint 비유한 가드 (WU-P36-09~12, WU-P36-14~21, 2026-12-30)
+
+* `WU-P36-09` (`H-04`): `icc-profile.ts` — 동일 `[offset, end)` 중복 제거 + O(N log N) 정렬·스위프 부분 겹침 검출(`P36-T09`, 20,000태그 테스트 < 15 ms).
+* `WU-P36-10` (`M-04`): `icc-profile.ts` — ICC v4(`major === 4`) `desc`·`cprt`의 `mluc` 전용 강제(`P36-T10`).
+* `WU-P36-11` (`M-05`): `icc-profile.ts` — `wtpt` 태그 정확히 20바이트 강제(`P36-T11`).
+* `WU-P36-12` (`L-04`): `icc-profile.ts` — ICC v2 `desc`의 1~3바이트 `0x00` 정렬 패딩 허용(`P36-T12`).
+* `WU-P36-14` (`H-05`): `psd-tiff-spot-parser.ts` — `detectPsdTransparency`의 `layerInfoLen < 2n || layerInfoLen > totalSectionLen - lenFieldBytes` 방어(`P36-T14`).
+* `WU-P36-15` (`L-06`): `psd-tiff-spot-parser.ts` — `readPsdLayerTransparency`로 헤더 6/10바이트만 peek 후 `r.skip` 처리(`P36-T15`).
+* `WU-P36-16` (`M-06`): `psd-tiff-spot-parser.ts` — TIFF `Predictor` `1`/`2` 외 값 거부(`P36-T16`).
+* `WU-P36-17` (`M-07`): `psd-tiff-spot-parser.ts` — TIFF `PlanarConfiguration` `1`/`2` 외 값 거부(`P36-T17`).
+* `WU-P36-18` (`M-08`): `psd-tiff-spot-parser.ts` — `readTiffMetadata` `PhotometricInterpretation` 허용 목록(`0`/`1`/`5`) 검증 패리티(`P36-T18`).
+* `WU-P36-19` (`M-09`): `psd-tiff-spot-parser.ts` — `readPsdMetadata` `0×0` 치수 검증 패리티(`P36-T19`).
+* `WU-P36-20` (`M-10`, `L-05`): `psd-tiff-spot-parser.ts` — `readPsdMetadata` Grayscale+Spot 거부 및 절단 Layer 섹션 예외 패리티(`P36-T20`).
+* `WU-P36-21` (`L-07`): `overprint-gs.ts` — `profile: 'pdfx1a'`에서 `normalizeOpacity` 전 비유한 `fillOpacity`/`strokeOpacity` 조기 `RangeError` 가드(`P36-T21`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (683 passed, 1 skipped, 0 failed)**.
+

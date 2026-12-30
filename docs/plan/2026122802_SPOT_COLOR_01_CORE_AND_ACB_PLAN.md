@@ -1389,3 +1389,38 @@ pnpm --dir packages/pdf-renderer test
 * `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (170/170 tests) PASS**.
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (680 passed, 1 skipped, 0 failed)**.
+
+---
+
+## Patch 36 검증/패치 로그 — Core 심층 스냅샷 · Submodule Lab/None/MixedInk · ICC O(N log N)/v4 mluc/wtpt/desc · ACB C1 · PSD/TIFF 패리티 · Overprint (H-01~H-05, M-01~M-10, L-01~L-07, 2026-12-30)
+
+* **기준 커밋**: `publix` `2abd6369` (`packages/layout-element` 서브모듈 `612dcd1`)
+* **대상**: `packages/core/src/lib/{color-swatch-graph,layout-engine-parity.d,cross-package-ssot-parity.test,color-swatch-graph.test}.ts`, `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`, `packages/imaging/src/color/{icc-profile,icc-profile.test}.ts`, `packages/imaging/src/acb/{acb-types,acb-parser.test,acb-writer.test}.ts`, `packages/imaging/src/image/{psd-tiff-spot-parser,psd-tiff-spot-parser.test}.ts`, `packages/imaging/src/pdf/{overprint-gs,overprint-gs.test}.ts`
+
+### 적용 내역 (`WU-P36-01` ~ `WU-P36-22`)
+* `WU-P36-01` (`H-01`): `color-swatch-graph.ts` — `validateMixedInkGroups`에서 `swatches` 스냅샷 생성 및 `ink.type === 'spot'` 분기 `target` 단일 조회·방어 가드(`P36-T01`).
+* `WU-P36-02` (`M-01`): `color-swatch-graph.ts` — `snapshotPlainObject` 도입 및 `snapshotEntryRecord`의 `cmyk`/`lab`/`bookRef`/`components` 1단계 심층 스냅샷(`P36-T02`).
+* `WU-P36-03` (`L-01`): `color-swatch-graph.ts` — `isSpotEntry`의 `entry.kind` 단일 조회화(`P36-T03`).
+* `WU-P36-04` (`H-02`): `layout-element` `color-resolver.ts` — `_collectMergedMixedInkComponents`에 `comp.type !== 'spot' || typeof comp.name !== 'string'` 가드(`P36-T04`).
+* `WU-P36-05` (`H-03`): `layout-element` `color-resolver.ts` — `hasValidLab` 도입 및 `buildAlternateSpec`·`_resolveBaseRgb`의 Lab/CMYK 명시 키 복사 정규화(`P36-T05`).
+* `WU-P36-06` (`M-02`): `layout-element` `color-resolver.ts` — `_resolvesToNone` 헬퍼 추가로 `getCSSColor`에서 `[None]` 참조 tint 체인 `'transparent'` 반환 및 순환 방어(`P36-T06`, `getCSSColor` JSDoc 연결 유지).
+* `WU-P36-07` (`M-03`): `layout-element` `color-resolver.ts` — mixed-ink 컴포넌트 검사 3개 지점을 `isPlainObjectRecord(comp)`로 통일(`P36-T07`).
+* `WU-P36-08` (`L-02`): `layout-element` `color-conversion.ts` — `labD50ToSrgb` `@throws {RangeError}` JSDoc 동기화.
+* `WU-P36-09` (`H-04`): `icc-profile.ts` — 동일 `[offset, end)` 중복 제거 + O(N log N) 정렬·선형 스위프 겹침 검출(`P36-T09`, 20,000태그 테스트 < 15 ms).
+* `WU-P36-10` (`M-04`): `icc-profile.ts` — ICC v4(`major === 4`)에서 `desc`·`cprt`를 `mluc` 전용으로 강제(`P36-T10`; 기존 `허용된 ICC v4 마이너 버전을 통과시킨다` 테스트 픽스처를 유효 v4 `mluc`로 정정).
+* `WU-P36-11` (`M-05`): `icc-profile.ts` — `wtpt` 태그 존재 시 정확히 20바이트(1 XYZ 트리플) 강제(`P36-T11`; 기존 `validTwoXyz` 픽스처를 `rXYZ` 32바이트로 정정).
+* `WU-P36-12` (`L-04`): `icc-profile.ts` — ICC v2 `desc` 파서에서 `unicodeOffset`/`scriptOffset` 이후 1~3바이트 `0x00` 정렬 패딩 허용(`P36-T12`; 기존 `truncScript` 픽스처에 비-0 트레일링 바이트 지정).
+* `WU-P36-13` (`L-03`): `acb-types.ts` — `assertValidRawCodeBytes`에서 Latin-1 C1 제어 바이트(`0x80..0x9F`) 차단 및 JSDoc 갱신(`P36-T13`; 기존 `P30-T32`/`P1-M9` 픽스처를 인쇄 가능 Latin-1 `0xC0`/`0xE9`로 정정).
+* `WU-P36-14` (`H-05`): `psd-tiff-spot-parser.ts` — `detectPsdTransparency`에 `layerInfoLen < 2n || layerInfoLen > totalSectionLen - lenFieldBytes` 가드(`P36-T14`).
+* `WU-P36-15` (`L-06`): `psd-tiff-spot-parser.ts` — `readPsdLayerTransparency` 헬퍼로 헤더 6/10바이트만 peek 후 `r.skip` 처리(전체 섹션 힙 복사 제거, `P36-T15`).
+* `WU-P36-16` (`M-06`): `psd-tiff-spot-parser.ts` — TIFF `Predictor` tag 317에서 `1`/`2` 외 값 명시적 예외(`P36-T16`).
+* `WU-P36-17` (`M-07`): `psd-tiff-spot-parser.ts` — TIFF `PlanarConfiguration` tag 284에서 `1`/`2` 외 값 명시적 예외(`P36-T17`).
+* `WU-P36-18` (`M-08`): `psd-tiff-spot-parser.ts` — `readTiffMetadata`에 `PhotometricInterpretation` 허용 목록(`0`/`1`/`5`) 검증 패리티(`P36-T18`).
+* `WU-P36-19` (`M-09`): `psd-tiff-spot-parser.ts` — `readPsdMetadata`에 `width === 0 || height === 0` 검증 패리티(`P36-T19`).
+* `WU-P36-20` (`M-10`, `L-05`): `psd-tiff-spot-parser.ts` — `readPsdMetadata` Grayscale+Spot 거부 및 절단 Layer 섹션 예외 패리티(`P36-T20`).
+* `WU-P36-21` (`L-07`): `overprint-gs.ts` — `profile: 'pdfx1a'`에서 `normalizeOpacity` 전 비유한 `fillOpacity`/`strokeOpacity` 조기 `RangeError` 가드(`P36-T21`).
+
+### 검증 결과 (`WU-P36-22`)
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (174/174 tests) PASS**.
+* `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (683 passed, 1 skipped, 0 failed)**.

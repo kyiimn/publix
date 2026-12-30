@@ -1832,4 +1832,200 @@ describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
       await expect(parseTiffSpotRaster(p)).rejects.toThrow(/exceeds file size/);
     });
   });
+
+  it('guards PSD/PSB layerInfoLen=0/1, large layer section skip, TIFF Predictor/Planar/Photometric, and metadata parity (P36-T14..T20)', async () => {
+    const spotIrb = [
+      ...irbBlock(
+        0x0435,
+        displayInfoV2([{ colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 }]),
+      ),
+      ...irbBlock(0x0415, unicodeNames(['Spot1'])),
+    ];
+
+    // P36-T14: PSD with layerInfoLen = 0 followed by 0xffff must NOT detect transparency
+    const psdZeroLayerInfo = buildPsd({
+      width: 2,
+      height: 2,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: spotIrb,
+      layerMask: [0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0x00, 0x00],
+      compression: 0,
+      imageData: new Array(2 * 2 * 5).fill(0),
+    });
+    const parsedZero = parsePsdSpotRasterBytes(psdZeroLayerInfo);
+    expect(parsedZero.spots).toHaveLength(1);
+    expect(parsedZero.alphaChannels).toHaveLength(0);
+
+    // P36-T14b: PSD with layerInfoLen = 1 followed by 0xffff must NOT detect transparency
+    const psdOneLayerInfo = buildPsd({
+      width: 2,
+      height: 2,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: spotIrb,
+      layerMask: [0x00, 0x00, 0x00, 0x01, 0xff, 0xff, 0x00, 0x00],
+      compression: 0,
+      imageData: new Array(2 * 2 * 5).fill(0),
+    });
+    const parsedOne = parsePsdSpotRasterBytes(psdOneLayerInfo);
+    expect(parsedOne.spots).toHaveLength(1);
+    expect(parsedOne.alphaChannels).toHaveLength(0);
+
+    // P36-T14c: PSB (version 2) with layerInfoLen = 0n followed by 0xffff must NOT detect transparency
+    const psbLayerSection = [0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 0, 0];
+    const psbZeroLayerInfo = Uint8Array.from([
+      ...ascii('8BPS'),
+      ...be16(2),
+      0, 0, 0, 0, 0, 0,
+      ...be16(5),
+      ...be32(1),
+      ...be32(1),
+      ...be16(8),
+      ...be16(4),
+      ...be32(0),
+      ...be32(spotIrb.length), ...spotIrb,
+      0, 0, 0, 0, ...be32(psbLayerSection.length), ...psbLayerSection,
+      ...be16(0),
+      0, 0, 0, 0, 0,
+    ]);
+    const parsedPsbZero = parsePsdSpotRasterBytes(psbZeroLayerInfo);
+    expect(parsedPsbZero.spots).toHaveLength(1);
+    expect(parsedPsbZero.alphaChannels).toHaveLength(0);
+
+    // P36-T15: large layer/mask section (256 KiB) skips remainder cleanly in both parse & metadata
+    const largeLayerSection = new Array<number>(256 * 1024).fill(0);
+    const largePsd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: spotIrb,
+      layerMask: largeLayerSection,
+      compression: 0,
+      imageData: [0, 0, 0, 0, 128],
+    });
+    expect(parsePsdSpotRasterBytes(largePsd).spots).toHaveLength(1);
+    const largeMeta = await readSpotRasterMetadata(largePsd, { strict: true });
+    expect(largeMeta?.spotChannels).toHaveLength(1);
+
+    // P36-T16: unsupported TIFF Predictor (3, 99) rejected
+    for (const badPredictor of [3, 99]) {
+      const tif = buildTiff(
+        false,
+        [
+          { tag: 256, type: 3, values: [1] },
+          { tag: 257, type: 3, values: [1] },
+          { tag: 258, type: 3, values: [8] },
+          { tag: 259, type: 3, values: [1] },
+          { tag: 262, type: 3, values: [1] },
+          { tag: 277, type: 3, values: [1] },
+          { tag: 278, type: 3, values: [1] },
+          { tag: 317, type: 3, values: [badPredictor] },
+        ],
+        [0],
+      );
+      await withFixture(`bad-pred-${badPredictor}`, 'tif', tif, async (p) => {
+        await expect(parseTiffSpotRaster(p)).rejects.toThrow(/Unsupported TIFF Predictor/);
+      });
+    }
+
+    // P36-T17: unsupported TIFF PlanarConfiguration (0, 3) rejected
+    for (const badPlanar of [0, 3]) {
+      const tif = buildTiff(
+        false,
+        [
+          { tag: 256, type: 3, values: [1] },
+          { tag: 257, type: 3, values: [1] },
+          { tag: 258, type: 3, values: [8] },
+          { tag: 259, type: 3, values: [1] },
+          { tag: 262, type: 3, values: [1] },
+          { tag: 277, type: 3, values: [1] },
+          { tag: 278, type: 3, values: [1] },
+          { tag: 284, type: 3, values: [badPlanar] },
+        ],
+        [0],
+      );
+      await withFixture(`bad-planar-${badPlanar}`, 'tif', tif, async (p) => {
+        await expect(parseTiffSpotRaster(p)).rejects.toThrow(/Unsupported TIFF PlanarConfiguration/);
+      });
+    }
+
+    // P36-T18: readSpotRasterMetadata rejects RGB TIFF (Photometric=2) in strict mode
+    const rgbTiff = buildTiff(
+      false,
+      [
+        { tag: 256, type: 3, values: [1] },
+        { tag: 257, type: 3, values: [1] },
+        { tag: 258, type: 3, values: [8, 8, 8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [2] },
+        { tag: 277, type: 3, values: [3] },
+        { tag: 278, type: 3, values: [1] },
+      ],
+      [0, 0, 0],
+    );
+    await expect(readSpotRasterMetadata(rgbTiff, { strict: true })).rejects.toThrow(
+      /Unsupported TIFF PhotometricInterpretation 2/,
+    );
+    expect(await readSpotRasterMetadata(rgbTiff)).toBeNull();
+
+    // P36-T19: readSpotRasterMetadata rejects 0x0 / 0x4 / 4x0 PSD in strict mode
+    for (const [w, h] of [
+      [0, 0],
+      [0, 4],
+      [4, 0],
+    ] as const) {
+      const zeroMetaPsd = buildPsd({
+        width: w,
+        height: h,
+        channels: 1,
+        depth: 8,
+        colorMode: 1,
+        compression: 0,
+        imageData: [],
+      });
+      await expect(readSpotRasterMetadata(zeroMetaPsd, { strict: true })).rejects.toThrow(
+        /Invalid PSD dimensions/,
+      );
+      expect(await readSpotRasterMetadata(zeroMetaPsd)).toBeNull();
+    }
+
+    // P36-T20a: readSpotRasterMetadata rejects Grayscale+Spot PSD in strict mode
+    const graySpotPsd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 2,
+      depth: 8,
+      colorMode: 1,
+      irbBlocks: spotIrb,
+      compression: 0,
+      imageData: [0, 128],
+    });
+    await expect(readSpotRasterMetadata(graySpotPsd, { strict: true })).rejects.toThrow(
+      /Grayscale PSD with spot channels is not supported/,
+    );
+    expect(await readSpotRasterMetadata(graySpotPsd)).toBeNull();
+
+    // P36-T20b: readSpotRasterMetadata rejects truncated PSD layer section in strict mode
+    const truncLayerPsd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 4,
+      compression: 0,
+      imageData: [0, 0, 0, 0],
+    });
+    // Overwrite PSD layer/mask length (offset: 26 + 4 + 4 = 34) with 99999
+    const tv = new DataView(truncLayerPsd.buffer);
+    tv.setUint32(34, 99999, false);
+    await expect(readSpotRasterMetadata(truncLayerPsd, { strict: true })).rejects.toThrow(
+      /exceeds file/,
+    );
+    expect(await readSpotRasterMetadata(truncLayerPsd)).toBeNull();
+  });
 });

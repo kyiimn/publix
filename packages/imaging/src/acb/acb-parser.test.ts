@@ -406,12 +406,12 @@ describe('parseAcb — error codes', () => {
     }
   });
 
-  it('rejects control bytes and interior NUL in parsed 6-byte color codes while keeping padding/Latin-1 (P30-T32, T33)', () => {
+  it('rejects control bytes and interior NUL in parsed 6-byte color codes while keeping padding/Latin-1 (P30-T32, T33, P36-T13)', () => {
     const validLatin1 = buildAcbBytes({
       colorSpaceCode: 2,
       pageSize: 1,
       pageSelectorOffset: 0,
-      records: [{ name: 'Latin', codeBytes: [0x00, 0x80, 0x90, 0x41, 0x20, 0x20], channels: [1, 2, 3, 4] }],
+      records: [{ name: 'Latin', codeBytes: [0x00, 0xc0, 0xe9, 0x41, 0x20, 0x20], channels: [1, 2, 3, 4] }],
     });
     expect(() => parseAcb(validLatin1)).not.toThrow();
 
@@ -419,6 +419,8 @@ describe('parseAcb — error codes', () => {
       [0x41, 0x00, 0x42, 0x20, 0x20, 0x20],
       [0x41, 0x07, 0x20, 0x20, 0x20, 0x20],
       [0x41, 0x7f, 0x20, 0x20, 0x20, 0x20],
+      [0x41, 0x80, 0x20, 0x20, 0x20, 0x20],
+      [0x41, 0x85, 0x20, 0x20, 0x20, 0x20],
     ]) {
       const bad = buildAcbBytes({
         colorSpaceCode: 2,

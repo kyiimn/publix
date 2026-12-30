@@ -56,6 +56,15 @@ export const MAX_MIXED_INK_GROUP_COMBINATIONS = 4096;
 const normalizeSpotPlateKey = (name: string): string =>
   name.normalize('NFC').trim().toLowerCase();
 
+const snapshotPlainObject = (value: unknown): unknown => {
+  if (!isPlainObjectRecord(value)) return value;
+  const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of Object.keys(value)) {
+    copy[key] = value[key];
+  }
+  return copy;
+};
+
 const snapshotEntryRecord = (
   record: Record<string, unknown>,
   preReadKind: unknown,
@@ -67,7 +76,14 @@ const snapshotEntryRecord = (
   }
   for (const key of Object.keys(record)) {
     if (key === 'kind') continue;
-    out[key] = record[key];
+    const value = record[key];
+    if (key === 'cmyk' || key === 'lab' || key === 'bookRef') {
+      out[key] = snapshotPlainObject(value);
+    } else if (key === 'components' && Array.isArray(value)) {
+      out[key] = value.map((item) => snapshotPlainObject(item));
+    } else {
+      out[key] = value;
+    }
   }
   return out;
 };
@@ -1183,7 +1199,24 @@ export const validateMixedInkGroups = (
     ];
   }
   if (groups.length === 0) return [];
-  const safeSwatches: CMYKColorSet = isPlainObjectRecord(swatches) ? swatches : {};
+  const snapshotSwatches: CMYKColorSet = Object.create(null) as CMYKColorSet;
+  if (isPlainObjectRecord(swatches)) {
+    for (const key of Object.keys(swatches)) {
+      if (FORBIDDEN_SWATCH_KEYS.has(key)) continue;
+      const entry: unknown = (swatches as Record<string, unknown>)[key];
+      if (isPlainObjectRecord(entry)) {
+        const hasKindProp = 'kind' in entry;
+        const entryKind: unknown = hasKindProp ? entry.kind : undefined;
+        snapshotSwatches[key] = snapshotEntryRecord(
+          entry,
+          entryKind,
+          hasKindProp,
+        ) as unknown as ColorSwatchEntry;
+      } else if (entry !== undefined) {
+        snapshotSwatches[key] = entry as ColorSwatchEntry;
+      }
+    }
+  }
   const issues: SwatchGraphIssue[] = [];
   const seenIds = new Set<string>();
 
@@ -1275,7 +1308,15 @@ export const validateMixedInkGroups = (
           );
         }
       } else if (ink.type === 'spot') {
-        if (!isValidMixedInkSpotComponent(safeSwatches, inkName)) {
+        const target = isAllowedSpotLookupKey(inkName)
+          ? getOwnSwatch(snapshotSwatches, inkName)
+          : undefined;
+        if (
+          !isValidMixedInkSpotComponent(snapshotSwatches, inkName) ||
+          !isPlainObjectRecord(target) ||
+          isLegacyCmykColor(target) ||
+          target.kind !== 'base'
+        ) {
           pushIssue(
             issues,
             'invalid-mixed-ink-group',
@@ -1285,14 +1326,14 @@ export const validateMixedInkGroups = (
           );
         } else {
           hasSpotInk = true;
-          const target = safeSwatches[inkName] as BaseColorSwatch;
-          const resolvedSpotName = normalizeSpotPlateKey(target.spotName ?? inkName);
+          const rawSpotName = typeof target.spotName === 'string' ? target.spotName : inkName;
+          const resolvedSpotName = normalizeSpotPlateKey(rawSpotName);
           if (seenSpotNames.has(resolvedSpotName)) {
             pushIssue(
               issues,
               'duplicate-mixed-ink-spot-name',
               groupName || groupId,
-              `Duplicate resolved spot colorant "${target.spotName ?? inkName}" in mixed ink group`,
+              `Duplicate resolved spot colorant "${rawSpotName}" in mixed ink group`,
               inkName,
             );
           } else {
@@ -1377,22 +1418,25 @@ const isSpotEntry = (
   set: CMYKColorSet,
   swatchName: string,
 ): boolean => {
-  if (isLegacyCmykColor(entry)) return false;
   if (!isPlainObjectRecord(entry)) return false;
-  switch (entry.kind) {
+  const kind = (entry as { kind?: unknown }).kind;
+  if (kind === undefined) return false;
+  switch (kind) {
     case 'base': {
-      const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : swatchName;
+      const baseEntry = entry as unknown as BaseColorSwatch;
+      const effectiveSpotName = baseEntry.spotName !== undefined ? baseEntry.spotName : swatchName;
       return (
-        entry.colorType === 'spot' &&
-        entry.systemRole === undefined &&
+        baseEntry.colorType === 'spot' &&
+        baseEntry.systemRole === undefined &&
         typeof effectiveSpotName === 'string' &&
         isValidSpotPlateName(effectiveSpotName)
       );
     }
-    case 'mixed-ink':
+    case 'mixed-ink': {
+      const mixedEntry = entry as unknown as MixedInkColorSwatch;
       return (
-        Array.isArray(entry.components) &&
-        entry.components.some(
+        Array.isArray(mixedEntry.components) &&
+        mixedEntry.components.some(
           (component) =>
             isPlainObjectRecord(component) &&
             component.type === 'spot' &&
@@ -1400,8 +1444,10 @@ const isSpotEntry = (
             isValidMixedInkSpotComponent(set, component.name),
         )
       );
+    }
     case 'tint': {
-      const parentName = entry.parentName;
+      const tintEntry = entry as unknown as TintColorSwatch;
+      const parentName = tintEntry.parentName;
       if (!isAllowedSpotLookupKey(parentName)) {
         return false;
       }

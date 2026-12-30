@@ -952,3 +952,17 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/color-resolver.ts`: `resolveEffectiveSpotName`(7개 지점 `spotName: null` 폴백 제거), `normalizeSpotPlateKey`(NFC 병합 키 2곳), `tryNormalizeSwatchEntry`(`isValidMixedInkSpotComponent`·`_resolveEntry` `RangeError` 비던짐 복원).
   * `src/engine/color-conversion.ts`: `opacityToHex` 비유한 입력 `'00'` 가드.
 * **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P35-T01`~`P35-T04` 포함) **14/14 PASS**.
+
+---
+
+## Patch 36 검증/패치 로그 — MixedInk 타입/plain 가드 · `hasValidLab` · `[None]` tint 체인 · JSDoc 동기화 (WU-P36-04~08, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`:
+    * `WU-P36-04` (`H-02`): `_collectMergedMixedInkComponents`에 `comp.type !== "spot" || typeof comp.name !== "string"` 가드 추가.
+    * `WU-P36-05` (`H-03`): `hasValidLab` 도입(`l ∈ [0,100], a/b ∈ [-128,127]`, 유한수) 및 `buildAlternateSpec`·`_resolveBaseRgb`의 명시 키 복사 정규화.
+    * `WU-P36-06` (`M-02`): `_resolvesToNone` 헬퍼 추가로 `getCSSColor`에서 `[None]` 참조 tint 체인 `'transparent'` 반환(순환 방어 포함, JSDoc 유지).
+    * `WU-P36-07` (`M-03`): mixed-ink 컴포넌트 검사 3개 지점을 `isPlainObjectRecord(comp)`로 통일.
+  * `src/engine/color-conversion.ts`:
+    * `WU-P36-08` (`L-02`): `labD50ToSrgb` `@throws {RangeError}` JSDoc 동기화.
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P36-T04`~`P36-T07` 포함) **15/15 PASS**.

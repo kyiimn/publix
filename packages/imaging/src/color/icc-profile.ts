@@ -209,8 +209,9 @@ const RGB_MATRIX_TAGS = ['rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'] as cons
 // In ICC specs (ISO 15076-1), lut8Type is encoded as 'mft1' and lut16Type as 'mft2'.
 const ALLOWED_A2B_LUT_TYPES = new Set(['mft1', 'mft2', 'mAB ']);
 const ALLOWED_B2A_LUT_TYPES = new Set(['mft1', 'mft2', 'mBA ']);
-const ALLOWED_TEXT_DESC_TYPES = new Set(['desc', 'mluc']);
-const ALLOWED_TEXT_TYPES = new Set(['text', 'mluc']);
+const ALLOWED_TEXT_DESC_TYPES_V2 = new Set(['desc', 'mluc']);
+const ALLOWED_TEXT_TYPES_V2 = new Set(['text', 'mluc']);
+const ALLOWED_MLUC_ONLY_TYPES = new Set(['mluc']);
 const ALLOWED_TRC_TYPES = new Set(['curv', 'para']);
 const ALLOWED_XYZ_TYPES = new Set(['XYZ ']);
 const ALLOWED_NCL2_TYPES = new Set(['ncl2']);
@@ -395,18 +396,27 @@ export const inspectIccProfile = (
     tags.set(signature, { offset, length });
   }
 
-  const uniqueTagRanges: Array<{ signature: string; offset: number; end: number }> = [];
+  // Deduplicate identical [offset, end) ranges (ISO 15076-1 §7.3.1 allows shared identical tags),
+  // then sort-and-sweep in O(N log N) to detect any partial/contained overlap without O(N^2) DoS.
+  const dedupedByRange = new Map<string, { signature: string; offset: number; end: number }>();
   for (const [signature, range] of tags.entries()) {
     const end = range.offset + range.length;
-    for (const existing of uniqueTagRanges) {
-      const identical = existing.offset === range.offset && existing.end === end;
-      if (!identical && existing.offset < end && range.offset < existing.end) {
-        throw new Error(
-          `ICC profile tags "${existing.signature}" [${existing.offset}, ${existing.end}) and "${signature}" [${range.offset}, ${end}) partially overlap (ISO 15076-1 §7.3.1)`,
-        );
-      }
+    const key = `${range.offset}:${end}`;
+    if (!dedupedByRange.has(key)) {
+      dedupedByRange.set(key, { signature, offset: range.offset, end });
     }
-    uniqueTagRanges.push({ signature, offset: range.offset, end });
+  }
+  const sortedRanges = Array.from(dedupedByRange.values()).sort(
+    (a, b) => a.offset - b.offset || a.end - b.end,
+  );
+  for (let i = 1; i < sortedRanges.length; i += 1) {
+    const prev = sortedRanges[i - 1]!;
+    const curr = sortedRanges[i]!;
+    if (curr.offset < prev.end) {
+      throw new Error(
+        `ICC profile tags "${prev.signature}" [${prev.offset}, ${prev.end}) and "${curr.signature}" [${curr.offset}, ${curr.end}) partially overlap (ISO 15076-1 §7.3.1)`,
+      );
+    }
   }
 
   const hasAnyTag = (names: readonly string[]): boolean =>
@@ -580,7 +590,17 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) exceeds tag length ${tag.length}`,
         );
       }
-      if (tag.length > unicodeOffset) {
+      const isZeroAlignmentPad = (startOffset: number): boolean => {
+        const trailing = tag.length - startOffset;
+        return (
+          trailing > 0 &&
+          trailing < 4 &&
+          bytes
+            .subarray(tag.offset + startOffset, tag.offset + tag.length)
+            .every((b) => b === 0)
+        );
+      };
+      if (tag.length > unicodeOffset && !isZeroAlignmentPad(unicodeOffset)) {
         if (tag.length < unicodeOffset + 8) {
           throw new Error(
             `ICC profile tag ${tagName} (desc) has truncated Unicode header (${tag.length - unicodeOffset} trailing bytes)`,
@@ -593,7 +613,7 @@ export const inspectIccProfile = (
             `ICC profile tag ${tagName} (desc) unicodeCount (${unicodeCount}) exceeds tag length ${tag.length}`,
           );
         }
-        if (tag.length > scriptOffset) {
+        if (tag.length > scriptOffset && !isZeroAlignmentPad(scriptOffset)) {
           if (tag.length < scriptOffset + 3) {
             throw new Error(
               `ICC profile tag ${tagName} (desc) has truncated ScriptCode header (${tag.length - scriptOffset} trailing bytes)`,
@@ -728,9 +748,17 @@ export const inspectIccProfile = (
       throw new Error(`ICC profile is missing required tag ${required}`);
     }
   }
-  assertTagType('desc', ALLOWED_TEXT_DESC_TYPES, ICC_DESC_MIN_BYTES);
+  const descTypes = major === ICC_MAJOR_V4 ? ALLOWED_MLUC_ONLY_TYPES : ALLOWED_TEXT_DESC_TYPES_V2;
+  const cprtTypes = major === ICC_MAJOR_V4 ? ALLOWED_MLUC_ONLY_TYPES : ALLOWED_TEXT_TYPES_V2;
+  assertTagType('desc', descTypes, major === ICC_MAJOR_V4 ? ICC_MLUC_MIN_BYTES : ICC_DESC_MIN_BYTES);
   assertTagType('wtpt', ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
-  assertTagType('cprt', ALLOWED_TEXT_TYPES, ICC_CPRT_TEXT_MIN_BYTES);
+  const wtptTag = tags.get('wtpt');
+  if (wtptTag !== undefined && wtptTag.length !== ICC_XYZ_MIN_BYTES) {
+    throw new Error(
+      `ICC profile tag wtpt (XYZ ) length ${wtptTag.length} must be exactly ${ICC_XYZ_MIN_BYTES} bytes (1 XYZ triple, ISO 15076-1 §9.2.28)`,
+    );
+  }
+  assertTagType('cprt', cprtTypes, major === ICC_MAJOR_V4 ? ICC_MLUC_MIN_BYTES : ICC_CPRT_TEXT_MIN_BYTES);
 
   // Validate type signatures and minimum lengths for any present *XYZ / *TRC / ncl2 tags.
   for (const tagName of tags.keys()) {

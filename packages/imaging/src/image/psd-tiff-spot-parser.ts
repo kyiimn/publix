@@ -1505,17 +1505,52 @@ const classifyExtraChannels = (
  * @returns True when the layer count is negative.
  * @throws This function does not throw.
  */
-const detectPsdTransparency = (section: Uint8Array, version: 1 | 2): boolean => {
-  const headerBytes = version === 2 ? 10 : 6;
-  if (section.length < headerBytes) return false;
-  const r = new BinaryReader(section, false);
-  if (version === 2) {
-    const big = r.u64('PSB layer info length');
-    if (big > BigInt(Number.MAX_SAFE_INTEGER)) return false;
-  } else {
-    r.u32('layer info length');
+const detectPsdTransparency = (
+  headerPrefix: Uint8Array,
+  version: 1 | 2,
+  totalSectionLen: bigint = BigInt(headerPrefix.length),
+): boolean => {
+  const lenFieldBytes = version === 2 ? 8 : 4;
+  const headerBytes = lenFieldBytes + 2;
+  if (headerPrefix.length < headerBytes || totalSectionLen < BigInt(headerBytes)) {
+    return false;
+  }
+  const r = new BinaryReader(headerPrefix, false);
+  const layerInfoLen =
+    version === 2 ? r.u64('PSB layer info length') : BigInt(r.u32('layer info length'));
+  if (layerInfoLen < 2n || layerInfoLen > totalSectionLen - BigInt(lenFieldBytes)) {
+    return false;
   }
   return r.i16('layer count') < 0;
+};
+
+/**
+ * Reads the PSD/PSB Layer and Mask Information length prefix, peeks only the
+ * 6- or 10-byte transparency header, and skips the remainder without copying
+ * the full section onto the heap.
+ *
+ * @param r - Reader positioned at the layer/mask length field.
+ * @param version - PSD version (1 or 2).
+ * @returns True when the layer count is negative.
+ * @throws {Error} When the declared section length exceeds the remaining bytes.
+ */
+const readPsdLayerTransparency = (r: BinaryReader, version: 1 | 2): boolean => {
+  const lenFieldBytes = version === 2 ? 8 : 4;
+  const layerLenRaw =
+    version === 2 ? r.u64('PSB layer/mask length') : BigInt(r.u32('PSD layer/mask length'));
+  if (layerLenRaw === 0n) return false;
+  if (layerLenRaw > BigInt(r.available())) {
+    throw new Error(`PSD layer/mask section length ${layerLenRaw} exceeds file`);
+  }
+  const headerBytes = lenFieldBytes + 2;
+  const peekLen = Number(layerLenRaw < BigInt(headerBytes) ? layerLenRaw : BigInt(headerBytes));
+  const headerPrefix = r.bytes(peekLen, 'PSD layer/mask header');
+  const hasTransparency = detectPsdTransparency(headerPrefix, version, layerLenRaw);
+  const remaining = Number(layerLenRaw) - peekLen;
+  if (remaining > 0) {
+    r.skip(remaining, 'PSD layer/mask remainder');
+  }
+  return hasTransparency;
 };
 
 /**
@@ -1775,15 +1810,7 @@ export const parsePsdSpotRasterBytes = (
     rawDuotoneInks !== undefined ? applyAlternateDuotoneColors(rawDuotoneInks, irb) : undefined;
 
   // Layer and mask information (to detect merged transparency).
-  const layerLenRaw = version === 2 ? r.u64('PSB layer/mask length') : BigInt(r.u32('PSD layer/mask length'));
-  let hasTransparency = false;
-  if (layerLenRaw > 0n) {
-    if (layerLenRaw > BigInt(r.available())) {
-      throw new Error(`PSD layer/mask section length ${layerLenRaw} exceeds file`);
-    }
-    const layerBytes = r.bytes(Number(layerLenRaw), 'layer/mask data');
-    hasTransparency = detectPsdTransparency(layerBytes, version);
-  }
+  const hasTransparency = readPsdLayerTransparency(r, version);
 
   // Image data.
   const compression = r.u16('PSD compression');
@@ -2132,7 +2159,13 @@ export const parseTiffSpotRasterBytes = async (
   const compression = getScalar(ifd, TIFF_TAG.COMPRESSION, TIFF_COMPRESSION.NONE);
   const photometric = getScalar(ifd, TIFF_TAG.PHOTOMETRIC, TIFF_PHOTOMETRIC.BLACK_IS_ZERO);
   const planar = getScalar(ifd, TIFF_TAG.PLANAR_CONFIGURATION, 1);
+  if (planar !== 1 && planar !== 2) {
+    throw new Error(`Unsupported TIFF PlanarConfiguration ${planar} (only 1 and 2 are supported)`);
+  }
   const predictor = getScalar(ifd, TIFF_TAG.PREDICTOR, 1);
+  if (predictor !== 1 && predictor !== 2) {
+    throw new Error(`Unsupported TIFF Predictor ${predictor} (only 1 and 2 are supported)`);
+  }
   const rowsPerStrip = getScalar(ifd, TIFF_TAG.ROWS_PER_STRIP, height);
   const inkSet = getScalar(ifd, TIFF_TAG.INK_SET, 1);
   const inkNamesValue = ifd.get(TIFF_TAG.INK_NAMES);
@@ -2600,8 +2633,11 @@ const readPsdMetadata = (
     }
     r.skip(6, 'PSD reserved');
     const channelCount = r.u16('PSD channel count');
-    r.u32('PSD height');
-    r.u32('PSD width');
+    const height = r.u32('PSD height');
+    const width = r.u32('PSD width');
+    if (width === 0 || height === 0) {
+      throw new Error(`Invalid PSD dimensions ${width}x${height}`);
+    }
     const depthRaw = r.u16('PSD depth');
     const colorMode = r.u16('PSD colour mode');
     const colorModeDataLen = r.u32('PSD colour mode data length');
@@ -2617,10 +2653,7 @@ const readPsdMetadata = (
     let hasTransparency = false;
     const layerLengthBytes = versionRaw === 2 ? 8 : 4;
     if (r.available() >= layerLengthBytes) {
-      const layerSectionLen = versionRaw === 2 ? Number(r.u64('PSB layer section length')) : r.u32('PSD layer section length');
-      if (Number.isSafeInteger(layerSectionLen) && layerSectionLen > 0 && layerSectionLen <= r.available()) {
-        hasTransparency = detectPsdTransparency(r.bytes(layerSectionLen, 'PSD layer section'), versionRaw);
-      }
+      hasTransparency = readPsdLayerTransparency(r, versionRaw);
     }
 
     if (isDuotone) {
@@ -2655,6 +2688,9 @@ const readPsdMetadata = (
           colorChannels,
           assumeSrgbForUntaggedRgb,
         );
+        if (colorMode === PSD_COLOR_MODE.GRAYSCALE && classification.spots.length > 0) {
+          throw new Error('Grayscale PSD with spot channels is not supported');
+        }
         spotChannels = toPlacedSpotInkInfo(
           classification.spots.map((s) => ({
             spotName: s.spotName,
@@ -2710,6 +2746,13 @@ const readTiffMetadata = (
     const ifd = parseTiffIfd(file, ifdOffset);
 
     const photometric = getScalar(ifd, TIFF_TAG.PHOTOMETRIC, TIFF_PHOTOMETRIC.BLACK_IS_ZERO);
+    if (
+      photometric !== TIFF_PHOTOMETRIC.WHITE_IS_ZERO &&
+      photometric !== TIFF_PHOTOMETRIC.BLACK_IS_ZERO &&
+      photometric !== TIFF_PHOTOMETRIC.SEPARATED
+    ) {
+      throw new Error(`Unsupported TIFF PhotometricInterpretation ${photometric}`);
+    }
     const samplesPerPixel = getScalar(ifd, TIFF_TAG.SAMPLES_PER_PIXEL, 1);
     const bitsPerSampleArr = getArray(ifd, TIFF_TAG.BITS_PER_SAMPLE);
     const bpc = bitsPerSampleArr[0] ?? 8;

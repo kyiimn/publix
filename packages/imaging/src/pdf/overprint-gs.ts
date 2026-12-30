@@ -142,7 +142,7 @@ const buildCacheKey = (state: NormalizedExtGState): string => {
  * @param page - Target PDF page.
  * @param options - Graphics-state parameters.
  * @returns `gs` operator or `null`.
- * @throws {RangeError} When `profile` is `'pdfx1a'` and `fillOpacity`/`strokeOpacity` is `< 1`.
+ * @throws {RangeError} When `profile` is `'pdfx1a'` and `fillOpacity`/`strokeOpacity` is `< 1` or non-finite.
  *
  * @example
  * ```ts
@@ -158,6 +158,19 @@ export const buildOverprintGraphicsStateOperator = (
   page: PDFPage,
   options: OverprintGraphicsStateOptions = {},
 ): PDFOperator | null => {
+  if (options.profile === 'pdfx1a') {
+    if (options.fillOpacity !== undefined && !Number.isFinite(options.fillOpacity)) {
+      throw new RangeError(
+        `PDF/X-1a requires finite fillOpacity, got ${String(options.fillOpacity)}`,
+      );
+    }
+    if (options.strokeOpacity !== undefined && !Number.isFinite(options.strokeOpacity)) {
+      throw new RangeError(
+        `PDF/X-1a requires finite strokeOpacity, got ${String(options.strokeOpacity)}`,
+      );
+    }
+  }
+
   const ca = normalizeOpacity(options.fillOpacity);
   const CA = normalizeOpacity(options.strokeOpacity ?? options.fillOpacity);
 

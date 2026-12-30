@@ -9,6 +9,7 @@ declare module '@layout-engine/color-resolver.js' {
   export class ColorResolver {
     init(colorSet: Record<string, unknown>): void;
     isSpot(name: string): boolean;
+    getCSSColor(name: string, tint?: number): string;
     getPrintColorSpec(name: string, options?: Record<string, unknown>): { kind: string };
   }
   export const combineSubtractiveTintPercent: (
