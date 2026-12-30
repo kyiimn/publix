@@ -292,6 +292,89 @@ const isAllowedVersion = (
 };
 
 /**
+ * Validates an ICC `multiLocalizedUnicodeType` (`mluc`) element per ISO 15076-1 §10.13
+ * and returns its maximum referenced byte offset (relative to `baseOffset`).
+ */
+const validateMlucElement = (
+  view: DataView,
+  baseOffset: number,
+  maxLength: number,
+  label: string,
+): number => {
+  if (maxLength < ICC_MLUC_MIN_BYTES) {
+    throw new Error(`${label} (mluc) is truncated (${maxLength} < ${ICC_MLUC_MIN_BYTES} bytes)`);
+  }
+  const recordCount = view.getUint32(baseOffset + 8, false);
+  const recordSize = view.getUint32(baseOffset + 12, false);
+  if (recordCount === 0) {
+    throw new Error(`${label} (mluc) must contain at least one record (ISO 15076-1 §10.13)`);
+  }
+  if (recordSize !== 12) {
+    throw new Error(`${label} (mluc) recordSize ${recordSize} must be 12`);
+  }
+  const recordsEnd = 16 + recordCount * recordSize;
+  if (!Number.isSafeInteger(recordsEnd) || recordsEnd > maxLength) {
+    throw new Error(`${label} (mluc) record table (${recordsEnd}) exceeds tag length ${maxLength}`);
+  }
+  const seenLocales = new Set<number>();
+  const stringRangesByKey = new Map<string, { start: number; end: number; record: number }>();
+  let maxEnd = recordsEnd;
+  for (let r = 0; r < recordCount; r += 1) {
+    const recOff = baseOffset + 16 + r * recordSize;
+    const localeKey = view.getUint32(recOff, false);
+    if (seenLocales.has(localeKey)) {
+      throw new Error(
+        `${label} (mluc) contains duplicate locale 0x${localeKey.toString(16).padStart(8, '0')} (ISO 15076-1 §10.13)`,
+      );
+    }
+    seenLocales.add(localeKey);
+    const strLen = view.getUint32(recOff + 4, false);
+    const strOffset = view.getUint32(recOff + 8, false);
+    if (strLen % 2 !== 0) {
+      throw new Error(
+        `${label} (mluc) record ${r} string length ${strLen} must be even (UTF-16BE, ISO 15076-1 §10.13)`,
+      );
+    }
+    if (strLen > 0 && strOffset % 2 !== 0) {
+      throw new Error(
+        `${label} (mluc) record ${r} string offset ${strOffset} must be 2-byte aligned (UTF-16BE, ISO 15076-1 §10.13)`,
+      );
+    }
+    if (strOffset < recordsEnd) {
+      throw new Error(
+        `${label} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
+      );
+    }
+    if (!Number.isSafeInteger(strOffset + strLen) || strOffset + strLen > maxLength) {
+      throw new Error(
+        `${label} (mluc) record ${r} string [${strOffset}, ${strOffset + strLen}) exceeds tag length ${maxLength}`,
+      );
+    }
+    if (strLen > 0) {
+      const end = strOffset + strLen;
+      if (end > maxEnd) maxEnd = end;
+      const key = `${strOffset}:${end}`;
+      if (!stringRangesByKey.has(key)) {
+        stringRangesByKey.set(key, { start: strOffset, end, record: r });
+      }
+    }
+  }
+  const sortedStrRanges = Array.from(stringRangesByKey.values()).sort(
+    (a, b) => a.start - b.start || a.end - b.end,
+  );
+  for (let i = 1; i < sortedStrRanges.length; i += 1) {
+    const prev = sortedStrRanges[i - 1]!;
+    const curr = sortedStrRanges[i]!;
+    if (curr.start < prev.end) {
+      throw new Error(
+        `${label} (mluc) string ranges [${prev.start}, ${prev.end}) and [${curr.start}, ${curr.end}) partially overlap (ISO 15076-1 §10.13)`,
+      );
+    }
+  }
+  return maxEnd;
+};
+
+/**
  * Parses the ICC header and tag table, verifying structure, allowed version,
  * PCS, duplicate tags, tag type signatures, and required output-profile tags
  * for CMYK `prtr` profiles.
@@ -715,75 +798,7 @@ export const inspectIccProfile = (
         );
       }
     } else if (typeSig === 'mluc') {
-      const recordCount = view.getUint32(tag.offset + 8, false);
-      const recordSize = view.getUint32(tag.offset + 12, false);
-      if (recordCount === 0) {
-        throw new Error(
-          `ICC profile tag ${tagName} (mluc) must contain at least one record (ISO 15076-1 §10.13)`,
-        );
-      }
-      if (recordSize !== 12) {
-        throw new Error(`ICC profile tag ${tagName} (mluc) recordSize ${recordSize} must be 12`);
-      }
-      const recordsEnd = 16 + recordCount * recordSize;
-      if (!Number.isSafeInteger(recordsEnd) || recordsEnd > tag.length) {
-        throw new Error(
-          `ICC profile tag ${tagName} (mluc) record table (${recordsEnd}) exceeds tag length ${tag.length}`,
-        );
-      }
-      const seenLocales = new Set<number>();
-      const stringRangesByKey = new Map<string, { start: number; end: number; record: number }>();
-      for (let r = 0; r < recordCount; r += 1) {
-        const recOff = tag.offset + 16 + r * recordSize;
-        const localeKey = view.getUint32(recOff, false);
-        if (seenLocales.has(localeKey)) {
-          throw new Error(
-            `ICC profile tag ${tagName} (mluc) contains duplicate locale 0x${localeKey.toString(16).padStart(8, '0')} (ISO 15076-1 §10.13)`,
-          );
-        }
-        seenLocales.add(localeKey);
-        const strLen = view.getUint32(recOff + 4, false);
-        const strOffset = view.getUint32(recOff + 8, false);
-        if (strLen % 2 !== 0) {
-          throw new Error(
-            `ICC profile tag ${tagName} (mluc) record ${r} string length ${strLen} must be even (UTF-16BE, ISO 15076-1 §10.13)`,
-          );
-        }
-        if (strLen > 0 && strOffset % 2 !== 0) {
-          throw new Error(
-            `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} must be 2-byte aligned (UTF-16BE, ISO 15076-1 §10.13)`,
-          );
-        }
-        if (strOffset < recordsEnd) {
-          throw new Error(
-            `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
-          );
-        }
-        if (!Number.isSafeInteger(strOffset + strLen) || strOffset + strLen > tag.length) {
-          throw new Error(
-            `ICC profile tag ${tagName} (mluc) record ${r} string [${strOffset}, ${strOffset + strLen}) exceeds tag length ${tag.length}`,
-          );
-        }
-        if (strLen > 0) {
-          const end = strOffset + strLen;
-          const key = `${strOffset}:${end}`;
-          if (!stringRangesByKey.has(key)) {
-            stringRangesByKey.set(key, { start: strOffset, end, record: r });
-          }
-        }
-      }
-      const sortedStrRanges = Array.from(stringRangesByKey.values()).sort(
-        (a, b) => a.start - b.start || a.end - b.end,
-      );
-      for (let i = 1; i < sortedStrRanges.length; i += 1) {
-        const prev = sortedStrRanges[i - 1]!;
-        const curr = sortedStrRanges[i]!;
-        if (curr.start < prev.end) {
-          throw new Error(
-            `ICC profile tag ${tagName} (mluc) string ranges [${prev.start}, ${prev.end}) and [${curr.start}, ${curr.end}) partially overlap (ISO 15076-1 §10.13)`,
-          );
-        }
-      }
+      validateMlucElement(view, tag.offset, tag.length, `ICC profile tag ${tagName}`);
     } else if (typeSig === 'mft1') {
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;
@@ -854,12 +869,20 @@ const validatePseqTag = (
   offset: number,
   length: number,
   major: number,
+  deviceClass: string,
 ): void => {
   if (length < ICC_PSEQ_MIN_BYTES || offset + ICC_PSEQ_MIN_BYTES > bytes.byteLength) {
     throw new Error(`ICC profile tag pseq is truncated (${length} < ${ICC_PSEQ_MIN_BYTES} bytes)`);
   }
   const count = view.getUint32(offset + 8, false);
-  if (count === 0) return;
+  if (count === 0) {
+    if (deviceClass === 'link') {
+      throw new Error(
+        'ICC DeviceLink profile tag pseq must contain at least one profile description (ISO 15076-1 §8.7)',
+      );
+    }
+    return;
+  }
   if (count > Math.floor((length - ICC_PSEQ_MIN_BYTES) / 20)) {
     throw new Error(
       `ICC profile tag pseq count ${count} exceeds tag length ${length} (ISO 15076-1 §10.17)`,
@@ -867,7 +890,7 @@ const validatePseqTag = (
   }
   const end = offset + length;
   let cursor = offset + ICC_PSEQ_MIN_BYTES;
-  const readEmbeddedTextDesc = (label: string): void => {
+  const readEmbeddedTextDesc = (label: string, nextKind: 'mluc' | 'entry' | 'end'): void => {
     if (cursor + 8 > end) {
       throw new Error(`ICC profile tag pseq ${label} is truncated at offset ${cursor - offset}`);
     }
@@ -878,29 +901,40 @@ const validatePseqTag = (
           `ICC profile tag pseq ${label} has invalid type signature "${subSig}" (expected "mluc" for v4)`,
         );
       }
-      if (cursor + ICC_MLUC_MIN_BYTES > end) {
-        throw new Error(`ICC profile tag pseq ${label} (mluc) is truncated`);
-      }
-      const recordCount = view.getUint32(cursor + 8, false);
-      const recordSize = view.getUint32(cursor + 12, false);
-      if (recordSize !== 12) {
-        throw new Error(`ICC profile tag pseq ${label} (mluc) recordSize ${recordSize} must be 12`);
-      }
-      const recordsEnd = 16 + recordCount * recordSize;
-      if (!Number.isSafeInteger(recordsEnd) || cursor + recordsEnd > end) {
-        throw new Error(`ICC profile tag pseq ${label} (mluc) record table exceeds tag length`);
-      }
-      let maxEnd = recordsEnd;
-      for (let r = 0; r < recordCount; r += 1) {
-        const recOff = cursor + 16 + r * recordSize;
-        const strLen = view.getUint32(recOff + 4, false);
-        const strOff = view.getUint32(recOff + 8, false);
-        if (strOff < recordsEnd || !Number.isSafeInteger(strOff + strLen) || cursor + strOff + strLen > end) {
-          throw new Error(`ICC profile tag pseq ${label} (mluc) record ${r} string exceeds tag length`);
+      const maxEnd = validateMlucElement(view, cursor, end - cursor, `ICC profile tag pseq ${label}`);
+      const unpadded = cursor + maxEnd;
+      const padded = cursor + ((maxEnd + 3) & ~3);
+      if (padded === unpadded) {
+        cursor = unpadded;
+      } else if (nextKind === 'end') {
+        cursor = Math.min(padded, end);
+      } else if (nextKind === 'mluc') {
+        if (unpadded + 4 <= end && readSignature(bytes, unpadded) === 'mluc') {
+          cursor = unpadded;
+        } else if (
+          padded + 4 <= end &&
+          bytes[unpadded] === 0 &&
+          bytes[unpadded + 1] === 0 &&
+          readSignature(bytes, padded) === 'mluc'
+        ) {
+          cursor = padded;
+        } else {
+          cursor = unpadded;
         }
-        if (strOff + strLen > maxEnd) maxEnd = strOff + strLen;
+      } else {
+        if (unpadded + 24 <= end && readSignature(bytes, unpadded + 20) === 'mluc') {
+          cursor = unpadded;
+        } else if (
+          padded + 24 <= end &&
+          bytes[unpadded] === 0 &&
+          bytes[unpadded + 1] === 0 &&
+          readSignature(bytes, padded + 20) === 'mluc'
+        ) {
+          cursor = padded;
+        } else {
+          cursor = padded;
+        }
       }
-      cursor += (maxEnd + 3) & ~3;
       return;
     }
     if (subSig !== 'desc') {
@@ -922,6 +956,12 @@ const validatePseqTag = (
     if (!Number.isSafeInteger(totalDesc) || cursor + totalDesc > end) {
       throw new Error(`ICC profile tag pseq ${label} (desc) ScriptCode payload exceeds tag length`);
     }
+    const scriptCount = bytes[cursor + scriptOffset + 2] ?? 0;
+    if (scriptCount > 67) {
+      throw new Error(
+        `ICC profile tag pseq ${label} (desc) scriptCount ${scriptCount} exceeds maximum 67`,
+      );
+    }
     cursor += totalDesc;
   };
   for (let i = 0; i < count; i += 1) {
@@ -929,8 +969,8 @@ const validatePseqTag = (
       throw new Error(`ICC profile tag pseq entry ${i} header exceeds tag length`);
     }
     cursor += 20;
-    readEmbeddedTextDesc(`entry ${i} deviceMfgDesc`);
-    readEmbeddedTextDesc(`entry ${i} deviceModelDesc`);
+    readEmbeddedTextDesc(`entry ${i} deviceMfgDesc`, 'mluc');
+    readEmbeddedTextDesc(`entry ${i} deviceModelDesc`, i + 1 < count ? 'entry' : 'end');
   }
 };
 
@@ -959,7 +999,7 @@ const validatePseqTag = (
   if (tags.has('pseq')) {
     assertTagType('pseq', ALLOWED_PSEQ_TYPES, ICC_PSEQ_MIN_BYTES);
     const pseqTag = tags.get('pseq')!;
-    validatePseqTag(bytes, view, pseqTag.offset, pseqTag.length, major);
+    validatePseqTag(bytes, view, pseqTag.offset, pseqTag.length, major, deviceClass);
   }
   if (tags.has('ncl2')) {
     assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);

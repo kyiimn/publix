@@ -51,6 +51,7 @@ import {
 } from '@layout-engine/color-references.js';
 import {
   breakInkAliasCycles as layoutBreakInkAliasCycles,
+  isValidCustomSpotAliasSwatch as layoutIsValidCustomSpotAliasSwatch,
   isValidInkManagerKey as layoutIsValidInkManagerKey,
 } from '@layout-engine/ink-alias.js';
 import { synchronizeBookDocument as layoutSynchronizeBookDocument } from '@layout-engine/book-sync.js';
@@ -1154,12 +1155,75 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     const normDefaultDoc = layoutNormalizeDocumentData({
       colors: {
         default: { c: 0, m: 0, y: 0, k: 255 },
-        __proto__: { c: 0, m: 0, y: 0, k: 255 },
+        ['__proto__']: { c: 0, m: 0, y: 0, k: 255 },
         Brand: makeSpot('Brand'),
       },
     });
     expect(Object.prototype.hasOwnProperty.call(normDefaultDoc.colors ?? {}, 'default')).toBe(false);
     expect(Object.prototype.hasOwnProperty.call(normDefaultDoc.colors ?? {}, 'Brand')).toBe(true);
     expect(layoutFindUnusedSwatches({ pages: [], colors: { default: { c: 0, m: 0, y: 0, k: 255 }, Brand: makeSpot('Brand') } })).toEqual(['Brand']);
+  });
+
+  it('enforces Patch 41 alias target SSOT, external spot fallback, key limits, and plain-object colors', () => {
+    // BOOK-A1: colors에 정의된 process/tint 스와치는 inkManager 메타가 있어도 aliasTo에서 제거하고,
+    // colors에 없는 실제 외부 배치 별색은 보존한다.
+    const synced = layoutSynchronizeBookDocument(
+      {
+        pages: [],
+        colors: {
+          SpotA: makeSpot('SpotA'),
+          SpotB: makeSpot('SpotB'),
+          SpotC: makeSpot('SpotC'),
+          MyProcess: { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 0 } },
+          TintA: { kind: 'tint', parentName: 'SpotA', tint: 50 },
+        },
+        inkManager: {
+          inks: {
+            MyProcess: { printingOrder: 5 },
+            TintA: { printingOrder: 6 },
+            ExternalSpot: { printingOrder: 7 },
+            SpotA: { aliasTo: 'MyProcess' },
+            SpotB: { aliasTo: 'TintA' },
+            SpotC: { aliasTo: 'ExternalSpot' },
+          },
+        },
+      },
+      { pages: [], colors: {} },
+      'doc-1',
+      { colors: true },
+    );
+    expect(synced.document.inkManager?.inks?.SpotA?.aliasTo).toBeUndefined();
+    expect(synced.document.inkManager?.inks?.SpotB?.aliasTo).toBeUndefined();
+    expect(synced.document.inkManager?.inks?.SpotC?.aliasTo).toBe('ExternalSpot');
+
+    // REF-A1: systemRole 또는 비유효 spotName을 가진 스와치는 aliasTo 타깃으로 거부한다.
+    expect(layoutIsValidCustomSpotAliasSwatch('ValidSpot', makeSpot('ValidSpot'))).toBe(true);
+    expect(
+      layoutIsValidCustomSpotAliasSwatch(
+        'RegSpot',
+        makeSpot('RegSpot', { systemRole: 'registration' }),
+      ),
+    ).toBe(false);
+    expect(
+      layoutIsValidCustomSpotAliasSwatch(
+        'BadSpot',
+        makeSpot('Bad/Slash'),
+      ),
+    ).toBe(false);
+
+    // INK-A1: 제어문자, #, UTF-8 127B 초과 거부 / P38-T04 슬래시 키 허용
+    expect(layoutIsValidInkManagerKey('Brand/Red')).toBe(true);
+    expect(layoutIsValidInkManagerKey('Spot#1')).toBe(false);
+    expect(layoutIsValidInkManagerKey('Spot\nA')).toBe(false);
+    expect(layoutIsValidInkManagerKey('Spot\x00A')).toBe(false);
+    expect(layoutIsValidInkManagerKey('A'.repeat(128))).toBe(false);
+    expect(layoutIsValidInkManagerKey('A'.repeat(127))).toBe(true);
+
+    // NORM-A1: 자체 열거 속성이 붙은 Date 인스턴스를 doc.colors로 전달 시 제거
+    const fakeColors = Object.assign(new Date(), {
+      Brand: makeSpot('Brand'),
+    });
+    const normDate = layoutNormalizeDocumentData({ colors: fakeColors });
+    expect(normDate.colors).toBeUndefined();
   });
 });

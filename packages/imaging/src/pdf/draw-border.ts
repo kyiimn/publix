@@ -166,7 +166,7 @@ export const drawBorder = (
   };
 
   const rotationDeg = config.rotation;
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const rotated = rotationDeg !== undefined && Number.isFinite(rotationDeg) && Math.abs(rotationDeg) >= 1e-9;
 
   const radiiPt: PdfCornerRadiiPt = cornerRadiiMmToPt(config.borderRadius);
   const hasRadius =

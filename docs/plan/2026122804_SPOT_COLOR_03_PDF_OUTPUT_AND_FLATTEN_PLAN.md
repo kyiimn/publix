@@ -1457,3 +1457,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
   * `WU-P40-05` (`ICC-01`, Medium): `packages/imaging/src/color/icc-profile.ts` — `validatePseqTag` 추가 (`count === 0` 최소 12B 허용, `count > Math.floor((length - 12) / 20)` O(1) 방어, 내장 v4 `mluc`/v2 `desc` 쌍 검증, `P40-T05`).
   * `WU-P40-06` ~ `WU-P40-07` (`ICC-03`, Low): `packages/imaging/src/color/icc-profile.ts` — v2/v4 LUT·TRC 허용 태그 타입 분리(`mAB `/`mBA `/`para` v4 전용 강제), `icc-profile.test.ts` 합성 v2 픽스처 8건 v4+`mluc` 정합 갱신 (`P40-T06`).
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `vitest run` **39/39 files (697 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 41 검증/패치 로그 — IRB `1045` 청크 · TIFF 6.0 확장 타입 · 회전 유한성 · `validateMlucElement`/`pseq` SSOT (2026-12-30)
+
+* **기준**: 메인 `de7cc062`
+* **수정 내용**:
+  * `WU-P41-01` (`IMG-A1`, Medium): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — `decodeUtf16Units` 청크 디코딩(`4096`)으로 IRB `1045` 대형 문자열(200,000 코드 유닛) 스택 오버플로 해소.
+  * `WU-P41-02` (`IMG-A2`, Medium): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — TIFF 6.0 타입 `6/8/9/10/11/12/13` 디코딩, 미지원 확장 타입(`unitSize === 0`) 안전 스킵, 단일 payload 경계 검증.
+  * `WU-P41-03` (`PDF-A1`, Low): `draw-line.ts` 및 나머지 6개 `draw-*.ts` 헬퍼 회전 가드에 `Number.isFinite(...) && Math.abs(...) >= 1e-9` 적용.
+  * `WU-P41-04` (`ICC-A1`, `ICC-A2`, Medium/Low): `packages/imaging/src/color/icc-profile.ts` — 공용 `validateMlucElement` 추출(최상위 `desc`/`cprt` 및 `pseq` 내장 `mluc` 공유) 및 v4 `pseq` 2B/4B 정렬 호환 커서 전진.
+  * `WU-P41-05` (`ICC-A3`, `ICC-A4`, Low/Low): `packages/imaging/src/color/icc-profile.ts` — v2 `pseq` `desc` `scriptCount <= 67` 및 `deviceClass === 'link'` `pseq count === 0` 거부(비-`link` 선택 태그는 유지).
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `vitest run` **39/39 files (701 passed, 1 skipped, 0 failed) PASS**.

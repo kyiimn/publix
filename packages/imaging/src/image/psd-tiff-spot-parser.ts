@@ -1011,6 +1011,22 @@ const parsePascalNameSeries = (data: Uint8Array): string[] => {
   return names;
 };
 
+const UNICODE_DECODE_CHUNK_SIZE = 4096;
+
+/**
+ * Decode UTF-16 code units without hitting V8 spread argument stack limits.
+ */
+const decodeUtf16Units = (units: readonly number[]): string => {
+  if (units.length <= UNICODE_DECODE_CHUNK_SIZE) {
+    return String.fromCharCode(...units);
+  }
+  const chunks: string[] = [];
+  for (let i = 0; i < units.length; i += UNICODE_DECODE_CHUNK_SIZE) {
+    chunks.push(String.fromCharCode(...units.slice(i, i + UNICODE_DECODE_CHUNK_SIZE)));
+  }
+  return chunks.join('');
+};
+
 /**
  * Parse a series of UTF-16BE Unicode strings (resource 1045 UnicodeAlphaNames).
  *
@@ -1029,7 +1045,7 @@ const parseUnicodeNameSeries = (data: Uint8Array): string[] => {
     const units: number[] = [];
     for (let i = 0; i < count; i += 1) units.push(r.u16('unicode name unit'));
     while (units.length > 0 && units[units.length - 1] === 0) units.pop();
-    names.push(String.fromCharCode(...units));
+    names.push(decodeUtf16Units(units));
   }
   return names;
 };
@@ -2011,14 +2027,14 @@ type TiffTagValue = {
   bytes?: Uint8Array;
 };
 
-/** Size in bytes of a TIFF field type. */
+/** Size in bytes of a TIFF field type (0 for unknown extension types). */
 const tiffTypeSize = (type: number): number => {
   switch (type) {
     case 1: case 2: case 6: case 7:
       return 1;
     case 3: case 8:
       return 2;
-    case 4: case 9: case 11:
+    case 4: case 9: case 11: case 13:
       return 4;
     case 5: case 10: case 12:
       return 8;
@@ -2033,7 +2049,7 @@ const tiffTypeSize = (type: number): number => {
  * @param file - The whole-file reader.
  * @param offset - Absolute offset of the IFD.
  * @returns A tag → value map.
- * @throws {Error} On truncation or unsupported field type.
+ * @throws {Error} On truncation.
  */
 const parseTiffIfd = (file: BinaryReader, offset: number): Map<number, TiffTagValue> => {
   const r = file.at(offset);
@@ -2044,7 +2060,15 @@ const parseTiffIfd = (file: BinaryReader, offset: number): Map<number, TiffTagVa
     const type = r.u16('IFD type');
     const n = r.u32('IFD count');
     const valueField = r.bytes(4, 'IFD value field');
-    const size = tiffTypeSize(type) * n;
+    const unitSize = tiffTypeSize(type);
+    if (unitSize === 0) {
+      // Unknown vendor/extension TIFF field type: skip safely per TIFF 6.0 §2.2.
+      continue;
+    }
+    const size = unitSize * n;
+    if (!Number.isSafeInteger(size)) {
+      throw new Error(`TIFF IFD field size overflow for tag ${tag}`);
+    }
 
     let dataReader: BinaryReader;
     if (size <= 4) {
@@ -2061,16 +2085,32 @@ const parseTiffIfd = (file: BinaryReader, offset: number): Map<number, TiffTagVa
       const bytes = dataReader.bytes(n, 'TIFF bytes');
       result.set(tag, { type, count: n, values: [], bytes });
     } else {
+      const payload = dataReader.bytes(size, 'TIFF field payload');
+      const view = new DataView(payload.buffer, payload.byteOffset, payload.byteLength);
       const values: number[] = [];
       for (let j = 0; j < n; j += 1) {
-        if (type === 3) values.push(dataReader.u16('TIFF SHORT'));
-        else if (type === 4) values.push(dataReader.u32('TIFF LONG'));
-        else if (type === 5) {
-          const num = dataReader.u32('TIFF RATIONAL numerator');
-          const den = dataReader.u32('TIFF RATIONAL denominator');
+        if (type === 3) {
+          values.push(view.getUint16(j * 2, file.littleEndian));
+        } else if (type === 4 || type === 13) {
+          values.push(view.getUint32(j * 4, file.littleEndian));
+        } else if (type === 5) {
+          const num = view.getUint32(j * 8, file.littleEndian);
+          const den = view.getUint32(j * 8 + 4, file.littleEndian);
           values.push(den === 0 ? 0 : num / den);
-        } else {
-          throw new Error(`Unsupported TIFF field type ${type}`);
+        } else if (type === 6) {
+          values.push(view.getInt8(j));
+        } else if (type === 8) {
+          values.push(view.getInt16(j * 2, file.littleEndian));
+        } else if (type === 9) {
+          values.push(view.getInt32(j * 4, file.littleEndian));
+        } else if (type === 10) {
+          const num = view.getInt32(j * 8, file.littleEndian);
+          const den = view.getInt32(j * 8 + 4, file.littleEndian);
+          values.push(den === 0 ? 0 : num / den);
+        } else if (type === 11) {
+          values.push(view.getFloat32(j * 4, file.littleEndian));
+        } else if (type === 12) {
+          values.push(view.getFloat64(j * 8, file.littleEndian));
         }
       }
       result.set(tag, { type, count: n, values });

@@ -1072,4 +1072,24 @@ describe('cmyk with overprint=false emits explicit knockout ExtGState (WU-10-12)
       expect(() => c.run(p5, { registry: reg1aInf, opacity: Number.POSITIVE_INFINITY }), `${c.name} Infinity`).toThrow(RangeError);
     }
   });
+
+  it('drawLine skips non-finite and sub-epsilon rotation operators (P41 / PDF-A1)', async () => {
+    for (const rot of [Number.NaN, Number.POSITIVE_INFINITY, 1e-12]) {
+      const page = await makePage();
+      drawLine(page, {
+        rect: { x: 10, y: 20, width: 30, height: 0 },
+        color: BLACK,
+        strokeWidth: 1,
+        strokeStyle: 'solid',
+        lineCap: 'butt',
+        startArrow: 'none',
+        endArrow: 'none',
+        arrowScale: 1,
+        rotation: rot,
+      });
+      const text = readPageOps(page).join('\n');
+      expect(text).not.toContain('NaN');
+      expect(text).not.toContain('Infinity');
+    }
+  });
 });

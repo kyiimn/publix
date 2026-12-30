@@ -1011,3 +1011,15 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P40-11` (`CORE-03`, Low): `packages/layout-element/src/engine/book-sync.ts` — `planMixedInkGroups`의 비배열/`null`/비객체 항목 방어 가드 추가 (`P40-T11`).
   * `WU-P40-12` (`CORE-04`, `CORE-05`, Low): `document-normalize.ts` (`normalizeColorSet`), `color-references.ts` (`visitDocumentColorSlots`, `findUnusedSwatches`), `color-resolver.ts` (`ColorResolver.rawEntry`) — `'default'`, 금지 키, 비유효 식별자 차단 통일 (`P40-T12`).
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P40-T09`~`P40-T12` 포함) **19/19 PASS**.
+
+---
+
+## Patch 41 검증/패치 로그 — `isValidCustomSpotAliasSwatch` SSOT · 외부 별색 폴백 · `isValidInkManagerKey` · `normalizeColorSet` · `paragraph-print` 정리 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `48f607a`
+* **수정 내용**:
+  * `WU-P41-06` (`BOOK-A1`, `REF-A1`, Medium/Low): `src/engine/ink-alias.ts` `isValidCustomSpotAliasSwatch` 공용 SSOT 추가(`systemRole === undefined` 및 `normalizeSpotColorantName` 포함). `src/engine/book-sync.ts` `planInkManager`에 `definedColors` 전달해 문서 `colors`에 명시된 process/tint/mixed-ink/손상 키는 외부 별색 폴백에서 제외하고, `src/engine/color-references.ts` `isInvalidAliasTarget`도 동일 헬퍼로 통합.
+  * `WU-P41-07` (`INK-A1`, Low): `src/engine/ink-alias.ts` `isValidInkManagerKey`에 제어문자(`\x00-\x1f\x7f`), `#`, UTF-8 127B 상한 가드 추가(`P38-T04` 슬래시 키 `"Brand/Red"` 유지).
+  * `WU-P41-08` (`NORM-A1`, Low): `src/engine/document-normalize.ts` `normalizeColorSet`을 `isPlainObjectRecord(raw)` 및 `isPlainObjectRecord(entry)`로 강화.
+  * `WU-P41-09` (`LAYOUT-A1`, Low): `src/engine/paragraph-print.ts` — 도달 불가 `inheritsFillForOutline` 분기 제거. (**정정**: 패치 40 `LAYOUT-01`에서 추가한 분기는 `resolveTextRunPaint(..., "outline", ...)`가 이미 fill color/tint/overprint를 상속 반환하므로 dead code였음을 정직하게 기록.)
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`BOOK-A1`, `REF-A1`, `INK-A1`, `NORM-A1` 포함) **20/20 PASS**.

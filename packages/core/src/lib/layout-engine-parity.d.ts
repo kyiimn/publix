@@ -78,6 +78,7 @@ declare module '@layout-engine/ink-alias.js' {
   export function isSameInkPlate(a: string, b: string): boolean;
   export function isValidInkManagerKey(key: string): boolean;
   export function isValidInkAliasTargetName(name: string): boolean;
+  export function isValidCustomSpotAliasSwatch(name: string, entry: unknown): boolean;
   export function breakInkAliasCycles(inks: Record<string, { aliasTo?: string }>): void;
 }
 

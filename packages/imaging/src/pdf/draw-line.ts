@@ -307,7 +307,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     pushGraphicsState(),
     ...(gsOp !== null ? [gsOp] : []),
     translate(xPt + cxPt, pageHeight - (yPt + cyPt)),
-    ...(rotation !== 0 ? [rotateDegrees(-rotation)] : []),
+    ...(Number.isFinite(rotation) && Math.abs(rotation) >= 1e-9 ? [rotateDegrees(-rotation)] : []),
     scale(1, -1),
     translate(-cxPt, -cyPt),
   ];

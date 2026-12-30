@@ -105,7 +105,7 @@ export const drawDiagonals = (
 ): void => {
   const { height: pdfHeightPt } = page.getSize();
   const rotationDeg = config.rotation;
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const rotated = rotationDeg !== undefined && Number.isFinite(rotationDeg) && Math.abs(rotationDeg) >= 1e-9;
 
   for (const diag of config.diagonals) {
     if (diag.width <= 0) continue;

@@ -352,6 +352,14 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
   });
 
   it('link 클래스는 wtpt 없이 통과하고 mntr/scnr/spac/prtr-GRAY 규칙을 검증한다', () => {
+    const writeV2PseqEntry = (buf: Uint8Array): void => {
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const idx = findTagRecordIndex(buf, 'pseq');
+      const off = dv.getUint32(128 + 4 + idx * 12 + 4, false);
+      dv.setUint32(off + 8, 1, false);
+      writeAscii(buf, off + 32, 'desc');
+      writeAscii(buf, off + 122, 'desc');
+    };
     const linkProfile = buildSyntheticIcc({
       deviceClass: 'link',
       colorSpace: 'CMYK',
@@ -359,10 +367,11 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
+    writeV2PseqEntry(linkProfile);
     expect(inspectIccProfile(linkProfile).isPdfx4CmykOutputProfile).toBe(false);
 
     const mntrRgbOk = buildSyntheticIcc({
@@ -424,10 +433,11 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
+    writeV2PseqEntry(linkCmykPcs);
     expect(inspectIccProfile(linkCmykPcs).deviceClass).toBe('link');
 
     const linkMissingA2B0 = buildSyntheticIcc({
@@ -437,10 +447,11 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B1', typeSig: 'mft1' },
       ],
     });
+    writeV2PseqEntry(linkMissingA2B0);
     expect(() => inspectIccProfile(linkMissingA2B0)).toThrow('A2B0');
 
     const overlappingTagTable = buildSyntheticIcc({
@@ -478,10 +489,11 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B0', typeSig: 'mft1', payloadLength: 32 },
       ],
     });
+    writeV2PseqEntry(truncatedMft1);
     expect(() => inspectIccProfile(truncatedMft1)).toThrow(/A2B0.*mft1.*truncated/);
 
     const truncatedMft2 = buildSyntheticIcc({
@@ -491,10 +503,11 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B0', typeSig: 'mft2', payloadLength: 48 },
       ],
     });
+    writeV2PseqEntry(truncatedMft2);
     expect(() => inspectIccProfile(truncatedMft2)).toThrow(/A2B0.*mft2.*truncated/);
 
     expect(getIccColorSpaceChannelCount('CMYK')).toBe(4);
@@ -747,10 +760,16 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
+    const bv = new DataView(boundaryOk.buffer);
+    const bpIdx = findTagRecordIndex(boundaryOk, 'pseq');
+    const bpOff = bv.getUint32(128 + 4 + bpIdx * 12 + 4, false);
+    bv.setUint32(bpOff + 8, 1, false);
+    writeAscii(boundaryOk, bpOff + 32, 'desc');
+    writeAscii(boundaryOk, bpOff + 122, 'desc');
     const view = new DataView(boundaryOk.buffer);
     const tagTableEnd = 128 + 4 + 4 * 12;
     expect(view.getUint32(132 + 4, false)).toBe(tagTableEnd);
@@ -1375,7 +1394,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       tags: [
         { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
         { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 + 20 + 32 + 32 },
         { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 200 },
       ],
     });
@@ -1388,6 +1407,16 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       bcView.setUint32(o + 16, 0x656e5553, false);
       bcView.setUint32(o + 20, 2, false);
       bcView.setUint32(o + 24, 28, false);
+    }
+    const bpOff = bcView.getUint32(128 + 4 + findTagRecordIndex(badMatrixCh, 'pseq') * 12 + 4, false);
+    bcView.setUint32(bpOff + 8, 1, false);
+    for (const rel of [32, 64]) {
+      writeAscii(badMatrixCh, bpOff + rel, 'mluc');
+      bcView.setUint32(bpOff + rel + 8, 1, false);
+      bcView.setUint32(bpOff + rel + 12, 12, false);
+      bcView.setUint32(bpOff + rel + 16, 0x656e5553, false);
+      bcView.setUint32(bpOff + rel + 20, 2, false);
+      bcView.setUint32(bpOff + rel + 24, 28, false);
     }
     const bcIdx = findTagRecordIndex(badMatrixCh, 'A2B0');
     const bcOff = bcView.getUint32(128 + 4 + bcIdx * 12 + 4, false);
@@ -2550,5 +2579,163 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       ],
     });
     expect(() => inspectIccProfile(v2GamtMba)).toThrow(/gamt.*invalid type signature/);
+  });
+
+  it('validates pseq mluc via SSOT, 2B/4B alignment, v2 scriptCount, and DeviceLink empty pseq (Patch 41)', () => {
+    const writeV4Mluc = (buf: Uint8Array, sig: 'desc' | 'cprt'): void => {
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const idx = findTagRecordIndex(buf, sig);
+      const off = dv.getUint32(128 + 4 + idx * 12 + 4, false);
+      dv.setUint32(off + 8, 1, false);
+      dv.setUint32(off + 12, 12, false);
+      dv.setUint32(off + 16, 0x656e5553, false);
+      dv.setUint32(off + 20, 2, false);
+      dv.setUint32(off + 24, 28, false);
+    };
+
+    const makeV4PseqLink = (pseqPayloadLength: number): { buf: Uint8Array; off: number; dv: DataView } => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'link',
+        colorSpace: 'CMYK',
+        pcs: 'CMYK',
+        versionMajor: 4,
+        versionMinor: 0,
+        tags: [
+          { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'A2B0', typeSig: 'mft1' },
+          { sig: 'pseq', typeSig: 'pseq', payloadLength: pseqPayloadLength },
+        ],
+      });
+      writeV4Mluc(buf, 'desc');
+      writeV4Mluc(buf, 'cprt');
+      const dv = new DataView(buf.buffer);
+      const off = dv.getUint32(128 + 4 + findTagRecordIndex(buf, 'pseq') * 12 + 4, false);
+      return { buf, off, dv };
+    };
+
+    // ICC-A1: recordCount=0 in embedded pseq mluc rejected
+    const r0 = makeV4PseqLink(12 + 20 + 16 + 32);
+    r0.dv.setUint32(r0.off + 8, 1, false);
+    writeAscii(r0.buf, r0.off + 32, 'mluc');
+    r0.dv.setUint32(r0.off + 32 + 8, 0, false);
+    r0.dv.setUint32(r0.off + 32 + 12, 12, false);
+    expect(() => inspectIccProfile(r0.buf)).toThrow(/at least one record/);
+
+    // ICC-A1: odd strLen rejected
+    const oddLen = makeV4PseqLink(12 + 20 + 32 + 32);
+    oddLen.dv.setUint32(oddLen.off + 8, 1, false);
+    writeAscii(oddLen.buf, oddLen.off + 32, 'mluc');
+    oddLen.dv.setUint32(oddLen.off + 32 + 8, 1, false);
+    oddLen.dv.setUint32(oddLen.off + 32 + 12, 12, false);
+    oddLen.dv.setUint32(oddLen.off + 32 + 16, 0x656e5553, false);
+    oddLen.dv.setUint32(oddLen.off + 32 + 20, 3, false);
+    oddLen.dv.setUint32(oddLen.off + 32 + 24, 28, false);
+    expect(() => inspectIccProfile(oddLen.buf)).toThrow(/must be even/);
+
+    // ICC-A1: odd strOffset rejected
+    const oddOff = makeV4PseqLink(12 + 20 + 32 + 32);
+    oddOff.dv.setUint32(oddOff.off + 8, 1, false);
+    writeAscii(oddOff.buf, oddOff.off + 32, 'mluc');
+    oddOff.dv.setUint32(oddOff.off + 32 + 8, 1, false);
+    oddOff.dv.setUint32(oddOff.off + 32 + 12, 12, false);
+    oddOff.dv.setUint32(oddOff.off + 32 + 16, 0x656e5553, false);
+    oddOff.dv.setUint32(oddOff.off + 32 + 20, 2, false);
+    oddOff.dv.setUint32(oddOff.off + 32 + 24, 29, false);
+    expect(() => inspectIccProfile(oddOff.buf)).toThrow(/2-byte aligned/);
+
+    // ICC-A1: duplicate localeKey rejected
+    const dupLoc = makeV4PseqLink(12 + 20 + 44 + 32);
+    dupLoc.dv.setUint32(dupLoc.off + 8, 1, false);
+    writeAscii(dupLoc.buf, dupLoc.off + 32, 'mluc');
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 8, 2, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 12, 12, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 16, 0x656e5553, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 20, 2, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 24, 40, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 28, 0x656e5553, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 32, 2, false);
+    dupLoc.dv.setUint32(dupLoc.off + 32 + 36, 42, false);
+    expect(() => inspectIccProfile(dupLoc.buf)).toThrow(/duplicate locale/);
+
+    // ICC-A1: partially overlapping string ranges rejected
+    const ovStr = makeV4PseqLink(12 + 20 + 48 + 32);
+    ovStr.dv.setUint32(ovStr.off + 8, 1, false);
+    writeAscii(ovStr.buf, ovStr.off + 32, 'mluc');
+    ovStr.dv.setUint32(ovStr.off + 32 + 8, 2, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 12, 12, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 16, 0x656e5553, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 20, 4, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 24, 40, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 28, 0x6b6f4b52, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 32, 4, false);
+    ovStr.dv.setUint32(ovStr.off + 32 + 36, 42, false);
+    expect(() => inspectIccProfile(ovStr.buf)).toThrow(/partially overlap/);
+
+    // ICC-A2: 2-byte unpadded 30-byte mluc followed directly by next mluc passes
+    const unpad = makeV4PseqLink(12 + 20 + 30 + 30);
+    unpad.dv.setUint32(unpad.off + 8, 1, false);
+    for (const rel of [32, 62]) {
+      writeAscii(unpad.buf, unpad.off + rel, 'mluc');
+      unpad.dv.setUint32(unpad.off + rel + 8, 1, false);
+      unpad.dv.setUint32(unpad.off + rel + 12, 12, false);
+      unpad.dv.setUint32(unpad.off + rel + 16, 0x656e5553, false);
+      unpad.dv.setUint32(unpad.off + rel + 20, 2, false);
+      unpad.dv.setUint32(unpad.off + rel + 24, 28, false);
+    }
+    expect(() => inspectIccProfile(unpad.buf)).not.toThrow();
+
+    // ICC-A2: 4-byte padded (2B zero pad) 30-byte mluc passes
+    const pad4 = makeV4PseqLink(12 + 20 + 32 + 32);
+    pad4.dv.setUint32(pad4.off + 8, 1, false);
+    for (const rel of [32, 64]) {
+      writeAscii(pad4.buf, pad4.off + rel, 'mluc');
+      pad4.dv.setUint32(pad4.off + rel + 8, 1, false);
+      pad4.dv.setUint32(pad4.off + rel + 12, 12, false);
+      pad4.dv.setUint32(pad4.off + rel + 16, 0x656e5553, false);
+      pad4.dv.setUint32(pad4.off + rel + 20, 2, false);
+      pad4.dv.setUint32(pad4.off + rel + 24, 28, false);
+    }
+    expect(() => inspectIccProfile(pad4.buf)).not.toThrow();
+
+    // ICC-A3: v2 pseq desc scriptCount = 68 rejected
+    const badScript = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    const bsDv = new DataView(badScript.buffer);
+    const bsOff = bsDv.getUint32(128 + 4 + findTagRecordIndex(badScript, 'pseq') * 12 + 4, false);
+    bsDv.setUint32(bsOff + 8, 1, false);
+    writeAscii(badScript, bsOff + 32, 'desc');
+    badScript[bsOff + 32 + 12 + 8 + 2] = 68;
+    writeAscii(badScript, bsOff + 122, 'desc');
+    expect(() => inspectIccProfile(badScript)).toThrow(/scriptCount 68 exceeds maximum 67/);
+
+    // ICC-A4: DeviceLink pseq count = 0 rejected; optional prtr pseq count = 0 accepted
+    const emptyLink = makeV4PseqLink(12);
+    emptyLink.dv.setUint32(emptyLink.off + 8, 0, false);
+    expect(() => inspectIccProfile(emptyLink.buf)).toThrow(/must contain at least one profile description/);
+
+    const emptyPrtr = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
+      ],
+    });
+    expect(() => inspectIccProfile(emptyPrtr)).not.toThrow();
   });
 });

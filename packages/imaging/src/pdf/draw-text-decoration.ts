@@ -106,7 +106,7 @@ export const drawTextDecorations = (
 
   // 회전 존재 (docs/ENGINE.md § 13.3): deco 원점도 T·로컬.
   const rotationDeg = config.rotation;
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const rotated = rotationDeg !== undefined && Number.isFinite(rotationDeg) && Math.abs(rotationDeg) >= 1e-9;
 
   for (const deco of config.decorations) {
     if (deco.height <= 0 || deco.width <= 0) continue;

@@ -142,7 +142,7 @@ export const drawTableBorderEdges = (
   // 회전 존재 (docs/ENGINE.md § 13.3): 엣지 원점도 T·로컬 — 보더는 글자/
   // 배경과 같은 회전 프레임에서 그려져야 한다.
   const rotationDeg = config.rotation;
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const rotated = rotationDeg !== undefined && Number.isFinite(rotationDeg) && Math.abs(rotationDeg) >= 1e-9;
 
   for (const edge of edges) {
     if (edge.width <= 0) continue;

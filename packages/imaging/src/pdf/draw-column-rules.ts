@@ -77,7 +77,7 @@ export const drawColumnRules = (
   if (config.rules.length === 0) return;
   const { height: pdfHeightPt } = page.getSize();
   const rotationDeg = config.rotation;
-  const rotated = rotationDeg !== undefined && Math.abs(rotationDeg) >= 1e-9;
+  const rotated = rotationDeg !== undefined && Number.isFinite(rotationDeg) && Math.abs(rotationDeg) >= 1e-9;
 
   for (const rule of config.rules) {
     const isHorizontal = rule.x2 !== undefined && rule.x2 > rule.x;

@@ -1526,3 +1526,23 @@ pnpm --dir packages/pdf-renderer test
   * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (180/180 tests) PASS**.
   * `packages/layout-element`: `tsc --noEmit` **PASS**.
   * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (697 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 41 검증/패치 로그 — IRB 1045 청크 · TIFF 6.0 타입 · 회전 유한성 · `validateMlucElement`/`pseq` SSOT · Alias/키/정규화 강화 (2026-12-30)
+
+* **기준**: 메인 `de7cc062` / 서브모듈 `packages/layout-element` `48f607a`
+* **작업 단위 (`WU-P41-01` ~ `WU-P41-12`, 확정 결함 12건: Medium 4 · Low 8)**
+  * `WU-P41-01` (`IMG-A1`, Medium): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — `UNICODE_DECODE_CHUNK_SIZE = 4096` + `decodeUtf16Units` 청크 디코딩 도입으로 IRB `1045` 200,000 코드 유닛 스택 오버플로 해소.
+  * `WU-P41-02` (`IMG-A2`, Medium): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — TIFF 6.0 표준 부호/부동소수점(`6/8/9/10/11/12`) 및 `IFD(13)` 지원, 미지원 확장 타입(`unitSize === 0`) 안전 스킵, 단일 `dataReader.bytes(size)` 경계 검증.
+  * `WU-P41-03` (`PDF-A1`, Low): `draw-line.ts` 및 나머지 6개 `draw-*.ts` 헬퍼의 회전 가드를 `Number.isFinite(...) && Math.abs(...) >= 1e-9`로 일괄 통일.
+  * `WU-P41-04` (`ICC-A1`, `ICC-A2`, Medium/Low): `packages/imaging/src/color/icc-profile.ts` — 공용 `validateMlucElement` 추출(최상위 `desc`/`cprt` 및 `pseq` 내장 `mluc` SSOT 공유) 및 v4 `pseq` 2B/4B 정렬 호환 커서 전진.
+  * `WU-P41-05` (`ICC-A3`, `ICC-A4`, Low/Low): `packages/imaging/src/color/icc-profile.ts` — v2 `pseq` `desc` `scriptCount <= 67` 검사 및 `deviceClass === 'link'`의 `pseq count === 0` 거부(비-`link` 선택 태그는 유지).
+  * `WU-P41-06` (`BOOK-A1`, `REF-A1`, Medium/Low): 서브모듈 `ink-alias.ts` `isValidCustomSpotAliasSwatch` SSOT 추가, `book-sync.ts` `planInkManager`에 `definedColors` 전달해 문서 `colors` 명시 키(process/tint/mixed-ink/손상)는 외부 별색 폴백에서 제외, `color-references.ts` `isInvalidAliasTarget` 통합.
+  * `WU-P41-07` (`INK-A1`, Low): `ink-alias.ts` `isValidInkManagerKey` — 제어문자(`0x00–0x1F`, `0x7F`), `#`, UTF-8 127B 초과 거부(`P38-T04` 슬래시 키 `"Brand/Red"` 유지).
+  * `WU-P41-08` (`NORM-A1`, Low): `document-normalize.ts` `normalizeColorSet` — `isPlainObjectRecord(raw)` 및 `isPlainObjectRecord(entry)` 적용.
+  * `WU-P41-09` (`LAYOUT-A1`, Low): `paragraph-print.ts` — 도달 불가 `inheritsFillForOutline` 분기 제거(정정: 패치 40 `LAYOUT-01` 시점에 `resolveTextRunPaint(..., "outline", ...)`가 이미 fill color/tint/overprint를 상속하고 있었음을 정직하게 기록).
+* **검증 결과 (`WU-P41-10` ~ `WU-P41-12`)**:
+  * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (181/181 tests) PASS**.
+  * `packages/layout-element`: `tsc --noEmit` **PASS**.
+  * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (701 passed, 1 skipped, 0 failed) PASS**.

@@ -248,10 +248,10 @@ type TiffEntrySpec = {
 
 const tiffTypeSize = (type: number): number => {
   switch (type) {
-    case 1: case 2: case 7: return 1;
-    case 3: return 2;
-    case 4: return 4;
-    case 5: return 8;
+    case 1: case 2: case 6: case 7: return 1;
+    case 3: case 8: return 2;
+    case 4: case 9: case 11: case 13: return 4;
+    case 5: case 10: case 12: return 8;
     default: return 1;
   }
 };
@@ -295,10 +295,10 @@ const buildTiff = (
     if (e.type === 2) {
       raw = [...ascii(e.ascii ?? ''), 0];
       countVal = raw.length;
-    } else if (e.type === 1 || e.type === 7) {
+    } else if (e.type === 1 || e.type === 7 || e.type === 11 || e.type === 12) {
       raw = e.bytes ?? [];
-      countVal = raw.length;
-    } else if (e.type === 5) {
+      countVal = raw.length / sz;
+    } else if (e.type === 5 || e.type === 10) {
       const vals = e.values ?? [];
       raw = [];
       for (let i = 0; i + 1 < vals.length; i += 2) {
@@ -2316,5 +2316,73 @@ describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
     });
     const parsed = parsePsdSpotRasterBytes(psd);
     expect(parsed.spots[0]?.spotName).toBe('Brand®™ é');
+  });
+
+  it('decodes large IRB 1045 UnicodeAlphaNames without stack overflow (P41 / IMG-A1)', () => {
+    const unitCount = 200_000;
+    const payload = new Uint8Array(4 + unitCount * 2);
+    const dv = new DataView(payload.buffer);
+    dv.setUint32(0, unitCount, false);
+    for (let i = 0; i < unitCount; i += 1) {
+      dv.setUint16(4 + i * 2, 0x0041, false); // 'A'
+    }
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: [
+        ...irbBlock(
+          0x0435,
+          displayInfoV2([
+            { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+          ]),
+        ),
+        ...irbBlock(0x0415, Array.from(payload)),
+      ],
+      compression: 0,
+      imageData: new Array(5).fill(0),
+    });
+    const parsed = parsePsdSpotRasterBytes(psd);
+    expect(parsed.spots[0]?.spotName.length).toBe(unitCount);
+    expect(parsed.spots[0]?.spotName.startsWith('AAAA')).toBe(true);
+  });
+
+  it('parses TIFF 6.0 signed/float/IFD metadata tags and skips unknown extension types (P41 / IMG-A2)', async () => {
+    const floatBytes = new Uint8Array(4);
+    new DataView(floatBytes.buffer).setFloat32(0, 1.5, true);
+    const doubleBytes = new Uint8Array(8);
+    new DataView(doubleBytes.buffer).setFloat64(0, 2.25, true);
+    const tiff = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [2] },
+        { tag: 257, type: 4, values: [1] },
+        { tag: 258, type: 3, values: [8, 8, 8, 8, 8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [5] },
+        { tag: 277, type: 3, values: [5] },
+        { tag: 278, type: 4, values: [1] },
+        { tag: 333, type: 2, ascii: 'Cyan\0Magenta\0Yellow\0Black\0SpotOne' },
+        { tag: 338, type: 3, values: [0] },
+        { tag: 339, type: 3, values: [1, 1, 1, 1, 1] },
+        { tag: 332, type: 3, values: [1] },
+        { tag: 50001, type: 8, values: [0xfffe] }, // SSHORT -2
+        { tag: 50002, type: 9, values: [0xfffffffc] }, // SLONG -4
+        { tag: 50003, type: 10, values: [0xffffffff, 2] }, // SRATIONAL -1/2
+        { tag: 50004, type: 11, bytes: Array.from(floatBytes) }, // FLOAT
+        { tag: 50005, type: 12, bytes: Array.from(doubleBytes) }, // DOUBLE
+        { tag: 50006, type: 13, values: [8] }, // IFD offset
+        { tag: 50007, type: 99, values: [1234] }, // unknown extension type -> skip
+        { tag: 34377, type: 7, bytes: irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 }])) },
+      ],
+      new Array(10).fill(0),
+    );
+    await withFixture('tiff-ext-types', 'tif', tiff, async (p) => {
+      const parsed = await parseTiffSpotRaster(p);
+      expect(parsed.spots).toHaveLength(1);
+      expect(parsed.spots[0]?.spotName).toBe('SpotOne');
+    });
   });
 });
