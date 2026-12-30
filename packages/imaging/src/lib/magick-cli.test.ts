@@ -12,4 +12,10 @@ describe('assertSafeCliPath (P30-T26)', () => {
   it('accepts normal absolute file paths', () => {
     expect(() => assertSafeCliPath('/tmp/sample.icc')).not.toThrow();
   });
+
+  it('rejects C0 and DEL control characters (P31-T36)', () => {
+    for (const bad of ['/tmp/a\tb.icc', '/tmp/a\x1bb.icc', '/tmp/a\x7fb.icc', '/tmp/a\x0bb.icc']) {
+      expect(() => assertSafeCliPath(bad)).toThrow(/containing control characters/);
+    }
+  });
 });

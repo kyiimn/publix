@@ -2055,4 +2055,98 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/inkType/i);
   });
+
+  it('enforces Patch 31 process solidity global consistency, pdfx1a Default allowance, tint array guard, and cache key normalization (P31-T12..T22)', async () => {
+    const spotA = {
+      name: 'SpotA',
+      type: 'spot' as const,
+      alternate: { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 0, k: 0 } },
+    };
+
+    // P31-T12: Cyan solidity 0.4 without printingOrder, then 0.8 with printingOrder -> conflict
+    const doc1 = await PDFDocument.create();
+    const f1 = createPdfColorSpaceFactory(doc1, { profile: 'pdfx4' });
+    f1.getDeviceNArray({ colorants: [{ name: 'Cyan', type: 'process', solidity: 0.4 }, spotA] });
+    expect(() =>
+      f1.getDeviceNArray({
+        colorants: [{ name: 'Cyan', type: 'process', solidity: 0.8 }, spotA],
+        printingOrder: ['Cyan', 'SpotA'],
+      }),
+    ).toThrow(/Conflicting \/Solidities value for "Cyan"/);
+
+    // P31-T13: reverse order -> conflict
+    const doc2 = await PDFDocument.create();
+    const f2 = createPdfColorSpaceFactory(doc2, { profile: 'pdfx4' });
+    f2.getDeviceNArray({
+      colorants: [{ name: 'Cyan', type: 'process', solidity: 0.8 }, spotA],
+      printingOrder: ['Cyan', 'SpotA'],
+    });
+    expect(() =>
+      f2.getDeviceNArray({ colorants: [{ name: 'Cyan', type: 'process', solidity: 0.4 }, spotA] }),
+    ).toThrow(/Conflicting \/Solidities value for "Cyan"/);
+
+    // P31-T14: matching Cyan solidity 0.4 succeeds and emits no MixingHints when printingOrder omitted
+    const doc3 = await PDFDocument.create();
+    const f3 = createPdfColorSpaceFactory(doc3, { profile: 'pdfx4' });
+    const arrNoOrder = f3.getDeviceNArray({
+      colorants: [{ name: 'Cyan', type: 'process', solidity: 0.4 }, spotA],
+    });
+    const attrs = arrNoOrder.get(4) as PDFDict;
+    expect(attrs.get(PDFName.of('MixingHints'))).toBeUndefined();
+    expect(() =>
+      f3.getDeviceNArray({
+        colorants: [{ name: 'Cyan', type: 'process', solidity: 0.4 }, spotA],
+        printingOrder: ['Cyan', 'SpotA'],
+      }),
+    ).not.toThrow();
+
+    // P31-T15, T16, T17: pdfx1a allows Default key in solidities; pdfx4 still rejects
+    const doc4 = await PDFDocument.create();
+    const page4 = doc4.addPage();
+    const pdfx1aFactory = createPdfColorSpaceFactory(doc4, {
+      profile: 'pdfx1a',
+      solidities: { Default: 0.5 },
+    });
+    expect(() =>
+      createPdfColorSpaceRegistry(page4, { factory: pdfx1aFactory, solidities: { Default: 0.5 } }),
+    ).not.toThrow();
+    expect(() =>
+      createPdfColorSpaceFactory(doc4, { profile: 'pdfx4', solidities: { Default: 0.5 } }),
+    ).toThrow(/must not include the "Default" key/);
+
+    // P31-T18, T19: buildDeviceNTintTransformPs rejects non-array / array-like weights
+    expect(() => buildDeviceNTintTransformPs(null as never)).toThrow(RangeError);
+    expect(() => buildDeviceNTintTransformPs(undefined as never)).toThrow(RangeError);
+    expect(() => buildDeviceNTintTransformPs({ length: 1, 0: [1, 0, 0, 0] } as never)).toThrow(RangeError);
+
+    // P31-T20, T21, T22: cache key normalization for process unused metadata and empty printingOrder
+    for (const profile of ['pdfx4', 'pdfx1a'] as const) {
+      const d = await PDFDocument.create();
+      const p = d.addPage();
+      const reg = createPdfColorSpaceRegistry(p, { profile });
+      const k1 = reg.registerDeviceN({ colorants: [{ name: 'Cyan', type: 'process' }, spotA] });
+      const k2 = reg.registerDeviceN({
+        colorants: [
+          { name: 'Cyan', type: 'process', cmyk: { c: 0, m: 255, y: 0, k: 0 }, inkType: 'normal' },
+          spotA,
+        ],
+      });
+      expect(k2.toString()).toBe(k1.toString());
+    }
+
+    const doc5 = await PDFDocument.create();
+    const page5 = doc5.addPage();
+    const reg5 = createPdfColorSpaceRegistry(page5, { profile: 'pdfx4' });
+    const kBase = reg5.registerDeviceN({ colorants: [spotA] });
+    const kEmptyOrder = reg5.registerDeviceN({ colorants: [spotA], printingOrder: [] });
+    expect(kEmptyOrder.toString()).toBe(kBase.toString());
+
+    const reg6 = createPdfColorSpaceRegistry(doc5.addPage(), { profile: 'pdfx4' });
+    reg6.registerDeviceN({ colorants: [{ name: 'Cyan', type: 'process' }, spotA] });
+    expect(() =>
+      reg6.registerDeviceN({
+        colorants: [{ name: 'Cyan', type: 'process', inkType: 'bogus' as never }, spotA],
+      }),
+    ).toThrow(/inkType/i);
+  });
 });

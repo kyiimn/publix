@@ -362,18 +362,31 @@ const hasControlChar = (value: string): boolean => {
   return false;
 };
 
-/** Returns `true` when `value` is a non-empty, unpadded string without control characters. */
+/** Returns `true` when `value` is a non-empty, unpadded, valid UTF-16 string without control characters. */
 export const isValidBookRefText = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
   value === value.trim() &&
-  !hasControlChar(value);
+  !hasControlChar(value) &&
+  !hasLoneUtf16Surrogate(value);
 
 const ALLOWED_LEGACY_CMYK_KEYS: ReadonlySet<string> = new Set(['c', 'm', 'y', 'k']);
 
-const hasOnlyAllowedLegacyKeys = (record: Record<string, unknown>): boolean => {
+/**
+ * Returns `true` when `record` contains only legacy CMYK channel keys (`c`, `m`, `y`, `k`)
+ * plus an optional `kind` property whose value is `undefined`.
+ */
+export const hasOnlyAllowedLegacyKeys = (
+  record: Record<string, unknown>,
+  kindValue?: unknown,
+  hasKindSnapshot = false,
+): boolean => {
   for (const key of Object.keys(record)) {
-    if (key === 'kind' && record.kind === undefined) continue;
+    if (key === 'kind') {
+      const currentKind = hasKindSnapshot ? kindValue : record.kind;
+      if (currentKind === undefined) continue;
+      return false;
+    }
     if (!ALLOWED_LEGACY_CMYK_KEYS.has(key)) return false;
   }
   return true;
@@ -458,10 +471,11 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
   if (!isPlainObjectRecord(entry)) {
     return false;
   }
-  if ('kind' in entry && entry.kind !== undefined) {
+  const kindVal: unknown = 'kind' in entry ? entry.kind : undefined;
+  if (kindVal !== undefined) {
     return false;
   }
-  if (!hasOnlyAllowedLegacyKeys(entry)) {
+  if (!hasOnlyAllowedLegacyKeys(entry, kindVal, true)) {
     return false;
   }
   const candidate = entry as Partial<CMYKColor>;
@@ -527,18 +541,6 @@ export const normalizeSwatchEntry = (
   throw new RangeError('Swatch entry must be a valid legacy CMYK color or discriminated swatch with kind');
 };
 
-const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
-  'kind',
-  'parentName',
-  'tint',
-  'description',
-]);
-const ALLOWED_MIXED_INK_SWATCH_KEYS: ReadonlySet<string> = new Set([
-  'kind',
-  'components',
-  'groupId',
-  'description',
-]);
 const ALLOWED_LAB_KEYS: ReadonlySet<string> = new Set(['l', 'a', 'b']);
 const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
   'bookId',

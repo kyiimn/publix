@@ -233,4 +233,10 @@ describe('Patch 22 P22-T04: lab-conversion null/non-object RangeError guards', (
     expect(() => blendSubtractiveInksToRgb(null as never)).toThrow(RangeError);
     expect(() => blendSubtractiveInksToRgb([{ rgb: null as never, tintPct: 50 }])).toThrow(RangeError);
   });
+
+  it('throws RangeError when deltaE2000 overflows for extreme finite coordinates (P31-T35)', () => {
+    expect(() =>
+      deltaE2000({ l: 50, a: Number.MAX_VALUE, b: Number.MAX_VALUE }, { l: 50, a: 0, b: 0 }),
+    ).toThrow(RangeError);
+  });
 });

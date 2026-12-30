@@ -308,9 +308,19 @@ const formatMagickBpcArg = (useBpc: boolean): string =>
  * @throws {IccTransformError} When the file cannot be read, is malformed, or is not a CMYK `prtr` profile.
  */
 const loadCmykProfile = async (iccProfilePath: string): Promise<{ safePath: string; profileId: string }> => {
+  let safePath: string;
+  try {
+    safePath = normalizeMagickPath(iccProfilePath);
+  } catch (error) {
+    throw new IccTransformError(
+      `Invalid ICC profile path "${iccProfilePath}": ${errorMessage(error)}`,
+      { code: 'ICC_PATH_INVALID', profilePath: iccProfilePath, cause: error },
+    );
+  }
+
   let bytes: Uint8Array;
   try {
-    bytes = new Uint8Array(await fs.readFile(iccProfilePath));
+    bytes = new Uint8Array(await fs.readFile(safePath));
   } catch (error) {
     throw new IccTransformError(
       `Failed to read ICC profile "${iccProfilePath}": ${errorMessage(error)}`,
@@ -345,17 +355,18 @@ const loadCmykProfile = async (iccProfilePath: string): Promise<{ safePath: stri
     );
   }
 
-  let safePath: string;
-  try {
-    safePath = normalizeMagickPath(iccProfilePath);
-  } catch (error) {
-    throw new IccTransformError(
-      `Invalid ICC profile path "${iccProfilePath}": ${errorMessage(error)}`,
-      { code: 'ICC_PATH_INVALID', profilePath: iccProfilePath, cause: error },
-    );
-  }
-
   return { safePath, profileId };
+};
+
+const formatSyncExecErrorDetail = (error: unknown): string => {
+  const rawStderr = (error as { stderr?: Buffer | string } | null)?.stderr;
+  const stderr =
+    rawStderr instanceof Buffer
+      ? rawStderr.toString('utf8').trim()
+      : typeof rawStderr === 'string'
+        ? rawStderr.trim()
+        : '';
+  return stderr.length > 0 ? stderr : errorMessage(error);
 };
 
 /**
@@ -594,6 +605,7 @@ export const encodeLabInput = (
   const buffer = new Uint8Array(labs.length * pixelBytes);
   const view = new DataView(buffer.buffer);
   labs.forEach((lab, index) => {
+    assertFiniteLab(lab, index, '<encodeLabInput>');
     writeEncodedLabPixel(view, index * pixelBytes, lab, config);
   });
   return buffer;
@@ -934,7 +946,7 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
       });
     }
     throw new IccTransformError(
-      `ImageMagick Lab transport probe failed: ${errorMessage(error)}`,
+      `ImageMagick Lab transport probe failed: ${formatSyncExecErrorDetail(error)}`,
       { code: 'MAGICK_FAILED', profilePath, cause: error },
     );
   }
@@ -994,7 +1006,7 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
         });
       }
       throw new IccTransformError(
-        `ImageMagick Lab transport probe failed: ${errorMessage(error)}`,
+        `ImageMagick Lab transport probe failed: ${formatSyncExecErrorDetail(error)}`,
         { code: 'MAGICK_FAILED', profilePath, cause: error },
       );
     }
@@ -1480,7 +1492,6 @@ export const transformRgbPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const { magickIntent } = resolveIntent(options, iccProfilePath);
   const useBpc = resolveBpcFlag(options, iccProfilePath);
-  const profile = await loadCmykProfile(iccProfilePath);
 
   let inputRgbProfile: Uint8Array;
   if (options?.sourceIccProfile !== undefined) {
@@ -1525,6 +1536,8 @@ export const transformRgbPlanesToCmykWithIcc = async (
   } else {
     inputRgbProfile = getStandardSrgbIccProfile();
   }
+
+  const profile = await loadCmykProfile(iccProfilePath);
 
   const out: CmykPlanes = is16Bit
     ? {

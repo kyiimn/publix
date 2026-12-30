@@ -782,4 +782,43 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     expect(Object.is(negZeroBase.lab?.b, 0)).toBe(true);
     expect(Object.is(negZeroBase.solidity, 0)).toBe(true);
   });
+
+  it('keeps isLegacyCmykColor single-pass and rejects lone UTF-16 surrogates in bookRef (P31-T03, P31-T04, P31-T05)', () => {
+    // P31-T03: kind getter read exactly once in isLegacyCmykColor
+    let kindReads = 0;
+    const trickyLegacy = {
+      c: 0,
+      m: 255,
+      y: 0,
+      k: 0,
+      get kind(): undefined | 'base' {
+        kindReads += 1;
+        return kindReads === 1 ? undefined : 'base';
+      },
+    } as unknown as ColorSwatchEntry;
+    expect(isLegacyCmykColor(trickyLegacy)).toBe(true);
+    expect(kindReads).toBe(1);
+
+    // P31-T04 & P31-T05: lone UTF-16 surrogates rejected in bookRef, valid surrogate pair allowed
+    for (const badName of ['PAN\uD800', 'PAN\uDC00']) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 0, k: 0 },
+          bookRef: { bookId: '1', bookName: badName, code: '185' },
+        }),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        bookRef: { bookId: '1', bookName: 'PAN\uD83D\uDE00', code: '185' },
+      }),
+    ).not.toThrow();
+  });
 });

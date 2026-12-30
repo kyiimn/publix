@@ -20,6 +20,7 @@ import {
   getEncodedPdfNameByteLength,
   getPdfNameInternalByteLength,
   hasLoneUtf16Surrogate,
+  hasOnlyAllowedLegacyKeys,
   isLegacyCmykColor,
   isPlainObjectRecord,
   isReservedSpotNameInsensitive,
@@ -44,6 +45,16 @@ export {
   hasLoneUtf16Surrogate,
   isValidSpotPlateName,
 };
+
+/**
+ * Maximum Cartesian product of generated swatches (`∏(repeat + 1)`) allowed
+ * for a single `MixedInkGroupDef` to prevent unbounded OOM/CPU expansion.
+ */
+export const MAX_MIXED_INK_GROUP_COMBINATIONS = 4096;
+
+/** Canonical comparison key for case- and Unicode-normalization-insensitive spot plate collision detection. */
+const normalizeSpotPlateKey = (name: string): string =>
+  name.normalize('NFC').trim().toLowerCase();
 
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'kind',
@@ -773,7 +784,7 @@ const validateMixedInkSwatch = (
         hasSpotComponent = true;
         const target = getOwnSwatch(set, name);
         if (target && !isLegacyCmykColor(target) && target.kind === 'base') {
-          const resolvedSpotName = (target.spotName ?? name).trim().toLowerCase();
+          const resolvedSpotName = normalizeSpotPlateKey(target.spotName ?? name);
           if (seenSpotNames.has(resolvedSpotName)) {
             if (!duplicateSpotNames.has(resolvedSpotName)) {
               duplicateSpotNames.add(resolvedSpotName);
@@ -926,7 +937,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           'CMYK channels must be finite numbers in 0–255',
         );
       }
-      if (!hasOnlyAllowedKeys(entry, ALLOWED_CMYK_KEYS)) {
+      if (!hasOnlyAllowedLegacyKeys(entry as unknown as Record<string, unknown>)) {
         pushIssue(
           issues,
           'invalid-swatch-entry',
@@ -958,7 +969,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           'CMYK channels must be finite numbers in 0–255',
         );
       }
-      if (!hasOnlyAllowedKeys(entryRecord, ALLOWED_CMYK_KEYS)) {
+      if (!hasOnlyAllowedLegacyKeys(entryRecord, undefined, true)) {
         pushIssue(
           issues,
           'invalid-swatch-entry',
@@ -984,7 +995,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
         if (entry.colorType === 'spot' && entry.systemRole !== 'registration') {
           const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : swatchName;
           if (typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName)) {
-            const normalizedSpotPlate = effectiveSpotName.trim().toLowerCase();
+            const normalizedSpotPlate = normalizeSpotPlateKey(effectiveSpotName);
             const existingOwner = seenSpotPlates.get(normalizedSpotPlate);
             if (existingOwner !== undefined) {
               pushIssue(
@@ -1188,6 +1199,8 @@ export const validateMixedInkGroups = (
     const seenInkKeys = new Set<string>();
     const seenSpotNames = new Set<string>();
     let hasSpotInk = false;
+    let totalCombinations = 1;
+    let combinationsExceeded = false;
     for (const ink of group.inks) {
       if (!isPlainObjectRecord(ink)) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group ink entry must be a plain object');
@@ -1238,7 +1251,7 @@ export const validateMixedInkGroups = (
         } else {
           hasSpotInk = true;
           const target = safeSwatches[inkName] as BaseColorSwatch;
-          const resolvedSpotName = (target.spotName ?? inkName).trim().toLowerCase();
+          const resolvedSpotName = normalizeSpotPlateKey(target.spotName ?? inkName);
           if (seenSpotNames.has(resolvedSpotName)) {
             pushIssue(
               issues,
@@ -1265,6 +1278,13 @@ export const validateMixedInkGroups = (
       }
       if (typeof ink.repeat !== 'number' || !Number.isInteger(ink.repeat) || ink.repeat < 0 || ink.repeat > 100) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Invalid repeat count for ink "${inkName}"`, inkName);
+      } else if (!combinationsExceeded) {
+        const factor = ink.repeat + 1;
+        if (totalCombinations > Math.floor(MAX_MIXED_INK_GROUP_COMBINATIONS / factor)) {
+          combinationsExceeded = true;
+        } else {
+          totalCombinations *= factor;
+        }
       }
       if (!isFiniteInRange(ink.incrementPct, 0, 100)) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Invalid incrementPct for ink "${inkName}"`, inkName);
@@ -1283,6 +1303,14 @@ export const validateMixedInkGroups = (
           inkName,
         );
       }
+    }
+    if (combinationsExceeded) {
+      pushIssue(
+        issues,
+        'invalid-mixed-ink-group',
+        groupName || groupId,
+        `Mixed ink group generates more than ${MAX_MIXED_INK_GROUP_COMBINATIONS} swatch combinations`,
+      );
     }
     if (!hasSpotInk) {
       pushIssue(

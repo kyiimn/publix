@@ -1345,4 +1345,107 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     };
     expect(collectSwatchDependents('SpotA', orderedSet)).toEqual(['DepFirst', 'DepSecond', 'DepThird']);
   });
+
+  it('enforces Patch 31 kind:undefined legacy parity, mixed-ink combination cap, and NFC plate collision detection (P31-T01, T02, T06..T11)', () => {
+    // P31-T01: legacy CMYK with explicit kind: undefined is valid
+    expect(
+      validateSwatchGraph({
+        Brand: { c: 0, m: 255, y: 255, k: 0, kind: undefined } as unknown as ColorSwatchEntry,
+      }),
+    ).toEqual([]);
+
+    // P31-T02: out-of-range legacy CMYK with kind: undefined emits only invalid-cmyk-range
+    const badRangeIssues = issueCodes({
+      BadRange: { c: 300, m: 0, y: 0, k: 0, kind: undefined } as unknown as ColorSwatchEntry,
+    });
+    expect(badRangeIssues).toContain('invalid-cmyk-range');
+    expect(badRangeIssues).not.toContain('invalid-swatch-entry');
+
+    // P31-T06: 64 * 64 = 4096 passes
+    const spotSwatches: CMYKColorSet = {
+      SpotA: makeSpotBase('SpotA'),
+      SpotB: makeSpotBase('SpotB'),
+    };
+    expect(
+      validateMixedInkGroups(
+        [
+          {
+            id: 'ok',
+            name: 'OK',
+            inks: [
+              { name: 'SpotA', type: 'spot', initialPct: 0, repeat: 63, incrementPct: 1 },
+              { name: 'SpotB', type: 'spot', initialPct: 0, repeat: 63, incrementPct: 1 },
+            ],
+          },
+        ],
+        spotSwatches,
+      ),
+    ).toEqual([]);
+
+    // P31-T07: 65 * 65 = 4225 > 4096 rejected
+    const overIssues = validateMixedInkGroups(
+      [
+        {
+          id: 'over',
+          name: 'Over',
+          inks: [
+            { name: 'SpotA', type: 'spot', initialPct: 0, repeat: 64, incrementPct: 1 },
+            { name: 'SpotB', type: 'spot', initialPct: 0, repeat: 64, incrementPct: 1 },
+          ],
+        },
+      ],
+      spotSwatches,
+    );
+    expect(overIssues.filter((i) => i.code === 'invalid-mixed-ink-group').length).toBe(1);
+
+    // P31-T08: 16 inks with repeat 100 rejected without overflow
+    const manySwatches: CMYKColorSet = {};
+    const manyInks = Array.from({ length: 16 }, (_, idx) => {
+      const name = `S${idx}`;
+      manySwatches[name] = makeSpotBase(name);
+      return { name, type: 'spot' as const, initialPct: 0, repeat: 100, incrementPct: 0 };
+    });
+    const extremeIssues = validateMixedInkGroups(
+      [{ id: 'ext', name: 'Ext', inks: manyInks }],
+      manySwatches,
+    );
+    expect(extremeIssues.some((i) => i.code === 'invalid-mixed-ink-group')).toBe(true);
+
+    // P31-T09: NFC vs NFD spot plate collision in validateSwatchGraph
+    const nfcNfdSet: CMYKColorSet = {
+      SwatchA: makeSpotBase('Caf\u00e9'),
+      SwatchB: makeSpotBase('Cafe\u0301'),
+    };
+    expect(issueCodes(nfcNfdSet)).toContain('duplicate-spot-plate-name');
+
+    // P31-T10: NFC vs NFD spot plate collision in validateMixedInkSwatch
+    expect(
+      issueCodes({
+        ...nfcNfdSet,
+        Mix: {
+          kind: 'mixed-ink',
+          components: [
+            { name: 'SwatchA', type: 'spot', tint: 50 },
+            { name: 'SwatchB', type: 'spot', tint: 50 },
+          ],
+        },
+      }),
+    ).toContain('duplicate-mixed-ink-spot-name');
+
+    // P31-T11: NFC vs NFD spot plate collision in validateMixedInkGroups
+    const nfcGroupIssues = validateMixedInkGroups(
+      [
+        {
+          id: 'nfc',
+          name: 'NFC',
+          inks: [
+            { name: 'SwatchA', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 },
+            { name: 'SwatchB', type: 'spot', initialPct: 10, repeat: 0, incrementPct: 0 },
+          ],
+        },
+      ],
+      nfcNfdSet,
+    );
+    expect(nfcGroupIssues.some((i) => i.code === 'duplicate-mixed-ink-spot-name')).toBe(true);
+  });
 });

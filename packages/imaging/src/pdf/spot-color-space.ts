@@ -225,14 +225,17 @@ const cloneSoliditiesRecord = (
   return out;
 };
 
-const validateMixingHintDefaults = (options: PdfMixingHintOptions): void => {
+const validateMixingHintDefaults = (
+  options: PdfMixingHintOptions,
+  profile: PdfSpotProfile = 'pdfx4',
+): void => {
   if (options.printingOrder !== undefined) {
     if (!Array.isArray(options.printingOrder)) {
       throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
     }
     const seen = new Set<string>();
     for (const name of options.printingOrder) {
-      validateSpotColorantName(name, 'DeviceN PrintingOrder');
+      validateSpotColorantName(name, 'DeviceN PrintingOrder', profile);
       if (seen.has(name)) {
         throw new Error(`DeviceN MixingHints /PrintingOrder contains duplicate colorant "${name}"`);
       }
@@ -244,7 +247,7 @@ const validateMixingHintDefaults = (options: PdfMixingHintOptions): void => {
       throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
     }
     for (const [name, value] of Object.entries(options.solidities)) {
-      validateSpotColorantName(name, 'DeviceN Solidities');
+      validateSpotColorantName(name, 'DeviceN Solidities', profile);
       if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
         throw new RangeError(
           `Invalid DeviceN solidity for "${name}": ${String(value)} (expected finite number in [0, 1])`,
@@ -344,6 +347,9 @@ export const encodePdfSpotName = (name: string | Uint8Array): string => {
 export const buildDeviceNTintTransformPs = (
   weights: ReadonlyArray<readonly [number, number, number, number]>,
 ): string => {
+  if (!Array.isArray(weights)) {
+    throw new RangeError('DeviceN tint transform weights must be an array');
+  }
   if (weights.length === 0) {
     throw new Error('DeviceN tint transform requires at least one colourant');
   }
@@ -558,6 +564,7 @@ const hasDirectedPath = (
 const validateSpotColorantName = (
   rawName: string,
   context: 'Separation' | 'DeviceN' | 'DeviceN PrintingOrder' | 'DeviceN Solidities',
+  profile: PdfSpotProfile = 'pdfx4',
 ): void => {
   if (typeof rawName !== 'string' || rawName.trim().length === 0) {
     throw new Error(`${context} colorant name must not be empty or whitespace-only`);
@@ -576,9 +583,9 @@ const validateSpotColorantName = (
   if (context !== 'Separation' && PDF_RESERVED_SPOT_NAMES.has(rawName)) {
     throw new Error(`${context} colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
   }
-  if (context === 'DeviceN Solidities' && rawName === 'Default') {
+  if (context === 'DeviceN Solidities' && rawName === 'Default' && profile !== 'pdfx1a') {
     throw new Error(
-      'DeviceN MixingHints /Solidities must not include the "Default" key in PDF/X-4 (ISO 15930-7 §6.4.3.4)',
+      'DeviceN MixingHints /Solidities must not include the "Default" key in PDF/X-4 (recommended against by ISO 15930-7 §6.4.3.4)',
     );
   }
   // Validate RFC 3629 UTF-8 (rejects lone UTF-16 surrogates before byte-length measurement).
@@ -756,13 +763,26 @@ const deviceNSignature = (
       : hints.printingOrder === undefined
         ? null
         : Array.isArray(hints.printingOrder)
-          ? hints.printingOrder
+          ? hints.printingOrder.length === 0
+            ? null
+            : hints.printingOrder
           : ["__invalid_printing_order__", String(hints.printingOrder)];
   const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
     if (!isPlainRecord(c)) {
       return ['__invalid_colorant__', String(c)];
     }
     if (profile !== "pdfx1a") {
+      if (c.type === "process") {
+        const invalidInkTypeTag = isValidOptionalInkType(c.inkType)
+          ? null
+          : ["__invalid_inkType__", String(c.inkType)];
+        return [
+          c.name,
+          c.type,
+          c.solidity === undefined ? null : serializeSignatureNumber(c.solidity),
+          invalidInkTypeTag,
+        ];
+      }
       return [
         c.name,
         c.type,
@@ -816,6 +836,9 @@ const deviceNSignature = (
     const invalidInkTypeTag = isValidOptionalInkType(c.inkType)
       ? null
       : ["__invalid_inkType__", String(c.inkType)];
+    if (c.type === "process") {
+      return [c.name, c.type, invalidSolidityTag, invalidInkTypeTag];
+    }
     return [
       c.name,
       c.type,
@@ -862,7 +885,8 @@ export const createPdfColorSpaceFactory = (
       `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
     );
   }
-  validateMixingHintDefaults(options);
+  const effectiveProfile: PdfSpotProfile = options.profile ?? 'pdfx4';
+  validateMixingHintDefaults(options, effectiveProfile);
   const defaultOptions: PdfMixingHintOptions = Object.freeze({
     ...(options.printingOrder !== undefined && { printingOrder: Object.freeze([...options.printingOrder]) }),
     ...(options.solidities !== undefined && { solidities: Object.freeze(cloneSoliditiesRecord(options.solidities)) }),
@@ -1002,6 +1026,7 @@ export const createPdfColorSpaceFactory = (
     // /Separation ref so failed calls never leave orphan objects or partial state (W2-M3).
     const pendingEdges: Array<[string, string]> = [];
     const pendingSolidities: Array<[string, number]> = [];
+    const pendingProcessSolidities: Array<[string, number]> = [];
     let resolvedMixingHints: {
       hasOrder: boolean;
       hasSolidities: boolean;
@@ -1037,6 +1062,15 @@ export const createPdfColorSpaceFactory = (
         if (hasOrder && !hasExplicitKey) {
           mergedSolidities[name] = solidity;
         }
+      }
+      for (const { name, solidity } of processSolidityDefs) {
+        const prev = recordedSolidities.get(name);
+        if (prev !== undefined && prev !== solidity) {
+          throw new Error(
+            `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
+          );
+        }
+        pendingProcessSolidities.push([name, solidity]);
       }
       const hasSolidities = hasExplicitSolidities || (hasOrder && Object.keys(mergedSolidities).length > 0);
       if (hasOrder) {
@@ -1165,6 +1199,9 @@ export const createPdfColorSpaceFactory = (
         }
         attributesDict.set(PDFName.of('MixingHints'), mixingHints);
       }
+      for (const [name, value] of pendingProcessSolidities) {
+        recordedSolidities.set(name, value);
+      }
     }
 
     const colorantNames = doc.context.obj(
@@ -1268,7 +1305,9 @@ export const createPdfColorSpaceRegistry = (
       );
     }
   }
-  validateMixingHintDefaults(options);
+  const effectiveRegistryProfile: PdfSpotProfile =
+    options.profile ?? options.factory?.defaultOptions.profile ?? 'pdfx4';
+  validateMixingHintDefaults(options, effectiveRegistryProfile);
   const frozenRegistryPrintingOrder: readonly string[] | undefined =
     options.printingOrder !== undefined ? Object.freeze([...options.printingOrder]) : undefined;
   const frozenRegistrySolidities: Readonly<Record<string, number>> | undefined =

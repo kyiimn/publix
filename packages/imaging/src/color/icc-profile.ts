@@ -57,6 +57,12 @@ export const isPdfx4OutputIntentProfileClass = (deviceClass: string): boolean =>
   PDFX4_OUTPUT_PROFILE_CLASSES.has(deviceClass);
 
 const ICC_TAG_TABLE_OFFSET = 128;
+const ICC_MAX_RENDERING_INTENT = 3;
+const ICC_PCS_ILLUMINANT_OFFSET = 68;
+const ICC_D50_ILLUMINANT_X = 0x0000f6d6;
+const ICC_D50_ILLUMINANT_Y = 0x00010000;
+const ICC_D50_ILLUMINANT_Z = 0x0000d32d;
+const ICC_RESERVED_OFFSET = 100;
 const ICC_TAG_COUNT_BYTES = 4;
 const ICC_MIN_SIZE = 132;
 const ICC_SIGNATURE_OFFSET = 36;
@@ -335,6 +341,32 @@ export const inspectIccProfile = (
     throw new Error(`ICC profile PCS "${pcs}" is invalid (expected XYZ or Lab)`);
   }
 
+  const renderingIntent = view.getUint32(ICC_RENDERING_INTENT_OFFSET, false);
+  if (renderingIntent > ICC_MAX_RENDERING_INTENT) {
+    throw new Error(
+      `ICC profile header rendering intent ${renderingIntent} is invalid (expected 0..3 per ISO 15076-1 §7.2.15)`,
+    );
+  }
+  const illumX = view.getInt32(ICC_PCS_ILLUMINANT_OFFSET, false);
+  const illumY = view.getInt32(ICC_PCS_ILLUMINANT_OFFSET + 4, false);
+  const illumZ = view.getInt32(ICC_PCS_ILLUMINANT_OFFSET + 8, false);
+  if (
+    illumX !== ICC_D50_ILLUMINANT_X ||
+    illumY !== ICC_D50_ILLUMINANT_Y ||
+    illumZ !== ICC_D50_ILLUMINANT_Z
+  ) {
+    throw new Error(
+      `ICC profile header PCS illuminant (${illumX}, ${illumY}, ${illumZ}) does not match D50 (ISO 15076-1 §7.2.16)`,
+    );
+  }
+  for (let offset = ICC_RESERVED_OFFSET; offset < ICC_TAG_TABLE_OFFSET; offset += 1) {
+    if ((bytes[offset] ?? 0) !== 0) {
+      throw new Error(
+        `ICC profile header reserved byte at offset ${offset} must be 0 (ISO 15076-1 §7.2.19)`,
+      );
+    }
+  }
+
   const tagCount = view.getUint32(ICC_TAG_TABLE_OFFSET, false);
   const tagTableEnd = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + tagCount * ICC_TAG_RECORD_SIZE;
   if (tagCount === 0 || tagTableEnd > declaredSize) {
@@ -491,9 +523,9 @@ export const inspectIccProfile = (
           let clutEntries = 1;
           for (let d = 0; d < inCh; d += 1) {
             const gp = bytes[tag.offset + sub.offset + d] ?? 0;
-            if (gp < 1) {
+            if (gp < 2) {
               throw new Error(
-                `ICC profile tag ${tagName} (${typeSig}) clut grid point[${d}] must be >= 1`,
+                `ICC profile tag ${tagName} (${typeSig}) clut grid point[${d}] must be >= 2`,
               );
             }
             clutEntries *= gp;
@@ -595,6 +627,11 @@ export const inspectIccProfile = (
         const recOff = tag.offset + 16 + r * recordSize;
         const strLen = view.getUint32(recOff + 4, false);
         const strOffset = view.getUint32(recOff + 8, false);
+        if (strLen % 2 !== 0) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) record ${r} string length ${strLen} must be even (UTF-16BE, ISO 15076-1 §10.13)`,
+          );
+        }
         if (strLen > 0 && strOffset < recordsEnd) {
           throw new Error(
             `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
@@ -811,17 +848,27 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
   const tagCount = view.getUint32(ICC_TAG_TABLE_OFFSET, false);
   const tagTableEnd = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + tagCount * ICC_TAG_RECORD_SIZE;
   if (tagCount === 0 || tagTableEnd > declaredSize) return false;
+  const seen = new Set<string>();
+  let matchedValid = false;
   for (let i = 0; i < tagCount; i++) {
     const recordOffset = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + i * ICC_TAG_RECORD_SIZE;
-    if (readSignature(profile, recordOffset) !== tag) continue;
+    const signature = readSignature(profile, recordOffset);
+    if (seen.has(signature)) return false;
+    seen.add(signature);
+    if (signature !== tag) continue;
     const offset = view.getUint32(recordOffset + ICC_TAG_OFFSET_FIELD_OFFSET, false);
     const length = view.getUint32(recordOffset + ICC_TAG_LENGTH_FIELD_OFFSET, false);
-    return offset % ICC_TAG_ALIGNMENT_BYTES === 0
-      && offset >= tagTableEnd
-      && length > 0
-      && offset + length <= declaredSize;
+    if (
+      offset % ICC_TAG_ALIGNMENT_BYTES !== 0 ||
+      offset < tagTableEnd ||
+      length === 0 ||
+      offset + length > declaredSize
+    ) {
+      return false;
+    }
+    matchedValid = true;
   }
-  return false;
+  return matchedValid;
 };
 
 /**

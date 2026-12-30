@@ -1313,3 +1313,22 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 테스트 파일 **9/9 files (286/286 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS** (`'A'.repeat(128)` 및 `'가'.repeat(43)` 거부 단언 갱신).
 
+---
+
+## Patch 31 검증/패치 로그 — PDF MixingHints · ICC Header/LUT · Transform · CLI (2026-12-30)
+
+* `WU-P31-05` (`M-02`): `spot-color-space.ts` — `process` colorant `solidity` 전역 충돌 검증·원자적 기록 (`P31-T12`~`P31-T14`).
+* `WU-P31-06` (`M-03`): `spot-color-space.ts` — `validateMixingHintDefaults(options, profile)` 분기 (`pdfx1a` `Default` 허용, `pdfx4` 유지, `P31-T15`~`P31-T17`).
+* `WU-P31-07` (`L-05`): `spot-color-space.ts` — `buildDeviceNTintTransformPs` `Array.isArray(weights)` 가드 (`P31-T18`~`P31-T19`).
+* `WU-P31-08` (`L-06`, `L-07`): `spot-color-space.ts` — `deviceNSignature` `process` 미사용 메타 제외(invalid 태그 보존) 및 `printingOrder: []` → `null` 정규화 (`P31-T20`~`P31-T22`).
+* `WU-P31-09` (`M-05a`): `icc-profile.ts` — `renderingIntent(0..3)`, PCS D50 illuminant, reserved(100–127) 검증 + 합성 픽스처 2곳 D50 동기화 (`P31-T23`~`P31-T26`).
+* `WU-P31-10` (`M-05b`, `M-05c`): `icc-profile.ts` — `mAB `/`mBA ` CLUT `gridPoints < 2` 통일 및 `mluc` 짝수 `strLen` 검증 (`P31-T27`~`P31-T28`).
+* `WU-P31-11` (`L-10`): `icc-profile.ts` — `hasIccTag` 중복 태그 서명 전수 검사 (`P31-T29`).
+* `WU-P31-12` (`M-06`), `WU-P31-13` (`M-07`): `icc-transform.ts` — `loadCmykProfile` 경로 검증·`sourceIccProfile` 검증을 디스크 I/O 이전으로 이동 (`P31-T30`~`P31-T32`).
+* `WU-P31-14` (`L-08`, `L-09`): `icc-transform.ts` — `getLabTransportConfigSync` `stderr` 진단 및 `encodeLabInput` `assertFiniteLab` 검증 (`P31-T33`~`P31-T34`).
+* `WU-P31-15` (`L-11`): `lab-conversion.ts` `deltaE2000` 극단 유한값 오버플로 `RangeError` 가드, `magick-cli.ts` `assertSafeCliPath` C0/DEL 제어문자 전수 차단 (`P31-T35`~`P31-T36`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 파일 **9/9 files (291/291 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS** (`validate-pdfx4.test.ts` 기존 `mft1` `gridPoints: 0` 픽스처 6건 외 신규 회귀 0건).
+

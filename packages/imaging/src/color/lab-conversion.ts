@@ -419,7 +419,13 @@ export const deltaE2000 = (a: LabColor, b: LabColor): number => {
   const termL = deltaLPrime / sL;
   const termC = deltaCPrime / sC;
   const termH = deltaHPrime / sH;
-  return Math.sqrt(termL * termL + termC * termC + termH * termH + rT * termC * termH);
+  const result = Math.sqrt(termL * termL + termC * termC + termH * termH + rT * termC * termH);
+  if (!Number.isFinite(result)) {
+    throw new RangeError(
+      `deltaE2000 overflowed to a non-finite result for extreme Lab coordinates (${a.l}, ${a.a}, ${a.b}) vs (${b.l}, ${b.a}, ${b.b})`,
+    );
+  }
+  return result;
 };
 
 /**

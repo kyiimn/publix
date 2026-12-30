@@ -962,4 +962,66 @@ describe('blackPointCompensation propagation and cache keys', () => {
       }
     }
   });
+
+  it('validates path and sourceIccProfile before reading ICC profile, and guards encodeLabInput/sync stderr (P31-T30..T34)', async () => {
+    // P31-T30: non-existent unsafe paths return ICC_PATH_INVALID without disk read
+    for (const unsafe of ['/nonexistent/bad[0].icc', '-', '   ', '/tmp/a\nb.icc']) {
+      await expect(
+        transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], unsafe),
+      ).rejects.toMatchObject({ name: 'IccTransformError', code: 'ICC_PATH_INVALID' });
+    }
+
+    // P31-T31: non-existent safe path still returns ICC_READ_FAILED
+    await expect(
+      transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], '/nonexistent/valid-p31.icc'),
+    ).rejects.toMatchObject({ name: 'IccTransformError', code: 'ICC_READ_FAILED' });
+
+    // P31-T32: invalid sourceIccProfile throws INVALID_ICC_PROFILE before ICC_READ_FAILED
+    const planes = { r: new Uint8Array([0]), g: new Uint8Array([0]), b: new Uint8Array([0]) };
+    await expect(
+      transformRgbPlanesToCmykWithIcc(planes, 1, 1, '/nonexistent/valid-p31.icc', {
+        sourceIccProfile: new Uint8Array(0),
+      }),
+    ).rejects.toMatchObject({ name: 'IccTransformError', code: 'INVALID_ICC_PROFILE' });
+    await expect(
+      transformRgbPlanesToCmykWithIcc(planes, 1, 1, '/nonexistent/valid-p31.icc', {
+        sourceIccProfile: 'not-bytes' as never,
+      }),
+    ).rejects.toMatchObject({ name: 'IccTransformError', code: 'INVALID_ICC_PROFILE' });
+
+    // P31-T33: encodeLabInput rejects non-finite Lab
+    expect(() =>
+      encodeLabInput([{ l: Number.NaN, a: 0, b: 0 }], { mode: 'q16-integer', chromaOffset: 0.5 }),
+    ).toThrow(IccTransformError);
+    try {
+      encodeLabInput([{ l: Number.NaN, a: 0, b: 0 }], { mode: 'q16-integer', chromaOffset: 0.5 });
+    } catch (err) {
+      expect((err as IccTransformError).code).toBe('INVALID_INPUT');
+    }
+
+    // P31-T34: getLabTransportConfigSync includes stderr on execFileSync failure
+    vi.resetModules();
+    vi.doMock('node:child_process', async () => {
+      const actual = await vi.importActual<typeof import('node:child_process')>('node:child_process');
+      return {
+        ...actual,
+        execFileSync: vi.fn().mockImplementation(() => {
+          const e = Object.assign(new Error('Command failed'), {
+            stderr: Buffer.from('delegate failed'),
+          });
+          throw e;
+        }),
+      };
+    });
+    try {
+      const isolated = await import('./icc-transform.js');
+      isolated.resetLabTransportConfigForTesting();
+      expect(() =>
+        isolated.transformRgbToLabWithIccSync({ r: 255, g: 0, b: 0 }, getStandardSrgbIccProfile()),
+      ).toThrow(/delegate failed/);
+    } finally {
+      vi.doUnmock('node:child_process');
+      vi.resetModules();
+    }
+  });
 });

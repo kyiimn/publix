@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
 import {
   getIccColorSpaceChannelCount,
   getIccProfileId,
@@ -82,6 +83,9 @@ const buildSyntheticIcc = (options: {
   writeAscii(bytes, 16, options.colorSpace);
   writeAscii(bytes, 20, options.pcs ?? 'Lab ');
   writeAscii(bytes, 36, 'acsp');
+  view.setInt32(68, 0x0000f6d6, false);
+  view.setInt32(72, 0x00010000, false);
+  view.setInt32(76, 0x0000d32d, false);
   view.setUint32(128, tagCount, false);
   let cursor = headerAndTableSize;
   tagEntries.forEach((entry, index) => {
@@ -1508,5 +1512,118 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     // P29-T17: getIccProfileId throws structured Error for non-Uint8Array
     expect(() => getIccProfileId(null as never)).toThrow('ICC profile input must be a Uint8Array');
     expect(() => getIccProfileId({} as never)).toThrow('ICC profile input must be a Uint8Array');
+  });
+
+  it('validates ICC header intent, D50 illuminant, reserved bytes, mAB grid>=2, mluc even length, and duplicate tags in hasIccTag (P31-T23..T29)', () => {
+    const makeValidGray = (): Uint8Array =>
+      buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+        ],
+      });
+
+    // P31-T23: renderingIntent > 3
+    for (const badIntent of [4, 0xffffffff]) {
+      const buf = makeValidGray();
+      new DataView(buf.buffer).setUint32(64, badIntent, false);
+      expect(() => inspectIccProfile(buf)).toThrow(/rendering intent/);
+    }
+
+    // P31-T24: non-D50 PCS illuminant
+    const badIllum = makeValidGray();
+    const biView = new DataView(badIllum.buffer);
+    biView.setInt32(68, 0, false);
+    biView.setInt32(72, 0, false);
+    biView.setInt32(76, 0, false);
+    expect(() => inspectIccProfile(badIllum)).toThrow(/D50/);
+
+    // P31-T25: non-zero reserved bytes
+    for (const [offset, val] of [[100, 1], [127, 0xff]] as const) {
+      const buf = makeValidGray();
+      buf[offset] = val;
+      expect(() => inspectIccProfile(buf)).toThrow(/reserved byte/);
+    }
+
+    // P31-T26: standard sRGB passes
+    expect(() => inspectIccProfile(getStandardSrgbIccProfile())).not.toThrow();
+
+    // P31-T27: mAB CLUT gridPoint === 1 rejected
+    const mab = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 192 },
+      ],
+    });
+    const mv = new DataView(mab.buffer);
+    const a2bIdx = findTagRecordIndex(mab, 'A2B0');
+    const a2bOff = mv.getUint32(128 + 4 + a2bIdx * 12 + 4, false);
+    mab[a2bOff + 8] = 4; // inCh
+    mab[a2bOff + 9] = 3; // outCh
+    mv.setUint32(a2bOff + 12, 32, false); // bCurveOffset (3 * 12 = 36B -> [32, 68))
+    mv.setUint32(a2bOff + 24, 68, false); // clutOffset (20 + 2*2*2*1*3 = 44B -> [68, 112))
+    mv.setUint32(a2bOff + 28, 112, false); // aCurveOffset (4 * 12 = 48B -> [112, 160))
+    mab[a2bOff + 68 + 0] = 1; // gridPoints[0] = 1 < 2
+    mab[a2bOff + 68 + 1] = 2;
+    mab[a2bOff + 68 + 2] = 2;
+    mab[a2bOff + 68 + 3] = 2;
+    mab[a2bOff + 68 + 16] = 1; // precision
+    for (let c = 0; c < 3; c += 1) {
+      writeAscii(mab, a2bOff + 32 + c * 12, 'curv');
+    }
+    for (let c = 0; c < 4; c += 1) {
+      writeAscii(mab, a2bOff + 112 + c * 12, 'curv');
+    }
+    expect(() => inspectIccProfile(mab)).toThrow(/must be >= 2/);
+
+    // P31-T28: mluc odd strLen rejected
+    const mluc = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const mlv = new DataView(mluc.buffer);
+    const descIdx = findTagRecordIndex(mluc, 'desc');
+    const descOff = mlv.getUint32(128 + 4 + descIdx * 12 + 4, false);
+    mlv.setUint32(descOff + 8, 1, false); // recordCount
+    mlv.setUint32(descOff + 12, 12, false); // recordSize
+    mlv.setUint32(descOff + 16 + 4, 5, false); // odd strLen
+    mlv.setUint32(descOff + 16 + 8, 28, false); // strOffset
+    expect(() => inspectIccProfile(mluc)).toThrow(/must be even/);
+
+    // P31-T29: hasIccTag rejects duplicate tag signatures
+    const dup = new Uint8Array(makeValidGray().byteLength + 12);
+    const dupView = new DataView(dup.buffer);
+    const src = makeValidGray();
+    dup.set(src.subarray(0, 128), 0);
+    dupView.setUint32(0, dup.byteLength, false);
+    const origCount = new DataView(src.buffer).getUint32(128, false);
+    dupView.setUint32(128, origCount + 1, false);
+    for (let i = 0; i < origCount; i += 1) {
+      const sOff = 132 + i * 12;
+      dup.set(src.subarray(sOff, sOff + 12), sOff);
+      const oldOff = dupView.getUint32(sOff + 4, false);
+      dupView.setUint32(sOff + 4, oldOff + 12, false);
+    }
+    const extraRec = 132 + origCount * 12;
+    dup.set(dup.subarray(132, 132 + 12), extraRec);
+    dup.set(src.subarray(132 + origCount * 12), 132 + (origCount + 1) * 12);
+    expect(hasIccTag(dup, 'desc')).toBe(false);
   });
 });

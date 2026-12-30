@@ -1277,3 +1277,34 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 * `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
 * 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `assertValidRawCodeBytes`·`isValidSpotPlateName` 단일소스 확인.
+
+---
+
+## Patch 31 검증/패치 로그 — Core · PDF MixingHints · ICC Header/LUT · CLI (M-01~M-07, L-01~L-11, 2026-12-30)
+
+* **기준 커밋**: `publix` `23ba0ccf` (`packages/layout-element` 서브모듈 `5e327da`, 변경 없음)
+* **대상**: `packages/core/src/lib/{color-swatch,color-swatch-graph}.ts`, `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/color/{icc-profile,icc-transform,lab-conversion}.ts`, `packages/imaging/src/lib/magick-cli.ts`, 합성 ICC 픽스처(`icc-profile.test.ts`, `pdf-renderer/.../icc-fixture.ts`) 및 회귀 테스트(`P31-T01`~`P31-T36`)
+
+### 적용 내역 (`WU-P31-01` ~ `WU-P31-16`)
+* `WU-P31-01` (`M-01`, `L-04`): `color-swatch.ts` — `hasOnlyAllowedLegacyKeys` export 및 스냅샷 인자 지원, `isLegacyCmykColor` `kind` 단일 읽기(single-pass화); `color-swatch-graph.ts` — line 929/961에서 `hasOnlyAllowedLegacyKeys` 공유 (`P31-T01`~`P31-T03`).
+* `WU-P31-02` (`L-01`, `L-03`): `color-swatch.ts` — `isValidBookRefText`에 `!hasLoneUtf16Surrogate(value)` 추가, 미사용 `ALLOWED_TINT_SWATCH_KEYS`/`ALLOWED_MIXED_INK_SWATCH_KEYS` 제거 (`P31-T04`~`P31-T05`).
+* `WU-P31-03` (`M-04`): `color-swatch-graph.ts` — `MAX_MIXED_INK_GROUP_COMBINATIONS = 4096` 추가 및 데카르트 곱 오버플로 안전 상한 검사 (`packages/core/src/index.ts`의 `export *` 통해 자동 re-export, `P31-T06`~`P31-T08`).
+* `WU-P31-04` (`L-02`): `color-swatch-graph.ts` — `normalizeSpotPlateKey`(`.normalize('NFC').trim().toLowerCase()`) 헬퍼 도입 및 3개 충돌 검사 지점 통일 (`P31-T09`~`P31-T11`).
+* `WU-P31-05` (`M-02`): `spot-color-space.ts` — `process` colorant `solidity`를 `printingOrder` 유무와 무관하게 전역 충돌 검증·원자적 기록 (`P31-T12`~`P31-T14`).
+* `WU-P31-06` (`M-03`): `spot-color-space.ts` — `validateMixingHintDefaults(options, profile)` 분기(`pdfx1a`에서 `Default` 허용, `pdfx4`는 유지 및 스펙 권고 문구 정확화, `P31-T15`~`P31-T17`).
+* `WU-P31-07` (`L-05`): `spot-color-space.ts` — `buildDeviceNTintTransformPs` `Array.isArray(weights)` 가드 (`P31-T18`~`P31-T19`).
+* `WU-P31-08` (`L-06`, `L-07`): `spot-color-space.ts` — `deviceNSignature`에서 `process` 미사용 메타 제외(invalid 태그 보존) 및 `printingOrder: []` → `null` 정규화 (`P31-T20`~`P31-T22`).
+* `WU-P31-09` (`M-05a`): `icc-profile.ts` — `renderingIntent(0..3)`, PCS D50 illuminant, reserved(100–127) 헤더 검증 추가 및 합성 픽스처 2곳(`icc-profile.test.ts`, `icc-fixture.ts`) D50 동기화 (`P31-T23`~`P31-T26`).
+* `WU-P31-10` (`M-05b`, `M-05c`): `icc-profile.ts` — `mAB `/`mBA ` CLUT `gridPoints < 2` 통일 및 `mluc` 홀수 `strLen` 거부 (`P31-T27`~`P31-T28`).
+* `WU-P31-11` (`L-10`): `icc-profile.ts` — `hasIccTag` 중복 태그 서명 전수 검사 (`P31-T29`).
+* `WU-P31-12` (`M-06`): `icc-transform.ts` — `loadCmykProfile`에서 `normalizeMagickPath`를 `fs.readFile` 이전으로 이동 (`P31-T30`~`P31-T31`).
+* `WU-P31-13` (`M-07`): `icc-transform.ts` — `transformRgbPlanesToCmykWithIcc`에서 `sourceIccProfile` 검증을 `loadCmykProfile` 이전으로 이동 (`P31-T32`).
+* `WU-P31-14` (`L-08`, `L-09`): `icc-transform.ts` — `formatSyncExecErrorDetail`로 `getLabTransportConfigSync` 오류에 `stderr` 포함, `encodeLabInput`에 `assertFiniteLab` 검증 추가 (`P31-T33`~`P31-T34`).
+* `WU-P31-15` (`L-11`): `lab-conversion.ts` — `deltaE2000` 비유한 오버플로 `RangeError` 가드(`Number.MAX_VALUE` 좌표); `magick-cli.ts` — `assertSafeCliPath` C0/DEL 제어문자(`0x00`–`0x1F`, `0x7F`) 전수 차단 (`P31-T35`~`P31-T36`).
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (159/159 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 파일 **9/9 files (291/291 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS** (`validate-pdfx4.test.ts`는 기존 Patch 24.1 `mft1` `gridPoints: 0` 합성 픽스처 부채 6건 외 신규 회귀 0건, D50 illuminant 통과 확인).
+* `packages/layout-element` · `@publix/dtp-dto`: `tsc --noEmit` **PASS**.
+* 비목표/불변식: `apps/cts`·`packages/cts`·`packages/imaging/src/acb/`·`overprint-gs.ts`·`packages/layout-element/dist` 무변경.

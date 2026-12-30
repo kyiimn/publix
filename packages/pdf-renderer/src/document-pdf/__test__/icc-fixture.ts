@@ -42,6 +42,9 @@ export const makeMinimalIcc = (deviceClass: string, colorSpace: string): Buffer 
   bytes[9] = 0x40;
   bytes.write(`${deviceClass}${colorSpace}XYZ `, 12, 'latin1');
   bytes.write('acsp', 36, 'latin1');
+  bytes.writeInt32BE(0x0000f6d6, 68);
+  bytes.writeInt32BE(0x00010000, 72);
+  bytes.writeInt32BE(0x0000d32d, 76);
   bytes.writeUInt32BE(tags.length, 128);
   let cursor = headerAndTable;
   tags.forEach((tag, index) => {

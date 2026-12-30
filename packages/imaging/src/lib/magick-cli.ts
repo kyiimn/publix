@@ -23,15 +23,23 @@ export const IMAGING_EXEC_OPTIONS = {
   maxBuffer: IMAGING_MAX_BUFFER_BYTES,
 } as const;
 
+const hasCliControlChar = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+};
+
 /**
- * Validates that a CLI path does not contain control characters (`\0`, `\r`, `\n`),
+ * Validates that a CLI path does not contain C0/DEL control characters (`0x00`–`0x1F`, `0x7F`),
  * rejects the stdin sentinel (`'-'`), and resolves it to an absolute path so
  * leading `-` or `@` cannot be misinterpreted as option flags or response files.
  *
  * @param filePath - Raw file path passed to an external CLI tool.
  * @param label - Tool label used in error messages (defaults to `'CLI'`).
  * @returns Validated absolute path.
- * @throws {Error} When `filePath === '-'` or contains `\0`, `\r`, or `\n`.
+ * @throws {Error} When `filePath === '-'` or contains C0/DEL control characters (`0x00`–`0x1F`, `0x7F`).
  */
 export const assertSafeCliPath = (filePath: string, label = 'CLI'): string => {
   if (typeof filePath !== 'string' || filePath.trim().length === 0) {
@@ -40,7 +48,7 @@ export const assertSafeCliPath = (filePath: string, label = 'CLI'): string => {
   if (filePath === '-') {
     throw new Error(`Unsafe ${label} path: stdin ("-") is not allowed`);
   }
-  if (filePath.includes('\0') || filePath.includes('\r') || filePath.includes('\n')) {
+  if (hasCliControlChar(filePath)) {
     throw new Error(`Unsafe ${label} path containing control characters: ${filePath}`);
   }
   return path.resolve(filePath);
@@ -48,13 +56,13 @@ export const assertSafeCliPath = (filePath: string, label = 'CLI'): string => {
 
 /**
  * Normalises a raster file path for ImageMagick so leading `-`/`@` cannot be
- * misinterpreted as flags or response files, and rejects control characters
- * and bracket characters that conflict with ImageMagick frame-selector syntax (`[0]`).
+ * misinterpreted as flags or response files, and rejects C0/DEL control characters
+ * (`0x00`–`0x1F`, `0x7F`) and bracket characters that conflict with ImageMagick frame-selector syntax (`[0]`).
  *
  * @param filePath - Raw input or output path.
  * @param options - Optional validation flags (`forbidPercent` rejects `%` format specifiers in output paths).
  * @returns Absolute path safe to pass to `magick`.
- * @throws {Error} When the path contains `\0`, `\r`, `\n`, `[`, or `]`, or contains `%` when `options.forbidPercent` is `true`.
+ * @throws {Error} When the path contains C0/DEL control characters, `[`, or `]`, or contains `%` when `options.forbidPercent` is `true`.
  */
 export const normalizeMagickPath = (
   filePath: string,
