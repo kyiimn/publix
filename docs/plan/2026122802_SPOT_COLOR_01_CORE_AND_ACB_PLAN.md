@@ -1707,3 +1707,11 @@ pnpm --dir packages/pdf-renderer test
 * **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 **무변경**.
 * **연동 사항**: `packages/layout-element` Patch 51.1(`WU-P51.1-02`)에서 `ColorResolver.isSpot`에 `hasOwnProperty` + `readOwnEnumerableProp`을 도입하여 `packages/core/src/lib/color-swatch-graph.ts`와 1:1 패리티 완성.
 * **검증 결과**: `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts` → **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 51.1 로그 참조.
+
+---
+
+## Patch 52 연동 검증 로그 — `packages/core` 동결 유지 · `C-14` 슬래시 스와치 키 계약 충돌 기록 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 **무변경**.
+* **충돌 확인 (`C-14` / `WU-P52-02`)**: `cross-package-ssot-parity.test.ts:1219,1267`이 `'Brand/Red'` 스와치 키 허용(Patch 38/41/42)을 고정하고 있어, `packages/layout-element` `ink-alias.ts`의 `/` 차단은 원복하고 `#`·제어문자·127B 차단을 유지함.
+* **검증 결과**: `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts` → **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 52 로그 참조.

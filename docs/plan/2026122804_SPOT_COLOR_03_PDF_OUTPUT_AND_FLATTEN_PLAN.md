@@ -1491,3 +1491,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 
 * **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
 * **연동 사항**: Phase 2 `packages/layout-element` Patch 51.1(`WU-P51.1-01`~`09`)에서 `rawEntry` 스냅샷 격리, `isSpot` own-enumerable 패리티, `planColors` 다단계 Mixed Ink 고정점 정리, `canvas` 아웃라인 빈 이름 독립 `tint` 해석 및 `frame`/`text-frame` `data-overprint` 가드를 해소하여 Phase 3 출력 소비 전 입력 계약 일관성을 유지함. 상세 내역 및 검증 결과는 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 51.1 로그 참조.
+
+---
+
+## Patch 52 연동 참고 로그 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
+* **연동 사항**: Phase 2 `packages/layout-element` Patch 52(`WU-P52-01`~`15`)에서 `mixed-ink` 키 중복·감산 병합 SSOT 통합, `table-engine` 빈 `seg.color` `SYSTEM_SWATCH_BLACK` `colorSpec` 방출, `effectiveTextStyle` 결합 색상 누수 차단, `document-normalize`↔`book-sync` `inkManager`/`mixedInkGroups` SSOT 통합 및 `-0` Tint 정규화를 반영함. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 52 로그 참조.

@@ -1228,3 +1228,37 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25)
   * **기존(pre-existing) 구 기대값 불일치 (Patch 51.1 미변경 영역)**: `color-resolver.test.ts` 5건(`'#FFFFFF'` vs Patch 37 `'transparent'`), `book-sync.test.ts` 7건(Patch 40/42/50 `aliasTo` 제거 및 빈 `inkManager` 정규화).
   * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행(`AGENTS.md` 정책).
+
+---
+
+## Patch 52 검증/패치 로그 — 확정 결함 19건 근본 해소 + 공개 함수 공통 계약 테스트 행렬(M-01..M-10) 확장 (2026-12-31)
+
+* **기준**: 메인 `56465314` / 서브모듈 `packages/layout-element` `8ceef16`
+* **수정 내용 (`WU-P52-01` ~ `WU-P52-15`)**:
+  * **Phase A (Color Engine & Ink Alias)**:
+    * `WU-P52-01` (`C-01`, High): `src/engine/color-resolver.ts` — `_validateMixedInkComponents` 단일 private 헬퍼 추출 후 `isSpot`·`_resolveMixedInkPrintSpec` 양쪽에 적용(키 기준 `normalizeSpotPlateKey` 중복 차단, 상이 키 동일 `spotName` 감산 병합 `WU-14-20` 계약 보존).
+    * `WU-P52-02` (`C-14`, Low) **[정직한 충돌 기록 — 미적용/원복]**: 계획서 지시대로 `ink-alias.ts` `INK_KEY_FORBIDDEN_CHAR_RE`에 `/`를 추가했으나, 동결된 `packages/core/src/lib/cross-package-ssot-parity.test.ts:1219,1267`(`P38-T04 슬래시 키 허용` — `'Brand/Red'` 스와치 키 + 안전한 `spotName: 'Brand Red'`)과 직접 충돌하여 2건 실패함. `packages/core` 동결 정책 및 교차 패리티 게이트 준수를 위해 `/` 차단을 원복하고 `#`·제어문자·UTF-8 127B 차단을 유지함(향후 정책 변경 승인 시 `@publix/core`와 동시 변경 필요).
+  * **Phase B (References DAG · Book-Sync · Document-Normalize SSOT)**:
+    * `WU-P52-03` (`C-03`, Medium): `src/engine/color-references.ts` — `cleanupDependentsFixpoint` 추가 후 `replaceColorInDocumentData`/`mergeColorsInDocumentData`의 `cleanupTints`↔`cleanupMixedInks`를 fixpoint 수렴으로 전환.
+    * `WU-P52-04` (`C-05`/`C-06`/`C-16`): `color-references.ts` — 무-`spotName` 커스텀 별색 `rename` 시 PDF 제약·판 키 충돌 거부(Process `'Red/Blue'` 허용), `rename`의 `mixedInkGroups[].inks` 중복 제거를 `resolveMixedSpotPlateKey`로 통일, `merge` 신규 타겟 생성 시 `linkedExternal: true` 원본 `spotName` 보존(원본 불변 shallow copy).
+    * `WU-P52-05` (`C-15`, Low): `color-references.ts` — `visitTableCell`/`visitTable`/`visitFrame`에 `Array.isArray` 및 객체/`null` 가드 추가.
+    * `WU-P52-06` (`C-04`, Medium): `src/engine/book-sync.ts` `planColors` fixpoint — 비-`base`/`[None]`/`[Paper]`로 강등된 부모를 가리키는 타겟 로컬 `tint` 삭제(`base:process` 강등 시에는 유효 process tint로 보존).
+    * `WU-P52-07` (`C-07`/`C-08`, Medium): `src/engine/document-normalize.ts`에서 `sanitizeMixedInkGroupInks`/`sanitizeSpotInkOverride`/`sanitizeInkManagerScalars` 추출 export → `book-sync.ts` `planMixedInkGroups`/`planInkManager`가 직접 재사용하도록 SSOT 통합 및 외부 `placedSpotInks` `aliasTo` 대칭성 통일(미사용 `omitUndefinedFields` 제거).
+    * `WU-P52-08` (`C-17`, Low): `src/engine/tint.ts` `clampTintPercent`/`clampUnitTint`에서 `-0 → +0` SSOT 정규화, `document-normalize.ts` tint 변경 비교 8곳 전수 `!Object.is(normalized, value)` 통일, `normalizeMasterFrameTree`/`cleanParagraphBlocksColorDefaults`/`cleanInlineContentColorDefaults`/`cleanTableColorDefaults.cleanFace`/`cleanFrameColorDefaults`에 `null`/비객체 가드 추가.
+  * **Phase C (7계층 상속 · DOM/Canvas/Print 3-Way · Edit/IME)**:
+    * `WU-P52-09` (`C-02`, High): `src/engine/text-frame-engine.ts` `effectiveTextStyle`을 `mergeCoupledTextColorLayer` 2단 병합으로 교체(`getEffectiveStyleAt`/`getCommonStyleInRange` 연동 해소).
+    * `WU-P52-10` (`C-09` Medium, `C-18` Low): `column.element.ts`/`note-band-dom.ts` 빈 `outlineColorName` 시 `SYSTEM_SWATCH_BLACK` 폴백으로 Canvas/Print 3-Way 통일, `text-frame.element.ts` `hasOwnColor`에 `.trim()` 추가.
+    * `WU-P52-11` (`C-10`/`C-11`, Medium): `frame.element.ts` `_hasVisibleBorderColor()` 공용 헬퍼 추가, 직선 4-div·타원·둥근 테두리 `[None]`/`'none'` 가드 적용 및 타원 `<ellipse>`·`div[border="rounded"]` `data-overprint` 동기화.
+    * `WU-P52-12` (`C-12`, Medium): `text-edit-controller.ts` `_renderCompositionOverlay`/`_applyOptimisticInlineOverrides`/`_applyOptimisticDecorations` 3경로에 `isTextFillOverprintActive`/`isVisibleColorOverprint`/`transparent` 가드 적용.
+    * `WU-P52-13` (`C-13`, Medium): `td.element.ts` `set diagonals`/`set diagonalColor`에 `_syncHostOverprintAttribute()` 추가.
+    * `WU-P52-14` (`C-19`, Low): `table-engine.ts`/`table.element.ts` 빈 `seg.color` (`""`) 시 `SYSTEM_SWATCH_BLACK` 폴백 통일.
+  * **Phase D (`WU-P52-15`)**: `public-contract-matrix.test.ts` (`M-01..M-10`, `P52-T01..T06`, `T11..T12`, `T17..T19`) 및 `spot-color-dom.test.ts` (`P52-T07..T09`, `T13..T14`, `T16`) 확장.
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `public-contract-matrix.test.ts`: **PASS (45/45)**
+  * `spot-color-dom.test.ts`: **PASS (22/22)**
+  * `long-doc-byte-identity.test.ts`: **PASS (3/3)**
+  * `ink-alias.test.ts`: **PASS (1/1)**
+  * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
+  * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행.
