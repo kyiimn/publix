@@ -1318,7 +1318,7 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
         SpotD: makeSpot('SpotD'),
         MyProcess: { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 0 } },
         TintA: { kind: 'tint', parentName: 'SpotA', tint: 50 },
-        RegFake: makeSpot('RegFake', { systemRole: 'registration' }),
+        RegFake: makeSpot('RegFake', { systemRole: 'registration', spotName: 'All' }),
       },
       inkManager: {
         inks: {

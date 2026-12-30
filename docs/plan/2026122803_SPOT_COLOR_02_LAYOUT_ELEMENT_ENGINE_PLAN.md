@@ -1071,3 +1071,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P45-04` (`CORE-LE-05`): `_resolveMixedInkPrintSpec` O(N) `Map` 전환 및 `_resolveEntry` 단일 스냅샷 캐싱.
   * `WU-P45-05` (`CORE-01`): `isLegacyCmykColor`에 `isValidCmykByte`(`0..255`) 적용.
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`cross-package-ssot-parity.test.ts`) **23/23 PASS**.
+
+---
+
+## Patch 49 검증/패치 로그 — Phase 2 (`layout-element`) 30건 결함 근본 해소 및 `SPOT_COLOR_02` 동결(Freeze) 준비 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `5afb4b9` (`dist/` 미빌드 — 사용자 명시 승인 전 수행 금지)
+* **작업 단위 (`WU-P49-01` ~ `WU-P49-15`)**:
+  * **축 1 (색상·스펙 SSOT)**:
+    * `WU-P49-01` (`L-02`): `src/types/style/color.type.ts` `PDF_PROCESS_COLORANT_ORDER` `as const` 튜플화 및 `MAX_PDF_NAME_BYTES`, `FORBIDDEN_SWATCH_KEYS` export 단일화; `color-resolver.ts`, `ink-alias.ts` 재사용(`FORBIDDEN_INK_KEYS` 별칭 유지).
+    * `WU-P49-02` (`H-01`, `H-02`): `color-resolver.ts` `sanitizeSwatchForSerialization`에 `mixed-ink` 5종(단일 `componentCount`, `hasOwnProperty` 희소 검사, 중복 성분명, 표준 process명, 시스템 스와치 spot 차단, spot 최소 1개) 및 `base` `systemRole` 2종(`registration`→`spot`+`'All'`, `none/paper/black`→`process`) 불변식 1:1 동기화.
+    * `WU-P49-03` (`M-02`, `L-01`, `L-03`): `_snapshotNormalizedSwatch` `tint.description` 보존, `hasOnlyAllowedLegacyKeys` 비열거형 own key/`extra` 차단, `ColorResolver.get()` / `types.ts` JSDoc에 SC-D4(간이 Lab→CMYK 폴백 금지) 계약 명문화 및 테스트 고정.
+  * **축 2 (7층 스타일 결합 병합 & DOM/Canvas/Print 패리티)**:
+    * `WU-P49-04` (`H-06`): `src/engine/text-color-inheritance.ts` `mergeCoupledTextColorLayer` 공용 헬퍼 도입(`delete` 기반 제거) 및 `style-resolver.ts`(6곳)·`edit/core/paragraph-style.ts` 통합.
+    * `WU-P49-05` (`H-07`, `M-06`): `resolveFootnoteEffectiveStylesFromBase`를 `resolveNamedStyle(..., "paragraph")` + `mergeCoupledTextColorLayer`로 통일; `text-frame-engine.ts` `getEffectiveStyleAt` 결합 병합 통일.
+    * `WU-P49-06` (`H-08`, `M-07`): `src/utils/note-band-dom.ts` 각주 글리프 페인트 해석(`resolveTextRunPaint`) 및 외곽선(`webkitTextStroke` + `data-overprint`) 렌더링 추가.
+    * `WU-P49-07` (`M-08`, `L-12`): `column.element.ts` 본문 외곽선 색 상속 시 인라인 `color`/`colorTint`/`colorOverprint` 갱신 반영, `text-frame-engine.ts`·`column.element.ts` 빈/`[None]` `outlineColorName` CSS 가드.
+    * `WU-P49-08` (`L-09`, `L-10`, `L-13`, `L-14`): `note-band-dom.ts` 빈 구분선/장식선 색 상속, `note-text-controller.ts` 캐럿 `colorTint` 반영, `ResolvedLineStyle` / `resolveLineStyle`에 `strokeTint`/`strokeOverprint` 추가.
+  * **축 3 (`color-references.ts` DAG SSOT)**:
+    * `WU-P49-09` (`M-01`): `assertValidMutationTargetName` 도입 및 `rename`/`replace`/`merge` 통합.
+    * `WU-P49-10` (`H-03`, `H-04`, `H-05`): `assertReplacementTargetSafe` 사전 자기 의존/종속 MixedInk 차단, `cleanupTintsAfterReplacement` 사후 Tint 평탄화/제거, `mergeColorsInDocumentData` 결정론적 Base 우선 선정.
+    * `WU-P49-11` (`L-04`, `L-05`, `L-06`, `L-07`): `placedSpotInks` NFC 매칭, `countSwatchReferences` 외부 배치 별색 포함, `findUnusedSwatches` `includeInkManager=false`, `remappedEntries` 코드유닛 오름차순 정렬.
+  * **축 4 (`book-sync.ts`)**:
+    * `WU-P49-12` (`M-03`, `M-04`, `M-05`): `planInkManager` 신규 빈 객체 팬텀 드리프트 차단, `planColors` spot→process 강등 시 종속 `mixed-ink` 분해·정리 및 `planMixedInkGroups` `isPlainObjectRecord` 안전 필터링, `synchronizeBookDocument`/`detectBookSyncDrift` JSDoc `@throws {Error}` 정정, `synchronizeBook` 내 로컬 `document` → `nextDoc` 이름 정리.
+  * **축 5 (방어·정적 감시·계약 행렬)**:
+    * `WU-P49-13` (`L-08`, `L-11`): `image-engine.ts` `colorRegistry.ready !== false && typeof getPrintColorSpec === "function"` 가드; `scripts/verify-engine-dom-free.mjs` bare `window`/`document` 탐지 보강(`window?:` 타입 속성 제외).
+    * `WU-P49-14`: `color-resolver.test.ts`, `text-color-inheritance.test.ts`, `color-references.test.ts`, `book-sync.test.ts`에 Patch 49 계약 행렬 테스트 추가; `packages/core/src/lib/cross-package-ssot-parity.test.ts`의 `RegFake` 픽스처에 `spotName: 'All'` 정합 반영.
+* **검증 결과 (정직한 기록)**:
+  * `packages/layout-element` `tsc --noEmit`: **PASS (0 errors)**
+  * `node scripts/verify-engine-dom-free.mjs`: **PASS (오탐 0건)**
+  * `@publix/core` `cross-package-ssot-parity.test.ts`: **PASS (23/23 tests)**
+  * Patch 49 신규 계약 행렬 테스트(`-t "P49|WU-P49"`): **PASS (4/4 files, 4/4 tests)**
+  * `text-color-inheritance.test.ts`, `long-doc-byte-identity.test.ts`, `canvas.element.test.ts`, `spot-color-engine.test.ts`, `spot-color-dom.test.ts`, `book-sync-drift.test.ts`: **PASS**
+  * **기존(pre-existing) 구 기대값 불일치 (Patch 49 미변경 영역)**:
+    * `color-resolver.test.ts` 5건: Patch 37 이후 빈 `mixed-ink`가 `'transparent'`를 반환하나 Patch 8 테스트가 `'#FFFFFF'`를 기대함.
+    * `book-sync.test.ts` 4건 / `color-references.test.ts` 1건: Patch 40/42 이후 비별색(`SpotB` legacy / `ProcessBlue` / 예약어 `All`)이 `aliasTo`에서 제거되나 구 테스트가 보존을 기대함.
+  * `scripts/verify-canvas-parity.mjs`: 샌드박스 환경에서 Chromium `chrome_crashpad_handler` 실행 불가로 **미검증(환경 제약)**.
+
+### 위협 모델(Threat Model) 및 비대상(Non-Goals)
+
+* **검증 대상 (In-Scope)**: 외부 문서 JSON 역직렬화·스와치/DAG 변이·7층 스타일 결합 병합·DOM/Canvas/Print 페인트 패리티·북 동기화 드리프트/사이클 방어.
+* **비대상 (Non-Goals)**: 신뢰된 동일 프로세스 내 `Array.prototype`/`Object.prototype` 글로벌 오염, 의도적 악성 `Proxy` 트랩, 멀티스레드 `SharedArrayBuffer` 동시 변조에 대한 추가 방어.
