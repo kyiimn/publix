@@ -1142,3 +1142,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `@publix/core` `cross-package-ssot-parity.test.ts`: **PASS (24/24 tests)**
   * **기존(pre-existing) 구 기대값 불일치 (Patch 50 미변경 영역)**: `color-resolver.test.ts` 5건(`'#FFFFFF'` vs Patch 37 `'transparent'`), `book-sync.test.ts` 4건 및 `color-references.test.ts` 1건(Patch 40/42 비별색/예약어 `aliasTo` 제거).
   * `packages/layout-element/dist/`: **미변경(미빌드 확인)**.
+
+---
+
+## Patch 50 후속 검증/패치 로그 — Low 엣지 케이스 4건 근본 해소 및 계약 행렬 테스트 보강 (2026-12-31)
+
+* **기준**: 메인 `83b29cf8` / 서브모듈 `packages/layout-element` `7cf0f65` (`dist/` 미빌드, 미커밋 작업트리)
+* **프로덕션 수정 (4건)**:
+  * `src/engine/color-references.ts`: `cleanupTintsAfterReplacement`를 고정점(`do { ... } while (passDegenerateKeys.size > 0)`) 루프로 전환해 다중 홉 Case C 체인(`SpotA ← TintA ← TintX`)이 `replace("SpotA", "[Paper]")` 후에도 잔여 댕글링/퇴화 없이 수렴하도록 근본 수정.
+  * `src/engine/book-sync.ts`: `planMixedInkGroups`에 `eventByKey` `Map` + `recordEvent`를 도입해 무효 `source` 그룹이 1차 병합·2차 정리 루프를 모두 거칠 때 `mixedInkGroup:${id}` 이벤트가 중복 기록되지 않도록 수정(`unchanged` → `updated`, `added` 유지).
+  * `src/utils/note-band-dom.ts`: `colorName === "[None]"`일 때 `data-overprint="true"` 속성이 부여되지 않도록 각주 룰/장식/본문 채움·외곽선 분기에 가드 추가.
+  * `src/engine/paragraph-canvas.ts`: 빈 `deco.colorName`이 단락 기본 페인트를 상속할 때 불필요한 기본값 `colorTint: 100` 방출을 생략(`defaultMainPaint.tint !== 100`일 때만 명시).
+* **테스트 행렬 보강 및 수정**:
+  * **행렬 A**: `color-resolver.test.ts` (`A-01`, `A-09` 단언 보강)
+  * **행렬 B**: `color-references.test.ts` (`B-01` non-`TypeError` 단언, `B-09` 2-hop 병합 및 다중 홉 Case C 고정점 검증, `B-10` `NaN` tint 및 3-키 픽스처 검증)
+  * **행렬 C**: `text-color-inheritance.test.ts` (`C-02` 4채널 독립 초기화, `C-05` `resolveBlockTextStylePatch`/`resolveRunCharacterStyle`/`extractStyleOverridePayload` 추가 및 `offset`/`selection` 시그니처 정합) — *`C-04`(`TextFrameEngine.getEffectiveStyleAt` 인라인 색상 덮어쓰기)는 이번 변경 미포함*
+  * **행렬 D**: `book-sync.test.ts` (`D-05` 무효 `source` 그룹 중복 이벤트 방지 검증)
+  * **행렬 E**: `canvas.element.test.ts` (`E-03`), `spot-color-dom.test.ts` (`E-04`), `note-band-dom.test.ts` (`[None]` overprint 가드)
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `pnpm --dir packages/layout-element exec vitest run` (영향 8개 파일: `line-geometry`, `image-engine`, `text-color-inheritance`, `book-sync-drift`, `long-doc-byte-identity`, `canvas.element`, `note-band-dom`, `spot-color-dom`): **PASS (8/8 files, 62/62 tests)**
+  * `pnpm --dir packages/layout-element exec vitest run color-resolver.test.ts color-references.test.ts book-sync.test.ts -t "P50 matrix|P49"`: **PASS (3/3 files, 13/13 tests)**
+  * `packages/layout-element/dist/`: **미변경(미빌드 확인)**.
+  * 수정 파일: 총 11개 (`423 insertions(+), 87 deletions(-)`), 커밋/푸시 미수행.
