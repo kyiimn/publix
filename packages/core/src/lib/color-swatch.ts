@@ -330,6 +330,8 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
  * // → { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } }
  * ```
  */
+const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
+
 export const normalizeSwatchEntry = (
   entry: ColorSwatchEntry,
 ): BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch => {
@@ -344,7 +346,12 @@ export const normalizeSwatchEntry = (
       kind: 'base',
       colorType: 'process',
       colorModel: 'cmyk',
-      cmyk: { c, m, y, k },
+      cmyk: {
+        c: normalizeZero(c),
+        m: normalizeZero(m),
+        y: normalizeZero(y),
+        k: normalizeZero(k),
+      },
     };
   }
   if (
@@ -390,11 +397,6 @@ const ALLOWED_MIXED_INK_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'groupId',
   'description',
 ]);
-const ALLOWED_MIXED_INK_COMPONENT_KEYS: ReadonlySet<string> = new Set([
-  'name',
-  'type',
-  'tint',
-]);
 const ALLOWED_LAB_KEYS: ReadonlySet<string> = new Set(['l', 'a', 'b']);
 const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
   'bookId',
@@ -408,8 +410,6 @@ const VALID_COLOR_MODELS: ReadonlySet<string> = new Set(['cmyk', 'lab']);
 const VALID_INK_TYPES: ReadonlySet<string> = new Set(['normal', 'opaque', 'opaque-ignore', 'transparent']);
 const VALID_SYSTEM_ROLES: ReadonlySet<string> = new Set(['none', 'paper', 'black', 'registration']);
 const VALID_MIXED_COMPONENT_TYPES: ReadonlySet<string> = new Set(['process', 'spot']);
-
-const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
 
 const isValidCmykByte = (v: unknown): v is number =>
   typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 255;
@@ -615,8 +615,11 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
         if (
           cleanedBookRef === undefined ||
           typeof cleanedBookRef.bookId !== 'string' ||
+          cleanedBookRef.bookId.trim().length === 0 ||
           typeof cleanedBookRef.bookName !== 'string' ||
+          cleanedBookRef.bookName.trim().length === 0 ||
           typeof cleanedBookRef.code !== 'string' ||
+          cleanedBookRef.code.trim().length === 0 ||
           (cleanedBookRef.acbVersion !== undefined &&
             (typeof cleanedBookRef.acbVersion !== 'number' ||
               !Number.isInteger(cleanedBookRef.acbVersion) ||

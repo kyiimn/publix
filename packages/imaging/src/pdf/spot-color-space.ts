@@ -231,8 +231,20 @@ const formatPsNumber = (value: number): string => {
  * encodePdfSpotName('a(b)#c');          // 'a#28b#29#23c'
  * ```
  */
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
+
 export const encodePdfSpotName = (name: string | Uint8Array): string => {
-  const bytes = typeof name === 'string' ? Buffer.from(name, 'utf8') : name;
+  let bytes: Uint8Array;
+  if (typeof name === 'string') {
+    bytes = Buffer.from(name, 'utf8');
+  } else {
+    try {
+      UTF8_FATAL_DECODER.decode(name);
+    } catch {
+      throw new Error('PDF Name bytes must be a valid UTF-8 sequence (ISO 15930-7 §6.6 / RFC 3629)');
+    }
+    bytes = name;
+  }
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) {
     const byte = bytes[i] ?? 0;
@@ -329,12 +341,17 @@ type ResolvedSpotColorant = {
  * @throws {Error} When the colourant lacks both `alternate` and `cmyk`, or a Lab alternate lacks resolved `cmyk`.
  */
 const resolveSpotColorant = (colorant: PdfDeviceNColorantDefinition): ResolvedSpotColorant => {
-  const alternate: SpotAlternateSpec | undefined = colorant.alternate
-    ?? (colorant.cmyk !== undefined ? { model: 'cmyk', cmyk: colorant.cmyk } : undefined);
+  const alternate: SpotAlternateSpec | undefined =
+    colorant.alternate !== undefined
+      ? colorant.alternate
+      : (colorant.cmyk !== undefined ? { model: 'cmyk', cmyk: colorant.cmyk } : undefined);
   if (alternate === undefined) {
     throw new Error(`DeviceN spot colourant "${colorant.name}" requires alternate or cmyk`);
   }
+  assertValidAlternateModel(alternate, `DeviceN spot colourant "${colorant.name}"`);
   if (alternate.model === 'cmyk' && colorant.cmyk !== undefined) {
+    validateAlternateCmyk(alternate.cmyk, `DeviceN spot colourant "${colorant.name}"`);
+    validateAlternateCmyk(colorant.cmyk, `DeviceN spot colourant "${colorant.name}"`);
     const a = alternate.cmyk;
     const b = colorant.cmyk;
     if (a.c !== b.c || a.m !== b.m || a.y !== b.y || a.k !== b.k) {
@@ -600,23 +617,26 @@ const canonicalizeCmykTuple = (
  */
 const canonicalizeAlternateTuple = (alternate: SpotAlternateSpec | undefined): unknown => {
   if (alternate === undefined) return null;
-  if (typeof alternate !== 'object' || alternate === null) {
+  if (typeof alternate !== 'object' || alternate === null || Array.isArray(alternate)) {
     return `__invalid_alternate__:${String(alternate)}`;
   }
   if (alternate.model === "cmyk") {
     const tuple = canonicalizeCmykTuple(alternate.cmyk);
     return Array.isArray(tuple) ? ["cmyk", ...tuple] : ["cmyk", tuple ?? [0, 0, 0, 0]];
   }
-  if (typeof alternate.lab !== "object" || alternate.lab === null) {
-    return ["lab", `__invalid_lab__:${String(alternate.lab)}`, canonicalizeCmykTuple(alternate.fallbackCmyk)];
+  if (alternate.model === "lab") {
+    if (typeof alternate.lab !== "object" || alternate.lab === null || Array.isArray(alternate.lab)) {
+      return ["lab", `__invalid_lab__:${String(alternate.lab)}`, canonicalizeCmykTuple(alternate.fallbackCmyk)];
+    }
+    return [
+      "lab",
+      serializeSignatureNumber(alternate.lab.l),
+      serializeSignatureNumber(alternate.lab.a),
+      serializeSignatureNumber(alternate.lab.b),
+      canonicalizeCmykTuple(alternate.fallbackCmyk),
+    ];
   }
-  return [
-    "lab",
-    serializeSignatureNumber(alternate.lab.l),
-    serializeSignatureNumber(alternate.lab.a),
-    serializeSignatureNumber(alternate.lab.b),
-    canonicalizeCmykTuple(alternate.fallbackCmyk),
-  ];
+  return ["__unsupported_model__", String((alternate as { model?: unknown }).model)];
 };
 
 /**
@@ -663,6 +683,15 @@ const deviceNSignature = (
       } catch {
         alternateOrCmyk = canonicalizeAlternateTuple(c.alternate);
       }
+      const hasInvalidAlternate =
+        c.alternate !== undefined &&
+        (typeof c.alternate !== "object" ||
+          c.alternate === null ||
+          Array.isArray(c.alternate) ||
+          (c.alternate.model !== "cmyk" && c.alternate.model !== "lab"));
+      const invalidAlternateTag = hasInvalidAlternate
+        ? ["__invalid_alternate__", canonicalizeAlternateTuple(c.alternate)]
+        : null;
       const invalidLabTag =
         c.alternate?.model === "lab" && !isValidLabTuple(c.alternate.lab)
           ? ["__invalid_lab__", canonicalizeAlternateTuple(c.alternate)]
@@ -677,6 +706,7 @@ const deviceNSignature = (
         c.name,
         c.type,
         alternateOrCmyk,
+        invalidAlternateTag,
         invalidLabTag,
         invalidSolidityTag,
         invalidInkTypeTag,
@@ -717,6 +747,11 @@ export const createPdfColorSpaceFactory = (
   doc: PDFDocument,
   options: PdfMixingHintOptions = {},
 ): PdfColorSpaceFactory => {
+  if (options.profile !== undefined && options.profile !== 'pdfx4' && options.profile !== 'pdfx1a') {
+    throw new Error(
+      `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
+    );
+  }
   const defaultOptions: PdfMixingHintOptions = Object.freeze({
     ...(options.printingOrder !== undefined && { printingOrder: Object.freeze([...options.printingOrder]) }),
     ...(options.solidities !== undefined && { solidities: Object.freeze({ ...options.solidities }) }),
@@ -778,6 +813,9 @@ export const createPdfColorSpaceFactory = (
     const spotColorantDefs: PdfSeparationDefinition[] = [];
     const processColorants: string[] = [];
     for (const colorant of def.colorants) {
+      if (typeof colorant !== 'object' || colorant === null || Array.isArray(colorant)) {
+        throw new Error('DeviceN colorant entry must be a non-null plain object');
+      }
       validateSpotColorantName(colorant.name, 'DeviceN');
       if (seen.has(colorant.name)) {
         throw new Error(`DeviceN colorant name "${colorant.name}" must not be duplicated`);
@@ -795,6 +833,11 @@ export const createPdfColorSpaceFactory = (
         processColorants.push(colorant.name);
         weights.push(vector);
         continue;
+      }
+      if (colorant.type !== 'spot') {
+        throw new Error(
+          `DeviceN colourant "${colorant.name}" has invalid type "${String(colorant.type)}" (expected "process" or "spot")`,
+        );
       }
       if (isProcessColorantName(colorant.name)) {
         throw new Error(
@@ -1071,6 +1114,11 @@ export const createPdfColorSpaceRegistry = (
   page: PDFPage,
   options: PdfColorSpaceRegistryOptions = {},
 ): PdfColorSpaceRegistry => {
+  if (options.profile !== undefined && options.profile !== 'pdfx4' && options.profile !== 'pdfx1a') {
+    throw new Error(
+      `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
+    );
+  }
   if (options.factory !== undefined && options.profile !== undefined) {
     const factoryProfile: PdfSpotProfile = options.factory.defaultOptions.profile ?? 'pdfx4';
     if (options.profile !== factoryProfile) {

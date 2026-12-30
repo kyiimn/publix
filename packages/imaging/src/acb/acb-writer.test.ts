@@ -742,4 +742,26 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       );
     }
   });
+
+  it('rejects prototype keys in book.colorSpace (P25-T09)', () => {
+    for (const badSpace of ['toString', 'constructor', 'valueOf', 'hasOwnProperty']) {
+      expectErrorCode(
+        () =>
+          serializeAcb({
+            version: 1,
+            bookId: 9002,
+            title: 'ProtoTest',
+            prefix: '',
+            suffix: '',
+            description: '',
+            pageSize: 1,
+            pageSelectorOffset: 0,
+            colorSpace: badSpace as never,
+            isSpot: true,
+            entries: [],
+          }),
+        'UNSUPPORTED_COLOR_SPACE',
+      );
+    }
+  });
 });

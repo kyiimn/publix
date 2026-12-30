@@ -52,4 +52,10 @@ describe('transformRgbToLabWithIccSync Lab chroma offset (WU-10.1-03)', () => {
       transformRgbToLabWithIccSync(null as unknown as { r: number; g: number; b: number }, srgb),
     ).toThrow(expect.objectContaining({ code: 'INVALID_INPUT' }));
   });
+
+  it('throws IccTransformError INVALID_ICC_PROFILE for null profile bytes (P25-T10)', () => {
+    expect(() =>
+      transformRgbToLabWithIccSync({ r: 255, g: 0, b: 0 }, null as never),
+    ).toThrow(expect.objectContaining({ code: 'INVALID_ICC_PROFILE' }));
+  });
 });

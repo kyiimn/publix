@@ -62,7 +62,7 @@
 - **수정 파일**:
   - `packages/core/src/index.ts`
 - **정확한 구현 계약**:
-  - `SwatchGraphIssueCode` (21종): `'forbidden-swatch-key' | 'invalid-swatch-entry' | 'reserved-name-default' | 'system-swatch-mutation' | 'missing-parent' | 'tint-parent-not-base' | 'cycle' | 'invalid-tint' | 'invalid-cmyk-range' | 'invalid-lab-range' | 'missing-lab' | 'invalid-channel-count' | 'duplicate-component' | 'duplicate-mixed-ink-spot-name' | 'duplicate-spot-plate-name' | 'missing-spot-in-mixed-ink' | 'invalid-mixed-component-ref' | 'invalid-mixed-ink-group' | 'reserved-spot-name' | 'invalid-solidity' | 'invalid-ink-type'`.
+  - `SwatchGraphIssueCode` (21종): `'forbidden-swatch-key' | 'invalid-swatch-entry' | 'reserved-name-default' | 'system-swatch-mutation' | 'missing-parent' | 'tint-parent-not-base' | 'cycle' | 'invalid-tint' | 'invalid-cmyk-range' | 'invalid-lab-range' | 'missing-lab' | 'invalid-channel-count' | 'duplicate-component' | 'duplicate-mixed-ink-spot-name' | 'duplicate-spot-plate-name' | 'missing-spot-in-mixed-ink' | 'invalid-mixed-component-ref' | 'invalid-mixed-ink-group' | 'reserved-spot-name' | 'invalid-solidity' | 'invalid-spot-name'`.
   - `validateSwatchGraph(set: CMYKColorSet): SwatchGraphIssue[]`:
     - `'default'` 키 거부.
     - `TintColorSwatch`: `parentName`이 존재해야 하며, 부모는 반드시 `kind === 'base'`(또는 레거시 CMYK)여야 한다(Tint→Tint 중첩 거부, InDesign 표준). `tint`는 `0 <= tint <= 100` 유한수.
@@ -1028,3 +1028,35 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/dto`: `tsc --noEmit` **PASS**.
 * `@publix/dtp-api`: `tsc --noEmit` **PASS**.
 * `@publix/layout-editor`: 스와치 관련 20개 TS errors 전부 해소. 기존 범위 외 오류 1건(`src/components/text-style/text-style.ts:94` `DEFAULT_TEXT_STYLE_SETTING` 필드 누락)만 잔존.
+
+---
+
+## Patch 25 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `451d9d0a`, `packages/layout-element` 서브모듈 `c949b01`
+* **대상**: `@publix/core`, `@publix/imaging`, `packages/layout-element`, `docs/plan/*.md`
+
+### 적용 내역 (`P25-T01` ~ `P25-T13`)
+* **Phase A (`@publix/core`)**:
+  * `P25-T01` (`H-1`): `color-swatch-graph.ts` — `hasTintCycle`·`validateTintSwatch` `isPlainObjectRecord` 가드 추가로 `null`/배열 부모 크래시 차단.
+  * `P25-T02` (`M-2`): `color-swatch-graph.ts` — `isAllowedSpotLookupKey` 공용 헬퍼 추출 및 `isSpotSwatch`/`isSpotEntry`(`tint`)/`isValidMixedInkSpotComponent` 통일(`default`/금지키/앞뒤 공백 차단).
+  * `P25-T03` (`M-4`): `color-swatch.ts` — `normalizeZero` 상단 이동, `normalizeSwatchEntry` 레거시 CMYK `-0` 정규화(`toBe` 참조 동일성 유지), `sanitizeSwatchForSerialization` `bookRef` 공백 문자열 거부.
+  * `P25-T04` (`L-3a`): `color-swatch.ts` 미사용 `ALLOWED_MIXED_INK_COMPONENT_KEYS` 제거.
+* **Phase B (`@publix/imaging` PDF)**:
+  * `P25-T05` (`H-2`): `spot-color-space.ts` — `resolveSpotColorant`에서 `colorant.alternate !== undefined` 명시 체크(`null` 폴백 차단) 및 `assertValidAlternateModel` 호출, `canonicalizeAlternateTuple` `model` 분기 명시, `pdfx1a` `deviceNSignature` `invalidAlternateTag` 추가로 캐시 우회 차단(정상 중복 제거 유지).
+  * `P25-T06` (`H-3`): `getDeviceNArray` 비-plain 컬러런트 가드 및 `colorant.type !== 'spot'` 명시 거부.
+  * `P25-T07` (`M-1`): `encodePdfSpotName(Uint8Array)` `TextDecoder('utf-8', { fatal: true })` RFC 3629 검증 추가.
+  * `P25-T08` (`M-3`): `createPdfColorSpaceFactory`/`Registry` `options.profile` (`pdfx4`/`pdfx1a`) 화이트리스트 검증 추가.
+* **Phase C (`@publix/imaging` ACB / ICC)**:
+  * `P25-T09` (`H-4a`): `acb-writer.ts` `ACB_COLOR_SPACE_CODES` `hasOwnProperty` 가드 추가.
+  * `P25-T10` (`H-4b`, `L-2`, `L-3b`): `icc-transform.ts` `resolveIntent` `hasOwnProperty` 가드, `sourceIccProfile`/`iccProfileBytes` `instanceof Uint8Array` 가드, `toMagickIccArg` 일관 적용, 미사용 `q16ToByte` 제거.
+  * `P25-T11` (`L-1`): `icc-profile.ts` `curv`/`para` 페이로드 길이 및 `functionType` (`0–4`) 검증 추가.
+* **Phase D (`layout-element` 패리티 및 문서 정합화)**:
+  * `P25-T12` (`M-2`, `M-4` 패리티): `packages/layout-element/src/engine/color-resolver.ts` `bookRef` 공백 문자열 거부 및 `ColorResolver.isSpot` 앞뒤 공백/금지키/Tint `parentName` 가드 동기화, `cross-package-ssot-parity.test.ts` 패리티 테스트 확장.
+  * `P25-T13` (`L-4`): 본 문서 65행 `SwatchGraphIssueCode` 목록의 `'invalid-ink-type'` → `'invalid-spot-name'` 정정.
+
+### 검증 결과 (`P25-T14`)
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (146/146 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 25 대상 8개 테스트 파일 **8/8 files (262/262 tests) PASS** (`spot-color-space.test.ts` 68/68 포함).
+* `packages/layout-element`: `tsc --noEmit` **PASS**, `build` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
+* `@publix/pdf-renderer`, `@publix/dto`, `@publix/dtp-api`: `tsc --noEmit` **PASS**.

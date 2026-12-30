@@ -1129,4 +1129,46 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     badClutMab[cmOff + 48] = 2; // precision = 2
     expect(() => inspectIccProfile(badClutMab)).toThrow(/clut data.*exceeds tag length/);
   });
+
+  it('validates curv and para tag payload lengths and functionType (P25-T11)', () => {
+    const buildGray = (typeSig: 'curv' | 'para', payloadLength?: number) =>
+      buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig, ...(payloadLength !== undefined ? { payloadLength } : {}) },
+        ],
+      });
+
+    // curv count=256 in 16B tag -> throw
+    const badCurv = buildGray('curv', 16);
+    const curvIdx = findTagRecordIndex(badCurv, 'kTRC');
+    const curvOff = new DataView(badCurv.buffer).getUint32(128 + 4 + curvIdx * 12 + 4, false);
+    new DataView(badCurv.buffer).setUint32(curvOff + 8, 256, false);
+    expect(() => inspectIccProfile(badCurv)).toThrow(/curv.*payload/);
+
+    // para functionType=5 (unsupported) -> throw
+    const badParaType = buildGray('para', 16);
+    const ptIdx = findTagRecordIndex(badParaType, 'kTRC');
+    const ptOff = new DataView(badParaType.buffer).getUint32(128 + 4 + ptIdx * 12 + 4, false);
+    new DataView(badParaType.buffer).setUint16(ptOff + 8, 5, false);
+    expect(() => inspectIccProfile(badParaType)).toThrow(/unsupported functionType/);
+
+    // para functionType=3 needs 32B -> 16B throws, 32B passes
+    const shortPara = buildGray('para', 16);
+    const spIdx = findTagRecordIndex(shortPara, 'kTRC');
+    const spOff = new DataView(shortPara.buffer).getUint32(128 + 4 + spIdx * 12 + 4, false);
+    new DataView(shortPara.buffer).setUint16(spOff + 8, 3, false);
+    expect(() => inspectIccProfile(shortPara)).toThrow(/para.*payload/);
+
+    const okPara = buildGray('para', 32);
+    const okIdx = findTagRecordIndex(okPara, 'kTRC');
+    const okOff = new DataView(okPara.buffer).getUint32(128 + 4 + okIdx * 12 + 4, false);
+    new DataView(okPara.buffer).setUint16(okOff + 8, 3, false);
+    expect(() => inspectIccProfile(okPara)).not.toThrow();
+  });
 });

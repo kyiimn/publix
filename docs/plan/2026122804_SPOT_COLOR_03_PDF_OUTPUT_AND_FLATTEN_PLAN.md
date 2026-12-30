@@ -1172,3 +1172,19 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 24.1 대상 10개 테스트 파일 **10/10 files (269/269 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
 
+---
+
+## Patch 25 검증/패치 로그 (2026-12-30)
+
+* `P25-T05` (`H-2`): `spot-color-space.ts` — `resolveSpotColorant` `alternate !== undefined` 체크 및 `assertValidAlternateModel`, `canonicalizeAlternateTuple` 명시 분기, `pdfx1a` `deviceNSignature` `invalidAlternateTag` 추가.
+* `P25-T06` (`H-3`): `getDeviceNArray` 비-plain 가드 및 `colorant.type !== 'spot'` 거부.
+* `P25-T07` (`M-1`): `encodePdfSpotName(Uint8Array)` RFC 3629 UTF-8 검증(`TextDecoder` `fatal: true`).
+* `P25-T08` (`M-3`): `createPdfColorSpaceFactory`/`Registry` `options.profile` 화이트리스트 검증.
+* `P25-T09` (`H-4a`): `acb-writer.ts` `ACB_COLOR_SPACE_CODES` `hasOwnProperty` 가드.
+* `P25-T10` (`H-4b`, `L-2`, `L-3b`): `icc-transform.ts` `intent` `hasOwnProperty`, `null` 프로필 가드, `toMagickIccArg` 통일, 미사용 `q16ToByte` 제거.
+* `P25-T11` (`L-1`): `icc-profile.ts` `curv`/`para` 페이로드 길이 및 `functionType` (`0–4`) 검증 추가.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 25 대상 8개 테스트 파일 **8/8 files (262/262 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+

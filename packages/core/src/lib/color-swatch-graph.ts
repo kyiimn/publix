@@ -333,12 +333,20 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
  * @returns `true` when following `parentName` links revisits any tint key.
  * @throws This function does not throw.
  */
+const isAllowedSpotLookupKey = (key: unknown): key is string =>
+  typeof key === 'string' &&
+  key.trim().length > 0 &&
+  key === key.trim() &&
+  !FORBIDDEN_SWATCH_KEYS.has(key) &&
+  key !== 'default' &&
+  !SYSTEM_SWATCH_SPEC_BY_NAME.has(key);
+
 const hasTintCycle = (startName: string, set: CMYKColorSet): boolean => {
   const visited = new Set<string>([startName]);
   let currentName = startName;
   for (;;) {
     const current = getOwnSwatch(set, currentName);
-    if (current === undefined || isLegacyCmykColor(current) || current.kind !== 'tint') {
+    if (!isPlainObjectRecord(current) || isLegacyCmykColor(current) || current.kind !== 'tint') {
       return false;
     }
     const nextName = current.parentName;
@@ -652,6 +660,10 @@ const validateTintSwatch = (
   const parent = getOwnSwatch(set, entry.parentName);
   if (parent === undefined) {
     pushIssue(issues, 'missing-parent', swatchName, `Tint parent "${entry.parentName}" does not exist`);
+    return;
+  }
+  if (!isPlainObjectRecord(parent)) {
+    pushIssue(issues, 'tint-parent-not-base', swatchName, 'Tint parent must be a base swatch');
     return;
   }
   if (isLegacyCmykColor(parent)) {
@@ -1129,14 +1141,7 @@ export const isValidMixedInkSpotComponent = (
   set: CMYKColorSet,
   componentName: string,
 ): boolean => {
-  if (
-    typeof componentName !== 'string' ||
-    componentName.trim().length === 0 ||
-    componentName !== componentName.trim() ||
-    FORBIDDEN_SWATCH_KEYS.has(componentName) ||
-    componentName === 'default' ||
-    SYSTEM_SWATCH_SPEC_BY_NAME.has(componentName)
-  ) {
+  if (!isAllowedSpotLookupKey(componentName)) {
     return false;
   }
   const entry = getOwnSwatch(set, componentName);
@@ -1347,11 +1352,7 @@ const isSpotEntry = (
       );
     case 'tint': {
       const parentName = entry.parentName;
-      if (
-        typeof parentName !== 'string' ||
-        FORBIDDEN_SWATCH_KEYS.has(parentName) ||
-        SYSTEM_SWATCH_SPEC_BY_NAME.has(parentName)
-      ) {
+      if (!isAllowedSpotLookupKey(parentName)) {
         return false;
       }
       const parent = getOwnSwatch(set, parentName);
@@ -1395,8 +1396,7 @@ const isSpotEntry = (
  * ```
  */
 export const isSpotSwatch = (name: string, set: CMYKColorSet): boolean => {
-  if (typeof name !== 'string' || !isPlainObjectRecord(set)) return false;
-  if (SYSTEM_SWATCH_SPEC_BY_NAME.has(name)) return false;
+  if (!isAllowedSpotLookupKey(name) || !isPlainObjectRecord(set)) return false;
   const entry = getOwnSwatch(set, name);
   if (entry === undefined) return false;
   return isSpotEntry(entry, set, name);

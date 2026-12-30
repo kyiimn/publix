@@ -536,7 +536,11 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
       `Unsupported ACB version ${String(book.version)} (only ${ACB_VERSION} is supported)`,
     );
   }
-  const colorSpaceCode = ACB_COLOR_SPACE_CODES[book.colorSpace];
+  const colorSpaceCode =
+    typeof book.colorSpace === 'string' &&
+    Object.prototype.hasOwnProperty.call(ACB_COLOR_SPACE_CODES, book.colorSpace)
+      ? ACB_COLOR_SPACE_CODES[book.colorSpace]
+      : undefined;
   if (colorSpaceCode === undefined) {
     throw new AcbError(
       'UNSUPPORTED_COLOR_SPACE',

@@ -475,5 +475,36 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     // P24-T08: -0 normalized to +0
     const normalizedNegZero = sanitizeSwatchForSerialization({ c: -0, m: 0, y: 0, k: 0 }) as CMYKColor;
     expect(Object.is(normalizedNegZero.c, 0)).toBe(true);
+
+    // P25-T03: normalizeSwatchEntry normalizes -0 in legacy CMYK & sanitize rejects blank bookRef strings
+    const normLegacyNegZero = normalizeSwatchEntry({ c: -0, m: -0, y: 0, k: -0 }) as BaseColorSwatch;
+    expect(Object.is(normLegacyNegZero.cmyk?.c, 0)).toBe(true);
+    expect(Object.is(normLegacyNegZero.cmyk?.m, 0)).toBe(true);
+    expect(Object.is(normLegacyNegZero.cmyk?.k, 0)).toBe(true);
+    for (const badBookRef of [
+      { bookId: '', bookName: 'Book', code: 'C1' },
+      { bookId: '   ', bookName: 'Book', code: 'C1' },
+      { bookId: 'id', bookName: '   ', code: 'C1' },
+      { bookId: 'id', bookName: 'Book', code: '' },
+    ]) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          cmyk: { c: 0, m: 255, y: 0, k: 0 },
+          bookRef: badBookRef,
+        }),
+      ).toThrow('Base swatch bookRef is malformed');
+    }
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        bookRef: { bookId: 'pantone-c', bookName: 'PANTONE Solid Coated', code: '185 C' },
+      }),
+    ).not.toThrow();
   });
 });

@@ -229,14 +229,18 @@ const resolveIntent = (
   profilePath: string,
 ): { intent: IccTransformIntent; magickIntent: string } => {
   const intent = options?.intent ?? 'relative';
-  const magickIntent = INTENT_TO_MAGICK_INTENT[intent];
+  const magickIntent =
+    typeof intent === 'string' &&
+    Object.prototype.hasOwnProperty.call(INTENT_TO_MAGICK_INTENT, intent)
+      ? INTENT_TO_MAGICK_INTENT[intent as IccTransformIntent]
+      : undefined;
   if (magickIntent === undefined) {
     throw new IccTransformError(`Unsupported ICC rendering intent: ${String(intent)}`, {
       code: 'INVALID_INTENT',
       profilePath,
     });
   }
-  return { intent, magickIntent };
+  return { intent: intent as IccTransformIntent, magickIntent };
 };
 
 /**
@@ -680,8 +684,6 @@ export const decodeLabOutput = (
  */
 const MAX_PIXELS_PER_MAGICK_CHUNK = 1_048_576;
 
-const q16ToByte = (value: number): number => Math.round(value / 257);
-
 const safeNormalizeMagickPath = (
   rawPath: string,
   profilePath: string,
@@ -896,8 +898,8 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
           '-type', 'TrueColor',
           '-intent', 'Relative',
           '-define', ICC_HIGH_RES,
-          '-profile', `icc:${safeNormalizeMagickPath(srgbPath, profilePath)}`,
-          '-profile', safeNormalizeMagickPath(labPath, profilePath),
+          '-profile', toMagickIccArg(safeNormalizeMagickPath(srgbPath, profilePath)),
+          '-profile', toMagickIccArg(safeNormalizeMagickPath(labPath, profilePath)),
           ...rawOutputArgs,
         ],
         { ...IMAGING_EXEC_OPTIONS, encoding: 'buffer' },
@@ -939,8 +941,8 @@ const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig>
         '-type', 'TrueColor',
         '-intent', 'Relative',
         '-define', ICC_HIGH_RES,
-        '-profile', `icc:${srgbPath}`,
-        '-profile', labPath,
+        '-profile', toMagickIccArg(srgbPath),
+        '-profile', toMagickIccArg(labPath),
         ...rawOutputArgs,
       ],
       profilePath,
@@ -1390,6 +1392,12 @@ export const transformRgbPlanesToCmykWithIcc = async (
 
   let inputRgbProfile: Uint8Array;
   if (options?.sourceIccProfile !== undefined) {
+    if (!(options.sourceIccProfile instanceof Uint8Array)) {
+      throw new IccTransformError('Embedded RGB source ICC profile must be a Uint8Array', {
+        code: 'INVALID_ICC_PROFILE',
+        profilePath: iccProfilePath,
+      });
+    }
     if (options.sourceIccProfile.byteLength === 0) {
       throw new IccTransformError('Embedded RGB source ICC profile is empty', {
         code: 'INVALID_ICC_PROFILE',
@@ -1630,6 +1638,12 @@ export const transformRgbToLabWithIccSync = (
   grayValue?: number,
   options?: Pick<IccTransformOptions, 'blackPointCompensation' | 'intent'>,
 ): LabColor => {
+  if (!(iccProfileBytes instanceof Uint8Array)) {
+    throw new IccTransformError('Embedded ICC profile must be a Uint8Array', {
+      code: 'INVALID_ICC_PROFILE',
+      profilePath: '<embedded>',
+    });
+  }
   if (iccProfileBytes.byteLength === 0) {
     throw new IccTransformError('Embedded ICC profile is empty', {
       code: 'INVALID_ICC_PROFILE',
@@ -1734,8 +1748,8 @@ export const transformRgbToLabWithIccSync = (
       '-intent', magickIntent,
       formatMagickBpcArg(useBpc),
       '-define', ICC_HIGH_RES,
-      '-profile', safeNormalizeMagickPath(sourceProfilePath, '<embedded>'),
-      '-profile', safeNormalizeMagickPath(labProfilePath, '<embedded>'),
+      '-profile', toMagickIccArg(safeNormalizeMagickPath(sourceProfilePath, '<embedded>')),
+      '-profile', toMagickIccArg(safeNormalizeMagickPath(labProfilePath, '<embedded>')),
       ...(transportConfig.mode === 'hdri-float'
         ? LAB_FLOAT_RAW_OUTPUT_ARGS
         : LAB_Q16_RAW_OUTPUT_ARGS),

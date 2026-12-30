@@ -303,4 +303,29 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       expect(PDF_NAME_DELIMITER_BYTES.has(ch.charCodeAt(0))).toBe(true);
     }
   });
+
+  it('maintains parity for padded/forbidden isSpot keys and blank bookRef rejection (P25-T12)', () => {
+    const spotEntry = makeSpot('RealSpot');
+    const set = Object.assign(Object.create(null), {
+      '  Spot  ': spotEntry,
+      TintOfPadded: { kind: 'tint', parentName: '  Spot  ', tint: 50 },
+      TintOfDefault: { kind: 'tint', parentName: 'default', tint: 50 },
+    }) as CMYKColorSet;
+    const resolver = new ColorResolver();
+    resolver.init(set);
+    for (const key of ['  Spot  ', 'TintOfPadded', 'TintOfDefault']) {
+      expect(isSpotSwatch(key, set)).toBe(false);
+      expect(resolver.isSpot(key)).toBe(false);
+    }
+
+    const blankBookRef = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+      bookRef: { bookId: '   ', bookName: 'Book', code: 'C1' },
+    } as unknown as BaseColorSwatch;
+    expect(() => sanitizeSwatchForSerialization(blankBookRef)).toThrow(RangeError);
+    expect(() => layoutSanitizeSwatchForSerialization(blankBookRef)).toThrow(RangeError);
+  });
 });

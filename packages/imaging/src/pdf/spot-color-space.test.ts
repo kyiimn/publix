@@ -1573,4 +1573,63 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       fConflict.getSeparationRef({ spotName: 'SpotA', alternate: { model: 'rgb' } as never }),
     ).toThrow(/unsupported alternate color model/);
   });
+
+  it('hardens pdfx1a DeviceN alternate, colorant.type, UTF-8 name bytes, and profile whitelist (P25-T05~T08)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+
+    // P25-T05: pdfx1a DeviceN rejects invalid alternate.model without cache bypass
+    const doc1a = await PDFDocument.create();
+    const factory1a = createPdfColorSpaceFactory(doc1a, { profile: 'pdfx1a' });
+    expect(() =>
+      factory1a.getDeviceNArray({
+        colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'rgb' } as never, cmyk: validCmyk }],
+      }),
+    ).toThrow(/unsupported alternate color model/);
+
+    const page1a = doc1a.addPage([100, 100]);
+    const reg1a = createPdfColorSpaceRegistry(page1a, { profile: 'pdfx1a' });
+    const kCmyk = reg1a.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', cmyk: validCmyk }],
+    });
+    const kLab = reg1a.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'lab', lab: { l: 50, a: 20, b: 10 } }, cmyk: validCmyk }],
+    });
+    expect(kLab).toBe(kCmyk);
+    for (const badAlt of [{ model: 'rgb' }, null, []]) {
+      expect(() =>
+        reg1a.registerDeviceN({
+          colorants: [{ name: 'SpotA', type: 'spot', alternate: badAlt as never, cmyk: validCmyk }],
+        }),
+      ).toThrow(/alternate/i);
+    }
+
+    // P25-T06: invalid colorant.type rejected in both pdfx4 and pdfx1a
+    for (const profile of ['pdfx4', 'pdfx1a'] as const) {
+      const d = await PDFDocument.create();
+      const f = createPdfColorSpaceFactory(d, { profile });
+      for (const badType of ['custom', undefined, '']) {
+        expect(() =>
+          f.getDeviceNArray({
+            colorants: [{ name: 'BadType', type: badType as never, cmyk: validCmyk }],
+          }),
+        ).toThrow(/invalid type/);
+      }
+    }
+
+    // P25-T07: encodePdfSpotName rejects invalid UTF-8 Uint8Array sequences (RFC 3629)
+    expect(() => encodePdfSpotName(new Uint8Array([0xff, 0xfe]))).toThrow(/UTF-8/);
+    expect(() => encodePdfSpotName(new Uint8Array([0xc0, 0xaf]))).toThrow(/UTF-8/);
+    expect(() => encodePdfSpotName(new Uint8Array([0xe2, 0x82]))).toThrow(/UTF-8/);
+    expect(encodePdfSpotName(Buffer.from('금색', 'utf8'))).toBe('#EA#B8#88#EC#83#89');
+
+    // P25-T08: createPdfColorSpaceFactory / Registry reject unknown profile values
+    const docBad = await PDFDocument.create();
+    const pageBad = docBad.addPage([100, 100]);
+    expect(() => createPdfColorSpaceFactory(docBad, { profile: 'pdfx3' as never })).toThrow(
+      /Unsupported PdfSpotProfile/,
+    );
+    expect(() => createPdfColorSpaceRegistry(pageBad, { profile: 'PDF/X-1a' as never })).toThrow(
+      /Unsupported PdfSpotProfile/,
+    );
+  });
 });

@@ -461,6 +461,29 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (mft2) payload (${minPayload}) exceeds tag length ${tag.length}`,
         );
       }
+    } else if (typeSig === 'curv') {
+      const count = view.getUint32(tag.offset + 8, false);
+      const minPayload = 12 + count * 2;
+      if (!Number.isSafeInteger(minPayload) || minPayload > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (curv) payload (${minPayload}) exceeds tag length ${tag.length}`,
+        );
+      }
+    } else if (typeSig === 'para') {
+      const functionType = view.getUint16(tag.offset + 8, false);
+      const PARA_PARAM_COUNTS: readonly number[] = [1, 3, 4, 5, 7];
+      const paramCount = PARA_PARAM_COUNTS[functionType];
+      if (paramCount === undefined) {
+        throw new Error(
+          `ICC profile tag ${tagName} (para) unsupported functionType ${functionType} (expected 0–4)`,
+        );
+      }
+      const minPayload = 12 + paramCount * 4;
+      if (minPayload > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (para) payload (${minPayload}) exceeds tag length ${tag.length}`,
+        );
+      }
     }
     return typeSig;
   };

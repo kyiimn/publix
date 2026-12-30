@@ -1049,4 +1049,43 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(partialExtraCodes).toContain('invalid-cmyk-range');
     expect(partialExtraCodes).toContain('invalid-swatch-entry');
   });
+
+  it('guards null/array tint parents without throwing in validateTintSwatch/hasTintCycle (P25-T01)', () => {
+    const nullParentIssues = validateSwatchGraph({
+      BadNull: null as unknown as ColorSwatchEntry,
+      T: { kind: 'tint', parentName: 'BadNull', tint: 50 },
+    });
+    expect(nullParentIssues.find((i) => i.swatchName === 'BadNull')?.code).toBe('invalid-swatch-entry');
+    expect(nullParentIssues.find((i) => i.swatchName === 'T')?.code).toBe('tint-parent-not-base');
+
+    const arrParentIssues = validateSwatchGraph({
+      BadArr: Object.assign([], { kind: 'base' }) as unknown as ColorSwatchEntry,
+      T: { kind: 'tint', parentName: 'BadArr', tint: 50 },
+    });
+    expect(arrParentIssues.find((i) => i.swatchName === 'T')?.code).toBe('tint-parent-not-base');
+
+    const chainIssues = validateSwatchGraph({
+      BadNull: null as unknown as ColorSwatchEntry,
+      T2: { kind: 'tint', parentName: 'BadNull', tint: 40 },
+      T1: { kind: 'tint', parentName: 'T2', tint: 50 },
+    });
+    expect(chainIssues.find((i) => i.swatchName === 'T1')?.code).toBe('tint-parent-not-base');
+    expect(chainIssues.find((i) => i.swatchName === 'T2')?.code).toBe('tint-parent-not-base');
+  });
+
+  it('rejects default, forbidden, and padded keys in isSpotSwatch and tint parent (P25-T02)', () => {
+    const spotEntry = makeSpotBase('RealSpot');
+    const set = Object.assign(Object.create(null), {
+      default: spotEntry,
+      '  Spot  ': spotEntry,
+      __proto__: spotEntry,
+      TintOfDefault: { kind: 'tint', parentName: 'default', tint: 50 },
+      TintOfPadded: { kind: 'tint', parentName: '  Spot  ', tint: 50 },
+    }) as CMYKColorSet;
+    expect(isSpotSwatch('default', set)).toBe(false);
+    expect(isSpotSwatch('  Spot  ', set)).toBe(false);
+    expect(isSpotSwatch('__proto__', set)).toBe(false);
+    expect(isSpotSwatch('TintOfDefault', set)).toBe(false);
+    expect(isSpotSwatch('TintOfPadded', set)).toBe(false);
+  });
 });

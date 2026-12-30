@@ -725,4 +725,14 @@ describe('blackPointCompensation propagation and cache keys', () => {
     expect(cache.has('k0')).toBe(true);
     expect(cache.get('k500')).toBe(999_999);
   });
+
+  it('rejects prototype keys as ICC rendering intent with INVALID_INTENT (P25-T10)', async () => {
+    for (const badIntent of ['toString', 'constructor']) {
+      await expect(
+        transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC, {
+          intent: badIntent as never,
+        }),
+      ).rejects.toMatchObject({ code: 'INVALID_INTENT' });
+    }
+  });
 });

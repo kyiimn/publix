@@ -151,4 +151,18 @@ describe('transformRgbPlanesToCmykWithIcc ICC high-res option (WU-10-09)', () =>
       expect(arg.startsWith('icc:')).toBe(true);
     }
   });
+
+  it('rejects null sourceIccProfile with INVALID_ICC_PROFILE (P25-T10)', async () => {
+    const { transformRgbPlanesToCmykWithIcc, clearIccTransformCache } = await import('./icc-transform.js');
+    clearIccTransformCache();
+    await expect(
+      transformRgbPlanesToCmykWithIcc(
+        { r: new Uint8Array([255]), g: new Uint8Array([0]), b: new Uint8Array([0]) },
+        1,
+        1,
+        ICC,
+        { sourceIccProfile: null as never },
+      ),
+    ).rejects.toMatchObject({ code: 'INVALID_ICC_PROFILE' });
+  });
 });
