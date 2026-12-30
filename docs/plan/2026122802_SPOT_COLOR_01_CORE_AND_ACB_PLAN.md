@@ -1142,3 +1142,20 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (259/259 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
 * `pnpm lint`: 루트 `package.json`에 `lint` 스크립트 미정의(`Command "lint" not found`).
+
+---
+
+## Patch 26.3 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `3e095ddc` (`packages/layout-element` 서브모듈 `7310b87`, 변경 없음)
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts` (+ `.test.ts`), `packages/imaging/src/color/icc-transform.ts`
+
+### 적용 내역 (`WU-P26.3-01` ~ `WU-P26.3-03`)
+* `WU-P26.3-01` (L-1): `spot-color-space.ts` — `validateSpotColorantName`에서 `context === 'DeviceN Solidities' && rawName === 'Default'` 차단(ISO 15930-7 §6.4.3.4). `Separation`/`DeviceN`/`DeviceN PrintingOrder` 미적용, 대소문자 다른 `'default'` 허용(ISO 32000-1 §7.3.5). `spot-color-space.test.ts` `P26.3-T01`, `P26.3-T02` 추가(실패 후 상태 무오염 검증 포함).
+* `WU-P26.3-02` (L-2): `icc-transform.ts` — 분리되어 있던 `getLabTransportConfig` JSDoc을 해당 함수 선언 바로 위로 이동 (런타임 변경 0).
+* `WU-P26.3-03`: 본 문서 및 `2026122803`, `2026122804`에 Patch 26.3 검증/패치 로그 기록.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (150/150 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (260/260 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.

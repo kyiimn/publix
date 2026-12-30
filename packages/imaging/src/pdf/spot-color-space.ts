@@ -531,6 +531,11 @@ const validateSpotColorantName = (
   if (context !== 'Separation' && PDF_RESERVED_SPOT_NAMES.has(rawName)) {
     throw new Error(`${context} colorant name "${rawName}" is reserved (ISO 32000-1 §8.6.6.5)`);
   }
+  if (context === 'DeviceN Solidities' && rawName === 'Default') {
+    throw new Error(
+      'DeviceN MixingHints /Solidities must not include the "Default" key in PDF/X-4 (ISO 15930-7 §6.4.3.4)',
+    );
+  }
   if (Buffer.byteLength(encodePdfSpotName(rawName), 'ascii') > MAX_PDF_NAME_ENCODED_BYTES) {
     throw new Error(
       `${context} colorant name "${rawName}" exceeds ISO 32000-1 Annex C.2 127-byte PDF Name limit`,

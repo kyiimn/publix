@@ -806,11 +806,6 @@ const runMagickBatch = async (
   }
 };
 
-/**
- * Detects the ImageMagick build's Lab raw transport and validates its channel
- * layout once by converting reference white and cyan from a known sRGB profile
- * into D50 Lab.
- */
 let labTransportConfigSync: LabTransportConfig | undefined;
 
 /**
@@ -927,6 +922,11 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
 };
 let labTransportConfig: Promise<LabTransportConfig> | undefined;
 
+/**
+ * Detects the ImageMagick build's Lab raw transport and validates its channel
+ * layout once by converting reference white and cyan from a known sRGB profile
+ * into D50 Lab.
+ */
 const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig> => {
   labTransportConfig ??= (async (): Promise<LabTransportConfig> => {
     const build = await detectMagickBuildInfo(profilePath);

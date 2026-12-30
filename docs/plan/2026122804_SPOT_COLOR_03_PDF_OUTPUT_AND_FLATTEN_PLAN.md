@@ -1237,3 +1237,14 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
 * `pnpm lint`: 루트 `package.json`에 `lint` 스크립트 미정의(`Command "lint" not found`).
 
+---
+
+## Patch 26.3 검증/패치 로그 (2026-12-30)
+
+* `WU-P26.3-01` (L-1): `spot-color-space.ts` — `DeviceN Solidities`에서 `'Default'` 키 차단(ISO 15930-7 §6.4.3.4), 대소문자 다른 `'default'` 허용, 실패 시 상태 무오염 검증 (`P26.3-T01`, `P26.3-T02`).
+* `WU-P26.3-02` (L-2): `icc-transform.ts` — `getLabTransportConfig` 분리 JSDoc 재부착 (런타임 변경 0).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (260/260 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+

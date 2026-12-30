@@ -1745,4 +1745,47 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       createPdfColorSpaceRegistry(page, { factory: sharedFactory, solidities: new Map() as never }),
     ).toThrow(RangeError);
   });
+
+  it('rejects "Default" key in PDF/X-4 DeviceN Solidities without polluting state and allows lowercase "default" (WU-P26.3-01)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page, { profile: 'pdfx4' });
+
+    // P26.3-T01: "Default" rejected in PDF/X-4 /Solidities, state remains unpolluted
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [
+          { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } },
+          { name: 'SpotB', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 255, m: 0, y: 0, k: 0 } } },
+        ],
+        printingOrder: ['SpotA', 'SpotB'],
+        solidities: { SpotA: 0.4, Default: 0.5 },
+      }),
+    ).toThrow(/must not include the "Default" key/);
+
+    // Subsequent call with reversed printingOrder and different solidity for SpotA proves state was not polluted
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [
+          { name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } },
+          { name: 'SpotB', type: 'spot', alternate: { model: 'cmyk', cmyk: { c: 255, m: 0, y: 0, k: 0 } } },
+        ],
+        printingOrder: ['SpotB', 'SpotA'],
+        solidities: { SpotA: 0.9 },
+      }),
+    ).not.toThrow();
+
+    // P26.3-T02: lowercase "default" is a distinct PDF Name (ISO 32000-1 §7.3.5) and is allowed
+    const doc2 = await PDFDocument.create();
+    const page2 = doc2.addPage([100, 100]);
+    const reg2 = createPdfColorSpaceRegistry(page2, { profile: 'pdfx4' });
+    expect(() =>
+      reg2.registerDeviceN({
+        colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+        printingOrder: ['SpotA'],
+        solidities: { default: 0.5 },
+      }),
+    ).not.toThrow();
+  });
 });
