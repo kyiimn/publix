@@ -94,6 +94,50 @@ const MAX_V4_MINOR_VERSION = 2;
 const ICC_MINOR_NIBBLE_SHIFT = 4;
 const ICC_BUGFIX_NIBBLE_MASK = 0x0f;
 
+const PARA_PARAM_COUNTS: readonly number[] = [1, 3, 4, 5, 7];
+
+/**
+ * Validates a single `curv` or `para` element starting at `absOffset` within a tag
+ * whose data ends at `tagEnd`, and returns its unpadded byte length.
+ */
+const validateCurveElementBytes = (
+  bytes: Uint8Array,
+  view: DataView,
+  absOffset: number,
+  tagEnd: number,
+  contextLabel: string,
+): number => {
+  const remaining = tagEnd - absOffset;
+  if (remaining < ICC_TRC_MIN_BYTES) {
+    throw new Error(`${contextLabel} curve element is truncated (${remaining} < ${ICC_TRC_MIN_BYTES} bytes)`);
+  }
+  const curveSig = readSignature(bytes, absOffset);
+  if (curveSig === 'curv') {
+    const count = view.getUint32(absOffset + 8, false);
+    const minPayload = 12 + count * 2;
+    if (!Number.isSafeInteger(minPayload) || minPayload > remaining) {
+      throw new Error(`${contextLabel} (curv) payload (${minPayload}) exceeds remaining tag length ${remaining}`);
+    }
+    return minPayload;
+  }
+  if (curveSig === 'para') {
+    if (remaining < ICC_PARA_MIN_BYTES) {
+      throw new Error(`${contextLabel} (para) is truncated (${remaining} < ${ICC_PARA_MIN_BYTES} bytes)`);
+    }
+    const functionType = view.getUint16(absOffset + 8, false);
+    const paramCount = PARA_PARAM_COUNTS[functionType];
+    if (paramCount === undefined) {
+      throw new Error(`${contextLabel} (para) unsupported functionType ${functionType} (expected 0–4)`);
+    }
+    const minPayload = 12 + paramCount * 4;
+    if (minPayload > remaining) {
+      throw new Error(`${contextLabel} (para) payload (${minPayload}) exceeds remaining tag length ${remaining}`);
+    }
+    return minPayload;
+  }
+  throw new Error(`${contextLabel} has invalid curve element type "${curveSig}" (expected "curv" or "para")`);
+};
+
 /**
  * Returns the minimum byte length required for a given ICC tag type signature.
  *
@@ -338,12 +382,72 @@ export const inspectIccProfile = (
       throw new Error(`ICC profile tag ${tagName} (${typeSig}) is truncated (${tag.length} < ${typeMinBytes} bytes)`);
     }
     if (typeSig === 'mAB ' || typeSig === 'mBA ') {
+      const isA2B = typeSig === 'mAB ';
+      const inCh = bytes[tag.offset + 8] ?? 0;
+      const outCh = bytes[tag.offset + 9] ?? 0;
+      if (inCh < 1 || inCh > 16 || outCh < 1 || outCh > 16) {
+        throw new Error(
+          `ICC profile tag ${tagName} (${typeSig}) invalid channel count (${inCh} -> ${outCh})`,
+        );
+      }
+      const bCurveOffset = view.getUint32(tag.offset + 12, false);
+      const matrixOffset = view.getUint32(tag.offset + 16, false);
+      const mCurveOffset = view.getUint32(tag.offset + 20, false);
+      const clutOffset = view.getUint32(tag.offset + 24, false);
+      const aCurveOffset = view.getUint32(tag.offset + 28, false);
+      if (bCurveOffset === 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (${typeSig}) is missing required bCurveOffset`,
+        );
+      }
+      const matrixCh = isA2B ? outCh : inCh;
+      if (matrixOffset !== 0) {
+        if (mCurveOffset === 0) {
+          throw new Error(
+            `ICC profile tag ${tagName} (${typeSig}) matrix requires non-zero mCurveOffset`,
+          );
+        }
+        if (matrixCh !== 3) {
+          throw new Error(
+            `ICC profile tag ${tagName} (${typeSig}) matrix requires 3 channels on matrix side (got ${matrixCh})`,
+          );
+        }
+      } else if (mCurveOffset !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (${typeSig}) mCurve requires non-zero matrixOffset`,
+        );
+      }
+      if ((clutOffset !== 0) !== (aCurveOffset !== 0)) {
+        throw new Error(
+          `ICC profile tag ${tagName} (${typeSig}) clutOffset and aCurveOffset must both be set or both be 0`,
+        );
+      }
+      const tagEnd = tag.offset + tag.length;
+      const validateCurveSequence = (name: string, relOffset: number, channelCount: number): number => {
+        let cur = tag.offset + relOffset;
+        let unpaddedEnd = cur;
+        for (let ch = 0; ch < channelCount; ch += 1) {
+          const rawLen = validateCurveElementBytes(
+            bytes,
+            view,
+            cur,
+            tagEnd,
+            `ICC profile tag ${tagName} (${typeSig}) ${name}[${ch}]`,
+          );
+          unpaddedEnd = cur + rawLen;
+          if (ch < channelCount - 1) {
+            cur += (rawLen + 3) & ~3;
+          }
+        }
+        return unpaddedEnd - tag.offset;
+      };
+      const subRanges: Array<{ name: string; start: number; end: number }> = [];
       const subOffsets = [
-        { name: 'bCurve', offset: view.getUint32(tag.offset + 12, false) },
-        { name: 'matrix', offset: view.getUint32(tag.offset + 16, false) },
-        { name: 'mCurve', offset: view.getUint32(tag.offset + 20, false) },
-        { name: 'clut', offset: view.getUint32(tag.offset + 24, false) },
-        { name: 'aCurve', offset: view.getUint32(tag.offset + 28, false) },
+        { name: 'bCurve', offset: bCurveOffset },
+        { name: 'matrix', offset: matrixOffset },
+        { name: 'mCurve', offset: mCurveOffset },
+        { name: 'clut', offset: clutOffset },
+        { name: 'aCurve', offset: aCurveOffset },
       ];
       for (const sub of subOffsets) {
         if (sub.offset === 0) continue;
@@ -352,28 +456,32 @@ export const inspectIccProfile = (
             `ICC profile tag ${tagName} (${typeSig}) ${sub.name}Offset ${sub.offset} is out of bounds or unaligned (tag length ${tag.length})`,
           );
         }
-        if (sub.name === 'matrix' && sub.offset + 48 > tag.length) {
-          throw new Error(
-            `ICC profile tag ${tagName} (${typeSig}) matrix exceeds tag length (${sub.offset + 48} > ${tag.length})`,
-          );
-        }
-        if (sub.name === 'clut') {
+        if (sub.name === 'bCurve') {
+          const end = validateCurveSequence('bCurve', sub.offset, isA2B ? outCh : inCh);
+          subRanges.push({ name: sub.name, start: sub.offset, end });
+        } else if (sub.name === 'mCurve') {
+          const end = validateCurveSequence('mCurve', sub.offset, isA2B ? outCh : inCh);
+          subRanges.push({ name: sub.name, start: sub.offset, end });
+        } else if (sub.name === 'aCurve') {
+          const end = validateCurveSequence('aCurve', sub.offset, isA2B ? inCh : outCh);
+          subRanges.push({ name: sub.name, start: sub.offset, end });
+        } else if (sub.name === 'matrix') {
+          if (sub.offset + 48 > tag.length) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) matrix exceeds tag length (${sub.offset + 48} > ${tag.length})`,
+            );
+          }
+          subRanges.push({ name: sub.name, start: sub.offset, end: sub.offset + 48 });
+        } else if (sub.name === 'clut') {
           if (sub.offset + 20 > tag.length) {
             throw new Error(
               `ICC profile tag ${tagName} (${typeSig}) clut header exceeds tag length (${sub.offset + 20} > ${tag.length})`,
             );
           }
-          const inCh = bytes[tag.offset + 8] ?? 0;
-          const outCh = bytes[tag.offset + 9] ?? 0;
           const precision = bytes[tag.offset + sub.offset + 16] ?? 0;
           if (precision !== 1 && precision !== 2) {
             throw new Error(
               `ICC profile tag ${tagName} (${typeSig}) clut precision ${precision} is invalid (expected 1 or 2)`,
-            );
-          }
-          if (inCh < 1 || inCh > 16 || outCh < 1) {
-            throw new Error(
-              `ICC profile tag ${tagName} (${typeSig}) invalid channel count (${inCh} -> ${outCh})`,
             );
           }
           let clutEntries = 1;
@@ -393,7 +501,64 @@ export const inspectIccProfile = (
               `ICC profile tag ${tagName} (${typeSig}) clut data (${sub.offset + clutBytes}) exceeds tag length ${tag.length}`,
             );
           }
+          subRanges.push({ name: sub.name, start: sub.offset, end: sub.offset + clutBytes });
         }
+      }
+      for (let i = 0; i < subRanges.length; i += 1) {
+        const a = subRanges[i]!;
+        for (let j = i + 1; j < subRanges.length; j += 1) {
+          const b = subRanges[j]!;
+          if (a.start < b.end && b.start < a.end) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) overlapping sub-sections ${a.name} [${a.start}, ${a.end}) and ${b.name} [${b.start}, ${b.end})`,
+            );
+          }
+        }
+      }
+    } else if (typeSig === 'desc') {
+      const asciiCount = view.getUint32(tag.offset + 8, false);
+      const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
+      if (!Number.isSafeInteger(unicodeOffset) || unicodeOffset > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) exceeds tag length ${tag.length}`,
+        );
+      }
+      if (tag.length >= unicodeOffset + 8) {
+        const unicodeCount = view.getUint32(tag.offset + unicodeOffset + 4, false);
+        const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
+        if (!Number.isSafeInteger(scriptOffset) || scriptOffset > tag.length) {
+          throw new Error(
+            `ICC profile tag ${tagName} (desc) unicodeCount (${unicodeCount}) exceeds tag length ${tag.length}`,
+          );
+        }
+        if (tag.length >= scriptOffset + 3) {
+          const scriptCount = bytes[tag.offset + scriptOffset + 2] ?? 0;
+          if (scriptCount > 67) {
+            throw new Error(
+              `ICC profile tag ${tagName} (desc) scriptCount ${scriptCount} exceeds maximum 67`,
+            );
+          }
+          if (scriptOffset + 3 + scriptCount > tag.length) {
+            throw new Error(
+              `ICC profile tag ${tagName} (desc) scriptCount (${scriptCount}) exceeds tag length ${tag.length}`,
+            );
+          }
+        }
+      }
+    } else if (typeSig === 'ncl2') {
+      const count = view.getUint32(tag.offset + 12, false);
+      const numDeviceCoords = view.getUint32(tag.offset + 16, false);
+      if (numDeviceCoords > 15) {
+        throw new Error(
+          `ICC profile tag ${tagName} (ncl2) numDeviceCoords ${numDeviceCoords} exceeds maximum 15`,
+        );
+      }
+      const recordBytes = 38 + numDeviceCoords * 2;
+      const minPayload = ICC_NCL2_MIN_BYTES + count * recordBytes;
+      if (!Number.isSafeInteger(minPayload) || minPayload > tag.length) {
+        throw new Error(
+          `ICC profile tag ${tagName} (ncl2) payload (${minPayload}) exceeds tag length ${tag.length}`,
+        );
       }
     } else if (typeSig === 'mluc') {
       const recordCount = view.getUint32(tag.offset + 8, false);
@@ -461,29 +626,14 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (mft2) payload (${minPayload}) exceeds tag length ${tag.length}`,
         );
       }
-    } else if (typeSig === 'curv') {
-      const count = view.getUint32(tag.offset + 8, false);
-      const minPayload = 12 + count * 2;
-      if (!Number.isSafeInteger(minPayload) || minPayload > tag.length) {
-        throw new Error(
-          `ICC profile tag ${tagName} (curv) payload (${minPayload}) exceeds tag length ${tag.length}`,
-        );
-      }
-    } else if (typeSig === 'para') {
-      const functionType = view.getUint16(tag.offset + 8, false);
-      const PARA_PARAM_COUNTS: readonly number[] = [1, 3, 4, 5, 7];
-      const paramCount = PARA_PARAM_COUNTS[functionType];
-      if (paramCount === undefined) {
-        throw new Error(
-          `ICC profile tag ${tagName} (para) unsupported functionType ${functionType} (expected 0–4)`,
-        );
-      }
-      const minPayload = 12 + paramCount * 4;
-      if (minPayload > tag.length) {
-        throw new Error(
-          `ICC profile tag ${tagName} (para) payload (${minPayload}) exceeds tag length ${tag.length}`,
-        );
-      }
+    } else if (typeSig === 'curv' || typeSig === 'para') {
+      validateCurveElementBytes(
+        bytes,
+        view,
+        tag.offset,
+        tag.offset + tag.length,
+        `ICC profile tag ${tagName}`,
+      );
     }
     return typeSig;
   };
@@ -637,6 +787,7 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
   const view = new DataView(profile.buffer, profile.byteOffset, profile.byteLength);
   const declaredSize = view.getUint32(0, false);
   if (declaredSize !== profile.byteLength) return false;
+  if (readSignature(profile, ICC_SIGNATURE_OFFSET) !== 'acsp') return false;
   const tagCount = view.getUint32(ICC_TAG_TABLE_OFFSET, false);
   const tagTableEnd = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + tagCount * ICC_TAG_RECORD_SIZE;
   if (tagCount === 0 || tagTableEnd > declaredSize) return false;

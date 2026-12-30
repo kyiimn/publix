@@ -1666,4 +1666,37 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/Lab alternate must be a non-null object/);
   });
+
+  it('guards non-array printingOrder, non-plain solidities, and lone UTF-16 surrogates (WU-P26-07/08)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page, { profile: 'pdfx4' });
+
+    // P26-T18: non-array printingOrder throws RangeError instead of raw TypeError
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+        printingOrder: 'SpotA' as never,
+      }),
+    ).toThrow(RangeError);
+
+    // P26-T19: non-plain solidities (null / array / primitive) throw RangeError
+    for (const badSolidities of [null, [], 'bad', 123]) {
+      expect(() =>
+        reg.registerDeviceN({
+          colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+          printingOrder: ['SpotA'],
+          solidities: badSolidities as never,
+        }),
+      ).toThrow(RangeError);
+    }
+
+    // P26-T20: lone UTF-16 surrogates rejected
+    expect(() => encodePdfSpotName('\ud800')).toThrow(/surrogate/i);
+    expect(() => encodePdfSpotName('A\udc00B')).toThrow(/surrogate/i);
+
+    // P26-T21: valid surrogate pair (U+1F3A8 artist palette) accepted
+    expect(encodePdfSpotName('Spot 🎨')).toBe('Spot#20#F0#9F#8E#A8');
+  });
 });

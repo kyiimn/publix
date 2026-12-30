@@ -72,7 +72,7 @@
   - `collectSwatchDependents(targetName: string, set: CMYKColorSet): string[]`: `targetName`을 참조하는 모든 `TintColorSwatch` 및 `MixedInkColorSwatch` 키 반환.
   - `isSpotSwatch(name: string, set: CMYKColorSet): boolean`: base spot, spot 부모를 가진 tint, spot 성분을 포함한 mixed-ink에 대해 `true`.
 - **필수 테스트 (`color-swatch-graph.test.ts`)**:
-  - 위 15개 `SwatchGraphIssueCode` 각각을 유발하는 잘못된 입력이 정확히 해당 코드를 반환하는지 전수 검증.
+  - 위 21개 `SwatchGraphIssueCode` 각각을 유발하는 잘못된 입력이 정확히 해당 코드를 반환하는지 전수 검증.
 
 ### WU-SC01-03: CIE Lab(D50) ↔ Bradford ↔ sRGB · CIEDE2000 · 화면 감산 합성 (`packages/imaging`)
 
@@ -1078,3 +1078,46 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (146/146 tests) PASS**.
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **69/69 PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+
+---
+
+## Patch 26 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `2a8dbaf7` (`packages/layout-element` 서브모듈 `7310b87`, 변경 없음)
+* **대상**: `packages/imaging/src/color/icc-profile.ts` (+ `.test.ts`), `packages/core/src/lib/color-swatch-graph.ts` (+ `.test.ts`), `packages/core/src/lib/color-swatch.ts` (+ `.test.ts`), `packages/imaging/src/pdf/spot-color-space.ts` (+ `.test.ts`), `packages/imaging/src/color/icc-transform.ts` (+ `.test.ts`), `packages/imaging/src/color/lab-conversion.ts`, `packages/imaging/src/acb/acb-writer.ts`
+
+### 적용 내역 (`WU-P26-01` ~ `WU-P26-12`)
+* `WU-P26-01` (H-1): `icc-profile.ts` — `PARA_PARAM_COUNTS` 및 `validateCurveElementBytes` 공통 헬퍼 도입. `mAB `/`mBA `에서 `inCh`/`outCh` (1–16), `bCurveOffset !== 0`, `matrixOffset !== 0 => mCurveOffset !== 0 && matrixCh === 3` (`mAB `: `outCh`, `mBA `: `inCh`), `bCurve`/`mCurve`/`aCurve` 커브 시퀀스(`curv`/`para`, 4바이트 패딩) 검증 추가. 단독 `curv`/`para`도 동일 헬퍼 재사용. `icc-profile.test.ts` `buildSyntheticIcc`·`badClutMab` 픽스처 정합화 및 `P26-T01`~`P26-T05` 추가.
+* `WU-P26-02` (H-1): `icc-profile.ts` — `desc` (`ICC_DESC_MIN_BYTES + asciiCount <= tag.length`) 및 `ncl2` (`numDeviceCoords <= 15`, `ICC_NCL2_MIN_BYTES + count * (38 + numDeviceCoords * 2) <= tag.length`) 검증 추가 + `P26-T06`~`P26-T07`.
+* `WU-P26-03` (M-3): `icc-profile.ts` — `hasIccTag`에 헤더 오프셋 36 `'acsp'` 시그니처 검증 추가. `icc-profile.test.ts` `makeProfile` 픽스처 보정 + `P26-T08`.
+* `WU-P26-04` (H-2): `color-swatch-graph.ts` — `isSpotEntry` (`base`, `tint`)의 `??`를 `!== undefined`로 교체해 명시적 `spotName: null` 거부(`undefined` 폴백 유지) + `P26-T09`~`P26-T11`.
+* `WU-P26-05` (M-1): `color-swatch.ts` — `sanitizeSwatchForSerialization`에서 `process` 스와치 `spotName` 거부 및 `mixed-ink` `components` 희소 배열(`!(i in arr)`) 검출 추가. `color-swatch.test.ts` 기존 `{ ...baseProcess, spotName: 'Foo' }` 제거 및 `P26-T12`~`P26-T14` 추가.
+* `WU-P26-06` (L-1): `color-swatch-graph.ts` — `validateMixedInkGroups`에 `ALLOWED_MIXED_INK_GROUP_KEYS`·`ALLOWED_MIXED_INK_GROUP_INK_KEYS` 검사, `inkName` 단독 중복 판정, 부동소수점 램프 허용 오차(`MIXED_INK_RAMP_EPSILON = 1e-9`) 적용 + `P26-T15`~`P26-T17`.
+* `WU-P26-07` (M-2): `spot-color-space.ts` — `isPlainRecord` 헬퍼 추가, `resolveMixingHints` 및 `registerDeviceN`의 `??`를 `!== undefined`로 교체해 명시적 `null` 보존, `deviceNSignature` 비배열 `printingOrder`/비plain `solidities` 센티널 직렬화(무예외), `getDeviceNArray` `RangeError` 차단 + `P26-T18`~`P26-T19`.
+* `WU-P26-08` (M-2): `spot-color-space.ts` — `hasLoneUtf16Surrogate`(Node 18 호환 루프) 추가, `encodePdfSpotName` 문자열 경로에서 단독 UTF-16 서로게이트 거부(정상 페어 유지) + `P26-T20`~`P26-T21`.
+* `WU-P26-09` (M-4): `icc-transform.ts` — `runMagickBatch`의 `rawPath`에서 `{ forbidPercent: true }` 제거, `transformLabToCmykWithIcc`·`transformCmykToLabWithIcc` 진입부에 `Array.isArray` 가드(`INVALID_INPUT`) 추가 + `P26-T22`~`P26-T23`.
+* `WU-P26-10` (L-2): `@publix/core` (`color-swatch.ts`, `color-swatch-graph.ts`) 분리된 JSDoc 재부착 (런타임 변경 0).
+* `WU-P26-11` (L-2): `@publix/imaging` (`lab-conversion.ts`, `icc-transform.ts`, `spot-color-space.ts`, `acb-writer.ts`) 분리된 JSDoc 재부착 (런타임 변경 0).
+* `WU-P26-12` (L-3): 본 문서 75행 `위 15개 SwatchGraphIssueCode` → `위 21개 SwatchGraphIssueCode` 정정 및 Patch 26 로그 기록.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (149/149 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-writer`, `acb-parser`) **6/6 files (256/256 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**. 전체 `vitest run`은 **66/77 files (988/1013 tests) PASS**; 11개 실패 파일(24 tests)은 범위 외 기존 부채(`output-intent-presets.test.ts`, `artwork-spot-rewriter.test.ts`, `validate-pdfx4.test.ts` 합성 ICC `mft1` `gridPoints: 0` 등).
+
+---
+
+## Patch 26.1 검증/패치 로그 (2026-12-30)
+
+* **기준**: Patch 26 직후 회귀 감사 및 ISO 15076-1 미검증 경계 전수 보강
+* **대상**: `packages/core/src/lib/color-swatch-graph.ts`, `packages/imaging/src/color/icc-profile.ts`, `packages/imaging/src/color/icc-profile.test.ts`
+
+### 발견 및 수정된 버그
+1. **신규 JSDoc 분리 회귀 (`color-swatch-graph.ts`)**: `WU-P26-06`에서 추가한 `ALLOWED_MIXED_INK_GROUP_KEYS` · `ALLOWED_MIXED_INK_GROUP_INK_KEYS` · `MIXED_INK_RAMP_EPSILON`이 `validateMixedInkGroups`의 JSDoc과 선언 사이에 삽입되어 있던 문제를 상수들을 JSDoc 위로 이동시켜 해결.
+2. **`mAB `/`mBA ` 서브 섹션 페어링 미검증 (ISO 15076-1 §10.10 / §10.11, `icc-profile.ts`)**: `mCurveOffset !== 0 && matrixOffset === 0` 및 `(clutOffset !== 0) !== (aCurveOffset !== 0)` 조합이 통과하던 문제를 거부하도록 수정.
+3. **`mAB `/`mBA ` 서브 섹션 상호 중첩(overlap) 미검증 (ISO 15076-1 §10.10 / §10.11, `icc-profile.ts`)**: `bCurve`/`mCurve`/`aCurve`/`matrix`/`clut` 각 섹션의 `[start, end)` 범위를 수집해 상호 중첩 시 예외를 발생시키도록 추가 (`badClutMab` 픽스처에 `aCurveOffset` 정합화).
+4. **`desc` 태그 Unicode/ScriptCode 섹션 길이 미검증 (ICC.1:2001-12 §6.5.17, `icc-profile.ts`)**: ASCII 섹션 이후 `unicodeCount * 2` 및 `scriptCount`(`<= 67` 및 잔여 바이트 범위) 경계 검증 추가.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (149/149 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `icc-profile.test.ts` **52/52 PASS** (번들 실물 ICC 4종 통과 포함).

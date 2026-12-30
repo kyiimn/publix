@@ -1199,3 +1199,27 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **69/69 PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
 
+---
+
+## Patch 26 검증/패치 로그 (2026-12-30)
+
+* `WU-P26-01`~`03`: `icc-profile.ts` — `mAB `/`mBA ` `bCurve` 필수·`matrix→mCurve`(3채널)·커브 시퀀스 검증, `desc`/`ncl2` 페이로드 경계 검증, `hasIccTag` `'acsp'` 시그니처 검증.
+* `WU-P26-07`~`08`: `spot-color-space.ts` — `isPlainRecord`, `resolveMixingHints`/`registerDeviceN`의 `??` → `!== undefined` 교체(명시적 `null` 보존), 비배열 `printingOrder`/비plain `solidities` 센티널 직렬화 및 `RangeError` 차단, `encodePdfSpotName` 단독 UTF-16 서로게이트 거부.
+* `WU-P26-09`: `icc-transform.ts` — `rawPath` `{ forbidPercent: true }` 제거, `transformLabToCmykWithIcc`/`transformCmykToLabWithIcc` `Array.isArray` 가드.
+* `WU-P26-11`: `lab-conversion.ts`, `icc-transform.ts`, `spot-color-space.ts`, `acb-writer.ts` 분리된 JSDoc 재부착.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (256/256 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**. 전체 `vitest run` **66/77 files (988/1013 tests) PASS** (범위 외 기존 부채 11개 파일 실패: `validate-pdfx4.test.ts` 합성 ICC `mft1` `gridPoints: 0`, `output-intent-presets.test.ts`, `artwork-spot-rewriter.test.ts` 등).
+
+---
+
+## Patch 26.1 검증/패치 로그 (2026-12-30)
+
+* **수정 파일**: `packages/imaging/src/color/icc-profile.ts`, `packages/imaging/src/color/icc-profile.test.ts`
+* **수정 버그**:
+  1. `mAB `/`mBA ` 페어링 미검증 (ISO 15076-1 §10.10/§10.11): `mCurveOffset` 단독 지정 및 `clutOffset`/`aCurveOffset` 비대칭 지정 거부.
+  2. `mAB `/`mBA ` 서브 섹션 중첩 미검증: `bCurve`/`mCurve`/`aCurve`/`matrix`/`clut` `[start, end)` 상호 중첩 시 오류 발생.
+  3. `desc` 후행 Unicode/ScriptCode 섹션 경계 미검증 (ICC.1:2001-12 §6.5.17): `unicodeCount * 2`, `scriptCount <= 67` 및 잔여 바이트 검증 추가.
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `icc-profile.test.ts` **52/52 PASS**.
+

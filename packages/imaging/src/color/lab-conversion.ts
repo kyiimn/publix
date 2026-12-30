@@ -312,6 +312,17 @@ const hueAngleDegrees = (b: number, a: number): number => {
 };
 
 /**
+ * Overflow-safe equivalent of `sqrt(c^7 / (c^7 + 25^7))`.
+ * Uses `1 / sqrt(1 + (25 / c)^7)` so arbitrarily large chroma values converge to `1`
+ * instead of overflowing to `Infinity / Infinity = NaN`.
+ */
+const computeChromaFactor = (c: number): number => {
+  if (c <= 0) return 0;
+  const ratio = 25 / c;
+  return 1 / Math.sqrt(1 + ratio ** 7);
+};
+
+/**
  * Computes the CIEDE2000 color difference between two CIE Lab colors using
  * the Sharma, Wu & Dalal (2005) formulation with kL = kC = kH = 1.
  *
@@ -329,17 +340,6 @@ const hueAngleDegrees = (b: number, a: number): number => {
  * ); // ≈ 2.0425
  * ```
  */
-/**
- * Overflow-safe equivalent of `sqrt(c^7 / (c^7 + 25^7))`.
- * Uses `1 / sqrt(1 + (25 / c)^7)` so arbitrarily large chroma values converge to `1`
- * instead of overflowing to `Infinity / Infinity = NaN`.
- */
-const computeChromaFactor = (c: number): number => {
-  if (c <= 0) return 0;
-  const ratio = 25 / c;
-  return 1 / Math.sqrt(1 + ratio ** 7);
-};
-
 export const deltaE2000 = (a: LabColor, b: LabColor): number => {
   if (typeof a !== 'object' || a === null || typeof b !== 'object' || b === null) {
     throw new RangeError('deltaE2000 requires non-null Lab color objects');

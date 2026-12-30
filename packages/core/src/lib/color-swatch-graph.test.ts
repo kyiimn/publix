@@ -11,6 +11,7 @@ import {
   type ColorSwatchEntry,
   type MixedInkColorSwatch,
   type MixedInkComponent,
+  type MixedInkGroupDef,
   type TintColorSwatch,
 } from './color-swatch.js';
 import {
@@ -1087,5 +1088,94 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(isSpotSwatch('__proto__', set)).toBe(false);
     expect(isSpotSwatch('TintOfDefault', set)).toBe(false);
     expect(isSpotSwatch('TintOfPadded', set)).toBe(false);
+  });
+
+  it('rejects null spotName on base and tint parent in isSpotSwatch (WU-P26-04)', () => {
+    const nullSpotBase = {
+      ...makeSpotBase('ValidSpot'),
+      spotName: null as unknown as string,
+    };
+    const undefSpotBase: BaseColorSwatch = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+    };
+    const set: CMYKColorSet = {
+      NullSpot: nullSpotBase,
+      UndefSpot: undefSpotBase,
+      TintOfNull: { kind: 'tint', parentName: 'NullSpot', tint: 50 },
+      TintOfUndef: { kind: 'tint', parentName: 'UndefSpot', tint: 50 },
+    };
+    // P26-T09: explicit spotName: null rejected on base
+    expect(isSpotSwatch('NullSpot', set)).toBe(false);
+    // P26-T10: explicit spotName: null rejected on tint parent
+    expect(isSpotSwatch('TintOfNull', set)).toBe(false);
+    // P26-T11: omitted spotName (undefined) still falls back to key name
+    expect(isSpotSwatch('UndefSpot', set)).toBe(true);
+    expect(isSpotSwatch('TintOfUndef', set)).toBe(true);
+  });
+
+  it('checks extra keys, duplicate ink names, and float ramp tolerance in validateMixedInkGroups (WU-P26-06)', () => {
+    const swatches: CMYKColorSet = {
+      SpotA: makeSpotBase('SpotA'),
+      Cyan: makeSpotBase('Cyan'),
+    };
+    // P26-T15: extra keys on group and ink reported
+    const extraKeyIssues = validateMixedInkGroups(
+      [
+        {
+          id: 'g1',
+          name: 'Group 1',
+          extraGroupKey: true,
+          inks: [
+            { name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10, extraInkKey: 1 },
+          ],
+        } as unknown as MixedInkGroupDef,
+      ],
+      swatches,
+    );
+    expect(extraKeyIssues.filter((i) => i.code === 'invalid-mixed-ink-group').length).toBeGreaterThanOrEqual(2);
+
+    // P26-T16: duplicate ink name across process & spot types reported
+    const dupIssues = validateMixedInkGroups(
+      [
+        {
+          id: 'g2',
+          name: 'Group 2',
+          inks: [
+            { name: 'Cyan', type: 'process', initialPct: 10, repeat: 1, incrementPct: 10 },
+            { name: 'Cyan', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 },
+          ],
+        },
+      ],
+      swatches,
+    );
+    expect(dupIssues.some((i) => i.code === 'duplicate-component' && i.componentName === 'Cyan')).toBe(true);
+
+    // P26-T17: floating-point ramp tolerance (0.1 + 9 * 11.1 = 100.00000000000001) passes, 100.001 fails
+    const okRamp = validateMixedInkGroups(
+      [
+        {
+          id: 'g3',
+          name: 'Group 3',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 0.1, repeat: 9, incrementPct: 11.1 }],
+        },
+      ],
+      swatches,
+    );
+    expect(okRamp).toEqual([]);
+
+    const badRamp = validateMixedInkGroups(
+      [
+        {
+          id: 'g4',
+          name: 'Group 4',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 50, repeat: 1, incrementPct: 50.001 }],
+        },
+      ],
+      swatches,
+    );
+    expect(badRamp.some((i) => i.code === 'invalid-mixed-ink-group' && i.message.includes('exceeds 100%'))).toBe(true);
   });
 });

@@ -269,20 +269,6 @@ export const FORBIDDEN_ALIAS_TARGETS: ReadonlySet<string> = new Set<string>([
   ...Array.from(PDF_RESERVED_SPOT_NAMES),
 ]);
 
-/**
- * Type guard distinguishing a legacy plain CMYK entry (`{ c, m, y, k }`)
- * from the discriminated swatch objects introduced for spot colors.
- *
- * @param entry - Color swatch entry to test.
- * @returns `true` when the entry is a legacy `CMYKColor`.
- * @throws This function does not throw.
- *
- * @example
- * ```ts
- * isLegacyCmykColor({ c: 0, m: 255, y: 255, k: 0 }); // true
- * isLegacyCmykColor({ kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 } }); // false
- * ```
- */
 const ALLOWED_BASE_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'kind',
   'colorType',
@@ -298,6 +284,20 @@ const ALLOWED_BASE_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'linkedExternal',
 ]);
 
+/**
+ * Type guard distinguishing a legacy plain CMYK entry (`{ c, m, y, k }`)
+ * from the discriminated swatch objects introduced for spot colors.
+ *
+ * @param entry - Color swatch entry to test.
+ * @returns `true` when the entry is a legacy `CMYKColor`.
+ * @throws This function does not throw.
+ *
+ * @example
+ * ```ts
+ * isLegacyCmykColor({ c: 0, m: 255, y: 255, k: 0 }); // true
+ * isLegacyCmykColor({ kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 } }); // false
+ * ```
+ */
 export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor => {
   if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
     return false;
@@ -368,25 +368,6 @@ export const normalizeSwatchEntry = (
   throw new RangeError('Swatch entry must be a valid legacy CMYK color or discriminated swatch with kind');
 };
 
-/**
- * Sanitizes a swatch entry for document serialization while preserving
- * legacy byte-identity (SC-D1 / I1).
- *
- * - A process/cmyk `BaseColorSwatch` carrying no spot/Lab/system/metadata
- *   fields collapses back to `{ c, m, y, k }`.
- * - `inkType: 'normal'` is the default and is omitted from the emitted object.
- * - Legacy entries are re-emitted in canonical `{ c, m, y, k }` key order.
- *
- * @param entry - Swatch entry to sanitize.
- * @returns Legacy `{ c, m, y, k }` for plain CMYK swatches, otherwise the sanitized swatch clone.
- * @throws {RangeError} CMYK 채널에 비유한 수(`NaN`/`Infinity`)가 포함된 경우.
- *
- * @example
- * ```ts
- * const normalized = normalizeSwatchEntry({ c: 0, m: 255, y: 255, k: 0 });
- * sanitizeSwatchForSerialization(normalized); // { c: 0, m: 255, y: 255, k: 0 }
- * ```
- */
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'kind',
   'parentName',
@@ -443,6 +424,25 @@ const pickAllowedPlainObject = (
   return out;
 };
 
+/**
+ * Sanitizes a swatch entry for document serialization while preserving
+ * legacy byte-identity (SC-D1 / I1).
+ *
+ * - A process/cmyk `BaseColorSwatch` carrying no spot/Lab/system/metadata
+ *   fields collapses back to `{ c, m, y, k }`.
+ * - `inkType: 'normal'` is the default and is omitted from the emitted object.
+ * - Legacy entries are re-emitted in canonical `{ c, m, y, k }` key order.
+ *
+ * @param entry - Swatch entry to sanitize.
+ * @returns Legacy `{ c, m, y, k }` for plain CMYK swatches, otherwise the sanitized swatch clone.
+ * @throws {RangeError} CMYK 채널에 비유한 수(`NaN`/`Infinity`)가 포함된 경우.
+ *
+ * @example
+ * ```ts
+ * const normalized = normalizeSwatchEntry({ c: 0, m: 255, y: 255, k: 0 });
+ * sanitizeSwatchForSerialization(normalized); // { c: 0, m: 255, y: 255, k: 0 }
+ * ```
+ */
 export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSwatchEntry => {
   if (isLegacyCmykColor(entry)) {
     const { c, m, y, k } = entry;
@@ -501,7 +501,11 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     if (cleaned === undefined) {
       throw new RangeError('Mixed-ink swatch must be a non-null plain object');
     }
-    cleaned.components = entry.components.map((comp) => {
+    cleaned.components = Array.from({ length: entry.components.length }, (_, i) => {
+      if (!(i in entry.components)) {
+        throw new RangeError(`Mixed-ink component at index ${i} is missing (sparse array)`);
+      }
+      const comp = entry.components[i];
       if (typeof comp !== 'object' || comp === null || Array.isArray(comp)) {
         throw new RangeError('Mixed-ink component must be a plain object');
       }
@@ -541,6 +545,9 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   }
   if (entry.spotName !== undefined && typeof entry.spotName !== 'string') {
     throw new RangeError('Base swatch spotName must be a string');
+  }
+  if (entry.colorType === 'process' && entry.spotName !== undefined) {
+    throw new RangeError('Process swatch must not define spotName');
   }
   if (entry.description !== undefined && typeof entry.description !== 'string') {
     throw new RangeError('Base swatch description must be a string');

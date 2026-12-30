@@ -735,4 +735,19 @@ describe('blackPointCompensation propagation and cache keys', () => {
       ).rejects.toMatchObject({ code: 'INVALID_INTENT' });
     }
   });
+
+  it('rejects non-array labs/cmyks with INVALID_INPUT before loading profile (WU-P26-09)', async () => {
+    // P26-T22: non-array labs
+    for (const bad of [null, undefined, 'bad', { length: 0 }]) {
+      await expect(
+        transformLabToCmykWithIcc(bad as never, '/nonexistent.icc'),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    }
+    // P26-T23: non-array cmyks
+    for (const bad of [null, undefined, 'bad', { length: 0 }]) {
+      await expect(
+        transformCmykToLabWithIcc(bad as never, '/nonexistent.icc'),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    }
+  });
 });

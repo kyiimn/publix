@@ -140,19 +140,6 @@ const writeUnicodeString = (state: AcbWriteState, text: string): void => {
  */
 const unicodeStringByteLength = (text: string): number => 4 + text.length * 2;
 
-/**
- * Encodes the fixed 6-byte color code, preserving parsed raw bytes verbatim
- * when present and otherwise validating/padding the ASCII code string.
- *
- * @param entry - Color entry carrying `code` and optional parsed `rawCode`.
- * @returns Six encoded bytes.
- * @throws {AcbError} `INVALID_COLOR_CODE` when `rawCode` is malformed or the ASCII code is longer than 6 characters or contains non-ASCII characters.
- *
- * @example
- * ```ts
- * encodeColorCode({ name: 'Spot', code: 'AB', rawCode: new Uint8Array(6), channels: { r: 0, g: 0, b: 0 } });
- * ```
- */
 const normalizeAsciiCodeBytes = (rawCode: Uint8Array): string => {
   let text = '';
   for (let i = 0; i < rawCode.length; i++) {
@@ -183,6 +170,19 @@ const assertValidRawCodeBytes = (rawCode: Uint8Array): void => {
   }
 };
 
+/**
+ * Encodes the fixed 6-byte color code, preserving parsed raw bytes verbatim
+ * when present and otherwise validating/padding the ASCII code string.
+ *
+ * @param entry - Color entry carrying `code` and optional parsed `rawCode`.
+ * @returns Six encoded bytes.
+ * @throws {AcbError} `INVALID_COLOR_CODE` when `rawCode` is malformed or the ASCII code is longer than 6 characters or contains non-ASCII characters.
+ *
+ * @example
+ * ```ts
+ * encodeColorCode({ name: 'Spot', code: 'AB', rawCode: new Uint8Array(6), channels: { r: 0, g: 0, b: 0 } });
+ * ```
+ */
 const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
   if (entry.rawCode !== undefined) {
     if (!(entry.rawCode instanceof Uint8Array) || entry.rawCode.length !== ACB_CODE_BYTES) {

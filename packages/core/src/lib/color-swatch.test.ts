@@ -144,7 +144,6 @@ describe('normalizeSwatchEntry / sanitizeSwatchForSerialization', () => {
 
   it('keeps every non-default metadata field as a collapse blocker', () => {
     const variants: BaseColorSwatch[] = [
-      { ...baseProcess, spotName: 'Foo' },
       { ...baseProcess, systemRole: 'black' },
       { ...baseProcess, solidity: 0.8 },
       { ...baseProcess, bookRef: { bookId: '1', bookName: 'Book', code: 'ABC' } },
@@ -506,5 +505,35 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
         bookRef: { bookId: 'pantone-c', bookName: 'PANTONE Solid Coated', code: '185 C' },
       }),
     ).not.toThrow();
+  });
+
+  it('rejects process swatch spotName and sparse mixed-ink components array (WU-P26-05)', () => {
+    // P26-T12: process swatch with spotName throws RangeError
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        ...baseProcess,
+        spotName: 'Foo',
+      }),
+    ).toThrow(RangeError);
+
+    // P26-T13: spot swatch with spotName continues to serialize cleanly
+    const spotSwatch: BaseColorSwatch = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+      spotName: 'PANTONE 185 C',
+    };
+    expect(sanitizeSwatchForSerialization(spotSwatch)).toEqual(spotSwatch);
+
+    // P26-T14: sparse mixed-ink components array throws RangeError
+    const sparseComponents = new Array<{ name: string; type: 'process' | 'spot'; tint: number }>(2);
+    sparseComponents[1] = { name: 'Spot A', type: 'spot', tint: 50 };
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: sparseComponents,
+      }),
+    ).toThrow(/sparse array/);
   });
 });

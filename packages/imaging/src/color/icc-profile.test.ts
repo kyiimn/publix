@@ -58,7 +58,12 @@ const buildSyntheticIcc = (options: {
       const outCh = sig.startsWith('B2A') ? dataCh : pcsCh;
       return align4(52 + 2 * 2 * inCh + 2 * Math.pow(2, inCh) * outCh + 2 * 2 * outCh);
     }
-    if (typeSig === 'mAB ' || typeSig === 'mBA ') return 32;
+    if (typeSig === 'mAB ' || typeSig === 'mBA ') {
+      const bCurveCh = (typeSig === 'mAB ')
+        ? (sig.startsWith('B2A') ? dataCh : pcsCh)
+        : (sig.startsWith('B2A') ? pcsCh : dataCh);
+      return 32 + bCurveCh * 12;
+    }
     return 16;
   };
   const tagEntries = options.tags.map((tag) => ({
@@ -101,6 +106,15 @@ const buildSyntheticIcc = (options: {
       if (entry.typeSig === 'mft2' && entry.length >= 52) {
         view.setUint16(cursor + 48, 2, false);
         view.setUint16(cursor + 50, 2, false);
+      }
+      if ((entry.typeSig === 'mAB ' || entry.typeSig === 'mBA ') && entry.length >= 32) {
+        const bCurveCh = (entry.typeSig === 'mAB ') ? bytes[cursor + 9]! : bytes[cursor + 8]!;
+        if (32 + bCurveCh * 12 <= entry.length) {
+          view.setUint32(cursor + 12, 32, false);
+          for (let ch = 0; ch < bCurveCh; ch += 1) {
+            writeAscii(bytes, cursor + 32 + ch * 12, 'curv');
+          }
+        }
       }
     }
     cursor += entry.length;
@@ -854,6 +868,7 @@ describe('hasIccTag — 4-byte alignment', () => {
     const makeProfile = (tagOffset: number): Uint8Array => {
       const bytes = Buffer.alloc(200);
       bytes.writeUInt32BE(200, 0);
+      bytes.write('acsp', 36, 'latin1');
       bytes.writeUInt32BE(1, 128);
       bytes.write('A2B1', 132, 'latin1');
       bytes.writeUInt32BE(tagOffset, 136);
@@ -1114,19 +1129,28 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
-        { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 64 },
-        { sig: 'B2A0', typeSig: 'mBA ', payloadLength: 64 },
+        { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 148 },
+        { sig: 'B2A0', typeSig: 'mBA ' },
       ],
     });
     const cmView = new DataView(badClutMab.buffer);
     const cmIdx = findTagRecordIndex(badClutMab, 'A2B0');
     const cmOff = cmView.getUint32(128 + 4 + cmIdx * 12 + 4, false);
-    cmView.setUint32(cmOff + 24, 32, false); // clutOffset = 32
-    badClutMab[cmOff + 32] = 17;
-    badClutMab[cmOff + 33] = 17;
-    badClutMab[cmOff + 34] = 17;
-    badClutMab[cmOff + 35] = 17;
-    badClutMab[cmOff + 48] = 2; // precision = 2
+    // bCurve = 3 * 12 = 36 bytes at offset 32..68; aCurve = 4 * 12 = 48 bytes at offset 68..116; clut starts at 116.
+    cmView.setUint32(cmOff + 12, 32, false);
+    for (let ch = 0; ch < 3; ch += 1) {
+      writeAscii(badClutMab, cmOff + 32 + ch * 12, 'curv');
+    }
+    cmView.setUint32(cmOff + 28, 68, false);
+    for (let ch = 0; ch < 4; ch += 1) {
+      writeAscii(badClutMab, cmOff + 68 + ch * 12, 'curv');
+    }
+    cmView.setUint32(cmOff + 24, 116, false); // clutOffset = 116
+    badClutMab[cmOff + 116] = 17;
+    badClutMab[cmOff + 117] = 17;
+    badClutMab[cmOff + 118] = 17;
+    badClutMab[cmOff + 119] = 17;
+    badClutMab[cmOff + 132] = 2; // precision = 2
     expect(() => inspectIccProfile(badClutMab)).toThrow(/clut data.*exceeds tag length/);
   });
 
@@ -1170,5 +1194,228 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     const okOff = new DataView(okPara.buffer).getUint32(128 + 4 + okIdx * 12 + 4, false);
     new DataView(okPara.buffer).setUint16(okOff + 8, 3, false);
     expect(() => inspectIccProfile(okPara)).not.toThrow();
+  });
+
+  it('validates mAB/mBA bCurve, matrix/mCurve, and curve element sequences (WU-P26-01)', () => {
+    const buildMabProfile = (a2bLen?: number, colorSpace = 'CMYK') =>
+      buildSyntheticIcc({
+        deviceClass: 'prtr',
+        colorSpace,
+        pcs: 'Lab ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'A2B0', typeSig: 'mAB ', ...(a2bLen !== undefined ? { payloadLength: a2bLen } : {}) },
+          { sig: 'B2A0', typeSig: 'mBA ' },
+        ],
+      });
+
+    // P26-T01: missing bCurveOffset (0)
+    const missingB = buildMabProfile();
+    const mbIdx = findTagRecordIndex(missingB, 'A2B0');
+    const mbOff = new DataView(missingB.buffer).getUint32(128 + 4 + mbIdx * 12 + 4, false);
+    new DataView(missingB.buffer).setUint32(mbOff + 12, 0, false);
+    expect(() => inspectIccProfile(missingB)).toThrow(/missing required bCurveOffset/);
+
+    // P26-T02: matrixOffset != 0 with mCurveOffset == 0
+    const matrixNoM = buildMabProfile(120);
+    const mmView = new DataView(matrixNoM.buffer);
+    const mmIdx = findTagRecordIndex(matrixNoM, 'A2B0');
+    const mmOff = mmView.getUint32(128 + 4 + mmIdx * 12 + 4, false);
+    mmView.setUint32(mmOff + 12, 32, false);
+    for (let ch = 0; ch < 3; ch += 1) writeAscii(matrixNoM, mmOff + 32 + ch * 12, 'curv');
+    mmView.setUint32(mmOff + 16, 68, false);
+    mmView.setUint32(mmOff + 20, 0, false);
+    expect(() => inspectIccProfile(matrixNoM)).toThrow(/matrix requires non-zero mCurveOffset/);
+
+    // P26-T03: invalid curve element signature inside bCurve
+    const badSig = buildMabProfile();
+    const bsIdx = findTagRecordIndex(badSig, 'A2B0');
+    const bsOff = new DataView(badSig.buffer).getUint32(128 + 4 + bsIdx * 12 + 4, false);
+    writeAscii(badSig, bsOff + 32, 'text');
+    expect(() => inspectIccProfile(badSig)).toThrow(/invalid curve element type "text"/);
+
+    // P26-T04: truncated bCurve sequence (count causes overflow past tag end)
+    const truncSeq = buildMabProfile();
+    const tsView = new DataView(truncSeq.buffer);
+    const tsIdx = findTagRecordIndex(truncSeq, 'A2B0');
+    const tsOff = tsView.getUint32(128 + 4 + tsIdx * 12 + 4, false);
+    tsView.setUint32(tsOff + 32 + 8, 20, false);
+    expect(() => inspectIccProfile(truncSeq)).toThrow(/bCurve\[0\] \(curv\) payload/);
+
+    // P26-T05: mAB matrix with matrix-side channel count != 3 (DeviceLink CMYK -> CMYK has outCh=4)
+    const badMatrixCh = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 200 },
+      ],
+    });
+    const bcView = new DataView(badMatrixCh.buffer);
+    const bcIdx = findTagRecordIndex(badMatrixCh, 'A2B0');
+    const bcOff = bcView.getUint32(128 + 4 + bcIdx * 12 + 4, false);
+    bcView.setUint32(bcOff + 12, 32, false);
+    bcView.setUint32(bcOff + 20, 32, false);
+    bcView.setUint32(bcOff + 16, 100, false);
+    expect(() => inspectIccProfile(badMatrixCh)).toThrow(/matrix requires 3 channels/);
+  });
+
+  it('validates desc asciiCount and ncl2 payload bounds (WU-P26-02)', () => {
+    // P26-T06: desc asciiCount exceeding tag length
+    const badDesc = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 16 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const dView = new DataView(badDesc.buffer);
+    const dIdx = findTagRecordIndex(badDesc, 'desc');
+    const dOff = dView.getUint32(128 + 4 + dIdx * 12 + 4, false);
+    dView.setUint32(dOff + 8, 50, false);
+    expect(() => inspectIccProfile(badDesc)).toThrow(/\(desc\) asciiCount.*exceeds tag length/);
+
+    // P26-T07: ncl2 numDeviceCoords > 15 and count overflowing tag length
+    const badNcl2Coords = buildSyntheticIcc({
+      deviceClass: 'nmcl',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'ncl2', typeSig: 'ncl2', payloadLength: 84 },
+      ],
+    });
+    const ncView = new DataView(badNcl2Coords.buffer);
+    const ncIdx = findTagRecordIndex(badNcl2Coords, 'ncl2');
+    const ncOff = ncView.getUint32(128 + 4 + ncIdx * 12 + 4, false);
+    ncView.setUint32(ncOff + 16, 16, false);
+    expect(() => inspectIccProfile(badNcl2Coords)).toThrow(/numDeviceCoords 16 exceeds maximum 15/);
+
+    const badNcl2Count = buildSyntheticIcc({
+      deviceClass: 'nmcl',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'ncl2', typeSig: 'ncl2', payloadLength: 84 },
+      ],
+    });
+    const nc2View = new DataView(badNcl2Count.buffer);
+    const nc2Idx = findTagRecordIndex(badNcl2Count, 'ncl2');
+    const nc2Off = nc2View.getUint32(128 + 4 + nc2Idx * 12 + 4, false);
+    nc2View.setUint32(nc2Off + 12, 2, false);
+    nc2View.setUint32(nc2Off + 16, 4, false);
+    expect(() => inspectIccProfile(badNcl2Count)).toThrow(/\(ncl2\) payload.*exceeds tag length/);
+  });
+
+  it('rejects missing acsp signature in hasIccTag (WU-P26-03)', () => {
+    // P26-T08: valid tag record layout without 'acsp' at offset 36
+    const bytes = Buffer.alloc(200);
+    bytes.writeUInt32BE(200, 0);
+    bytes.writeUInt32BE(1, 128);
+    bytes.write('A2B1', 132, 'latin1');
+    bytes.writeUInt32BE(144, 136);
+    bytes.writeUInt32BE(4, 140);
+    expect(hasIccTag(bytes, 'A2B1')).toBe(false);
+    bytes.write('acsp', 36, 'latin1');
+    expect(hasIccTag(bytes, 'A2B1')).toBe(true);
+  });
+
+  it('enforces mAB/mBA pairing, non-overlapping sub-sections, and desc Unicode/ScriptCode bounds (Patch 26.1)', () => {
+    const buildMab = (a2bLen?: number) =>
+      buildSyntheticIcc({
+        deviceClass: 'prtr',
+        colorSpace: 'CMYK',
+        pcs: 'Lab ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'A2B0', typeSig: 'mAB ', ...(a2bLen !== undefined ? { payloadLength: a2bLen } : {}) },
+          { sig: 'B2A0', typeSig: 'mBA ' },
+        ],
+      });
+
+    // mCurve without matrixOffset -> throw
+    const mCurveOnly = buildMab();
+    const mcView = new DataView(mCurveOnly.buffer);
+    const mcIdx = findTagRecordIndex(mCurveOnly, 'A2B0');
+    const mcOff = mcView.getUint32(128 + 4 + mcIdx * 12 + 4, false);
+    mcView.setUint32(mcOff + 20, 32, false);
+    expect(() => inspectIccProfile(mCurveOnly)).toThrow(/mCurve requires non-zero matrixOffset/);
+
+    // clutOffset without aCurveOffset -> throw
+    const clutOnly = buildMab(100);
+    const clView = new DataView(clutOnly.buffer);
+    const clIdx = findTagRecordIndex(clutOnly, 'A2B0');
+    const clOff = clView.getUint32(128 + 4 + clIdx * 12 + 4, false);
+    clView.setUint32(clOff + 24, 68, false);
+    expect(() => inspectIccProfile(clutOnly)).toThrow(/clutOffset and aCurveOffset must both be set or both be 0/);
+
+    // overlapping bCurve [32, 68) and mCurve [32, 68) -> throw
+    const overlap = buildMab(140);
+    const ovView = new DataView(overlap.buffer);
+    const ovIdx = findTagRecordIndex(overlap, 'A2B0');
+    const ovOff = ovView.getUint32(128 + 4 + ovIdx * 12 + 4, false);
+    ovView.setUint32(ovOff + 12, 32, false);
+    for (let ch = 0; ch < 3; ch += 1) writeAscii(overlap, ovOff + 32 + ch * 12, 'curv');
+    ovView.setUint32(ovOff + 20, 32, false);
+    ovView.setUint32(ovOff + 16, 68, false);
+    expect(() => inspectIccProfile(overlap)).toThrow(/overlapping sub-sections bCurve .* and mCurve/);
+
+    // desc unicodeCount exceeding tag length -> throw
+    const badUnicode = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 24 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const buView = new DataView(badUnicode.buffer);
+    const buIdx = findTagRecordIndex(badUnicode, 'desc');
+    const buOff = buView.getUint32(128 + 4 + buIdx * 12 + 4, false);
+    buView.setUint32(buOff + 8, 2, false); // unicodeOffset = 14
+    buView.setUint32(buOff + 14 + 4, 10, false); // 14 + 8 + 20 = 42 > 24
+    expect(() => inspectIccProfile(badUnicode)).toThrow(/\(desc\) unicodeCount.*exceeds tag length/);
+
+    // desc scriptCount > 67 -> throw
+    const badScript = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 32 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const bsView = new DataView(badScript.buffer);
+    const bsIdx = findTagRecordIndex(badScript, 'desc');
+    const bsOff = bsView.getUint32(128 + 4 + bsIdx * 12 + 4, false);
+    bsView.setUint32(bsOff + 8, 2, false); // unicodeOffset = 14
+    bsView.setUint32(bsOff + 14 + 4, 0, false); // scriptOffset = 22
+    badScript[bsOff + 22 + 2] = 68;
+    expect(() => inspectIccProfile(badScript)).toThrow(/\(desc\) scriptCount 68 exceeds maximum 67/);
+
+    // desc scriptCount exceeding remaining bytes -> throw
+    badScript[bsOff + 22 + 2] = 20; // 22 + 3 + 20 = 45 > 32
+    expect(() => inspectIccProfile(badScript)).toThrow(/\(desc\) scriptCount \(20\) exceeds tag length/);
   });
 });

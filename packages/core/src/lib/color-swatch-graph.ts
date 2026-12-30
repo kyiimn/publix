@@ -247,15 +247,6 @@ const isValidLab = (lab: unknown): boolean => {
   );
 };
 
-/**
- * Compares a base swatch against the canonical definition of a reserved
- * system swatch role.
- *
- * @param entry - Base swatch found in the set.
- * @param expected - Canonical system swatch definition.
- * @returns `true` when kind, colorType, colorModel, cmyk, spotName, systemRole and metadata all match.
- * @throws This function does not throw.
- */
 const ALLOWED_CMYK_KEYS: ReadonlySet<string> = new Set(['c', 'm', 'y', 'k']);
 const ALLOWED_LAB_KEYS: ReadonlySet<string> = new Set(['l', 'a', 'b']);
 const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
@@ -268,6 +259,15 @@ const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
 const hasOnlyAllowedKeys = (obj: object, allowed: ReadonlySet<string>): boolean =>
   Object.keys(obj).every((k) => allowed.has(k));
 
+/**
+ * Compares a base swatch against the canonical definition of a reserved
+ * system swatch role.
+ *
+ * @param entry - Base swatch found in the set.
+ * @param expected - Canonical system swatch definition.
+ * @returns `true` when kind, colorType, colorModel, cmyk, spotName, systemRole and metadata all match.
+ * @throws This function does not throw.
+ */
 const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch): boolean => {
   for (const key of Object.keys(entry)) {
     if (!ALLOWED_SYSTEM_SWATCH_KEYS.has(key)) return false;
@@ -345,7 +345,7 @@ const isAllowedSpotLookupKey = (key: unknown): key is string =>
 const hasTintCycle = (startName: string, set: CMYKColorSet): boolean => {
   const visited = new Set<string>([startName]);
   let currentName = startName;
-  for (;;) {
+  for (; ;) {
     const current = getOwnSwatch(set, currentName);
     if (!isPlainObjectRecord(current) || isLegacyCmykColor(current) || current.kind !== 'tint') {
       return false;
@@ -384,15 +384,6 @@ const pushIssue = (
   });
 };
 
-/**
- * Validates a legacy or base swatch (range checks, system swatch mutation).
- *
- * @param swatchName - Swatch key in the set.
- * @param entry - Base swatch entry.
- * @param issues - Accumulator for validation findings.
- * @returns This function does not return a value.
- * @throws This function does not throw.
- */
 const VALID_COLOR_TYPES: ReadonlySet<string> = new Set(['process', 'spot']);
 const VALID_COLOR_MODELS: ReadonlySet<string> = new Set(['cmyk', 'lab']);
 export const VALID_INK_TYPES: ReadonlySet<string> = new Set([
@@ -402,6 +393,15 @@ export const VALID_INK_TYPES: ReadonlySet<string> = new Set([
   'transparent',
 ]);
 
+/**
+ * Validates a legacy or base swatch (range checks, system swatch mutation).
+ *
+ * @param swatchName - Swatch key in the set.
+ * @param entry - Base swatch entry.
+ * @param issues - Accumulator for validation findings.
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
 const validateBaseSwatch = (
   swatchName: string,
   entry: BaseColorSwatch,
@@ -1119,19 +1119,6 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
 };
 
 /**
- * Resolves whether a swatch entry ultimately represents a spot ink.
- *
- * `[Registration]` (`systemRole: 'registration'`, PDF `/Separation /All`)
- * returns `false` because it is a system registration swatch (`/All`), not a
- * custom spot ink plate.
- *
- * @param entry - Swatch entry to inspect.
- * @param set - Full swatch set (used to resolve tint parents).
- * @param visited - Tint keys already visited (cycle guard).
- * @returns `true` for custom spot bases, tints of spot bases and mixed inks with a spot component.
- * @throws This function does not throw.
- */
-/**
  * Mixed Ink의 spot 성분이 유효한 직접 `BaseColorSwatch(colorType === 'spot')`인지 판정한다.
  *
  * 인디자인/PDF DeviceN 표준(P1-L5 확정 정책)에 따라 Tint 체인·다른 Mixed Ink·
@@ -1160,6 +1147,16 @@ export const isValidMixedInkSpotComponent = (
   const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : componentName;
   return typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName);
 };
+
+const ALLOWED_MIXED_INK_GROUP_KEYS: ReadonlySet<string> = new Set(['id', 'name', 'inks']);
+const ALLOWED_MIXED_INK_GROUP_INK_KEYS: ReadonlySet<string> = new Set([
+  'name',
+  'type',
+  'initialPct',
+  'repeat',
+  'incrementPct',
+]);
+const MIXED_INK_RAMP_EPSILON = 1e-9;
 
 /**
  * Validates `MixedInkGroupDef[]` definitions against document swatches.
@@ -1192,6 +1189,14 @@ export const validateMixedInkGroups = (
     if (!isPlainObjectRecord(group)) {
       pushIssue(issues, 'invalid-mixed-ink-group', '', 'Mixed ink group entry must be a plain object');
       continue;
+    }
+    if (!hasOnlyAllowedKeys(group, ALLOWED_MIXED_INK_GROUP_KEYS)) {
+      pushIssue(
+        issues,
+        'invalid-mixed-ink-group',
+        typeof group.name === 'string' ? group.name : typeof group.id === 'string' ? group.id : '',
+        'Mixed ink group contains unexpected extra properties',
+      );
     }
     const groupId = typeof group.id === 'string' ? group.id : '';
     const groupName = typeof group.name === 'string' ? group.name : '';
@@ -1233,17 +1238,25 @@ export const validateMixedInkGroups = (
         continue;
       }
       const inkName = typeof ink.name === 'string' ? ink.name : '';
-      const inkKey = `${String(ink.type)}:${inkName}`;
-      if (seenInkKeys.has(inkKey)) {
+      if (!hasOnlyAllowedKeys(ink, ALLOWED_MIXED_INK_GROUP_INK_KEYS)) {
+        pushIssue(
+          issues,
+          'invalid-mixed-ink-group',
+          groupName || groupId,
+          `Mixed ink group ink "${inkName}" contains unexpected extra properties`,
+          inkName || undefined,
+        );
+      }
+      if (seenInkKeys.has(inkName)) {
         pushIssue(
           issues,
           'duplicate-component',
           groupName || groupId,
-          `Duplicate ink "${inkName}" (${String(ink.type)}) in mixed ink group`,
+          `Duplicate ink "${inkName}" in mixed ink group`,
           inkName,
         );
       } else {
-        seenInkKeys.add(inkKey);
+        seenInkKeys.add(inkName);
       }
       if (ink.type === 'process') {
         if (!PDF_PROCESS_COLORANT_NAMES.has(inkName)) {
@@ -1302,7 +1315,7 @@ export const validateMixedInkGroups = (
         isFiniteInRange(ink.initialPct, 0, 100) &&
         typeof ink.repeat === 'number' && Number.isInteger(ink.repeat) && ink.repeat >= 0 &&
         isFiniteInRange(ink.incrementPct, 0, 100) &&
-        (ink.initialPct as number) + ink.repeat * (ink.incrementPct as number) > 100
+        (ink.initialPct as number) + ink.repeat * (ink.incrementPct as number) > 100 + MIXED_INK_RAMP_EPSILON
       ) {
         pushIssue(
           issues,
@@ -1325,6 +1338,19 @@ export const validateMixedInkGroups = (
   return issues;
 };
 
+/**
+ * Resolves whether a swatch entry ultimately represents a spot ink.
+ *
+ * `[Registration]` (`systemRole: 'registration'`, PDF `/Separation /All`)
+ * returns `false` because it is a system registration swatch (`/All`), not a
+ * custom spot ink plate.
+ *
+ * @param entry - Swatch entry to inspect.
+ * @param set - Full swatch set (used to resolve tint parents).
+ * @param swatchName - Key of `entry` in `set` (fallback spot plate name).
+ * @returns `true` for custom spot bases, tints of spot bases and mixed inks with a spot component.
+ * @throws This function does not throw.
+ */
 const isSpotEntry = (
   entry: ColorSwatchEntry,
   set: CMYKColorSet,
@@ -1334,7 +1360,7 @@ const isSpotEntry = (
   if (!isPlainObjectRecord(entry)) return false;
   switch (entry.kind) {
     case 'base': {
-      const effectiveSpotName = entry.spotName ?? swatchName;
+      const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : swatchName;
       return (
         entry.colorType === 'spot' &&
         entry.systemRole === undefined &&
@@ -1365,7 +1391,7 @@ const isSpotEntry = (
       ) {
         return false;
       }
-      const effectiveSpotName = parent.spotName ?? parentName;
+      const effectiveSpotName = parent.spotName !== undefined ? parent.spotName : parentName;
       return (
         parent.colorType === 'spot' &&
         parent.systemRole === undefined &&

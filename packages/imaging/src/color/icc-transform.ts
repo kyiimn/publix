@@ -331,6 +331,8 @@ const loadCmykProfile = async (iccProfilePath: string): Promise<{ safePath: stri
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+const normalizeZeroKeyPart = (scaled: number): number => (scaled === 0 ? 0 : scaled);
+
 /**
  * Builds the cache key for Lab→CMYK entries using rounded micro-unit coordinates
  * `(profileId, intent, bpc1|bpc0, round(L*1e6), round(a*1e6), round(b*1e6))`
@@ -343,8 +345,6 @@ const errorMessage = (error: unknown): string =>
  * @returns Cache key.
  * @throws This function does not throw.
  */
-const normalizeZeroKeyPart = (scaled: number): number => (scaled === 0 ? 0 : scaled);
-
 const buildLabCacheKey = (
   profileId: string,
   intent: IccTransformIntent,
@@ -408,15 +408,6 @@ export const setCachedValue = <T>(cache: Map<string, T>, key: string, value: T):
 };
 
 /**
- * Validates that every Lab channel is finite.
- *
- * @param value - Lab color to validate.
- * @param index - Input array index for diagnostics.
- * @param profilePath - ICC profile path for diagnostics.
- * @returns This function does not return a value.
- * @throws {IccTransformError} When a channel is `NaN` or infinite.
- */
-/**
  * ICC.1 §7.2.5 profile/device classes that provide a valid Device <-> PCS
  * transform for source RGB/GRAY color conversion. Excludes DeviceLink
  * (`link`), NamedColor (`nmcl`), and Abstract (`abst`) profiles.
@@ -432,6 +423,15 @@ const VALID_SOURCE_ICC_DEVICE_CLASSES: ReadonlySet<string> = new Set([
 const toMagickIccArg = (profilePath: string): string =>
   profilePath.startsWith('icc:') ? profilePath : `icc:${profilePath}`;
 
+/**
+ * Validates that every Lab channel is finite.
+ *
+ * @param value - Lab color to validate.
+ * @param index - Input array index for diagnostics.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns This function does not return a value.
+ * @throws {IccTransformError} When a channel is `NaN` or infinite.
+ */
 const assertFiniteLab = (value: LabColor, index: number, profilePath: string): void => {
   if (typeof value !== 'object' || value === null) {
     throw new IccTransformError(`Lab input at index ${index} must be a non-null object`, {
@@ -670,14 +670,6 @@ export const decodeLabOutput = (
 };
 
 /**
- * Runs `magick` with binary stdout capture and maps failures to {@link IccTransformError}.
- *
- * @param args - ImageMagick argument list.
- * @param profilePath - ICC profile path for diagnostics.
- * @returns Raw binary stdout buffer.
- * @throws {IccTransformError} `MAGICK_NOT_FOUND` when `magick` is missing, `MAGICK_FAILED` on non-zero exit.
- */
-/**
  * Maximum pixels per single ImageMagick stdout batch.
  * 1 MiPx keeps 16-bit CMYK (8 MB), 16-bit Lab (6 MB), and HDRI float Lab (12 MB)
  * comfortably below `IMAGING_MAX_BUFFER_BYTES` (16 MB).
@@ -699,6 +691,14 @@ const safeNormalizeMagickPath = (
   }
 };
 
+/**
+ * Runs `magick` with binary stdout capture and maps failures to {@link IccTransformError}.
+ *
+ * @param args - ImageMagick argument list.
+ * @param profilePath - ICC profile path for diagnostics.
+ * @returns Raw binary stdout buffer.
+ * @throws {IccTransformError} `MAGICK_NOT_FOUND` when `magick` is missing, `MAGICK_FAILED` on non-zero exit.
+ */
 const execMagick = (args: readonly string[], profilePath: string): Promise<Buffer> =>
   new Promise<Buffer>((resolve, reject) => {
     execFile(
@@ -794,7 +794,7 @@ const runMagickBatch = async (
       );
     }
 
-    const safeRawPath = safeNormalizeMagickPath(rawPath, profilePath, { forbidPercent: true });
+    const safeRawPath = safeNormalizeMagickPath(rawPath, profilePath);
     const safeLabProfilePath = safeNormalizeMagickPath(labProfilePath, profilePath);
     const args = buildArgs(safeRawPath, safeLabProfilePath);
     logger.debug('Running ImageMagick ICC transform batch', {
@@ -1016,6 +1016,12 @@ export const transformLabToCmykWithIcc = async (
   iccProfilePath: string,
   options?: IccTransformOptions,
 ): Promise<CMYKColor[]> => {
+  if (!Array.isArray(labs)) {
+    throw new IccTransformError('labs must be an array', {
+      code: 'INVALID_INPUT',
+      profilePath: iccProfilePath,
+    });
+  }
   const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options);
@@ -1100,6 +1106,12 @@ export const transformCmykToLabWithIcc = async (
   iccProfilePath: string,
   options?: IccTransformOptions,
 ): Promise<LabColor[]> => {
+  if (!Array.isArray(cmyks)) {
+    throw new IccTransformError('cmyks must be an array', {
+      code: 'INVALID_INPUT',
+      profilePath: iccProfilePath,
+    });
+  }
   const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options);
@@ -1183,15 +1195,6 @@ export const transformCmykToLabWithIcc = async (
   return results;
 };
 
-/**
- * Clears both ICC transform in-memory caches.
- *
- * Intended for long-lived workers that change profiles on disk and for tests
- * that need to verify fresh batch conversions independently of cached values.
- *
- * @returns This function does not return a value.
- * @throws This function does not throw.
- */
 export type RgbPlanes = {
   r: Uint8Array | Uint16Array;
   g: Uint8Array | Uint16Array;
@@ -1790,6 +1793,15 @@ export const transformRgbToLabWithIccSync = (
   }
 };
 
+/**
+ * Clears both ICC transform in-memory caches.
+ *
+ * Intended for long-lived workers that change profiles on disk and for tests
+ * that need to verify fresh batch conversions independently of cached values.
+ *
+ * @returns This function does not return a value.
+ * @throws This function does not throw.
+ */
 export const clearIccTransformCache = (): void => {
   labToCmykCache.clear();
   cmykToLabCache.clear();

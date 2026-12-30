@@ -857,3 +857,10 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 ## Patch 25.1 검증/패치 로그 (2026-12-30)
 
 * **서브모듈 상태**: Patch 25.1(`P25.1-T01` ~ `P25.1-T05`)은 JSDoc 정렬 및 `spot-color-space.ts` 방어 엣지 마감으로 런타임 동작 변화가 없어 `packages/layout-element` (`7310b87`) 수정·리빌드 불필요.
+
+---
+
+## Patch 26 검증/패치 로그 (2026-12-30)
+
+* **서브모듈 상태**: Patch 26(`WU-P26-01` ~ `WU-P26-12`)은 `publix` 메인 저장소의 `@publix/core`, `@publix/imaging`, `docs/plan`에만 한정되므로 `packages/layout-element` (`7310b87`) 수정·리빌드 불필요.
+* 교차 패키지 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **9/9 PASS**.

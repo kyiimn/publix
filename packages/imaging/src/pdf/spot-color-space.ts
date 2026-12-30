@@ -177,16 +177,6 @@ const LAB_WHITE_POINT: readonly [number, number, number] = D50_WHITE_POINT;
 /** CIE Lab `/Range` [aMin aMax bMin bMax]. */
 const LAB_RANGE = [-128, 127, -128, 127];
 
-/**
- * Formats a finite number as a PostScript numeric literal without scientific
- * notation and bounded to {@link PS_DECIMAL_PLACES} fractional digits so
- * commercial RIPs and Ghostscript `pdfi` Type 4 calculators parse every
- * token reliably.
- *
- * @param value - Numeric value (finite).
- * @returns PostScript-compatible decimal literal (`-0` normalized to `'0'`).
- * @throws This function does not throw.
- */
 const validateSpotMetadata = (
   solidity: number | undefined,
   inkType: string | undefined,
@@ -202,6 +192,16 @@ const validateSpotMetadata = (
   }
 };
 
+/**
+ * Formats a finite number as a PostScript numeric literal without scientific
+ * notation and bounded to {@link PS_DECIMAL_PLACES} fractional digits so
+ * commercial RIPs and Ghostscript `pdfi` Type 4 calculators parse every
+ * token reliably.
+ *
+ * @param value - Numeric value (finite).
+ * @returns PostScript-compatible decimal literal (`-0` normalized to `'0'`).
+ * @throws This function does not throw.
+ */
 const formatPsNumber = (value: number): string => {
   if (Object.is(value, -0) || value === 0) return '0';
   if (Number.isInteger(value)) {
@@ -214,6 +214,26 @@ const formatPsNumber = (value: number): string => {
 };
 
 const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
+
+const hasLoneUtf16Surrogate = (value: string): boolean => {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < value.length ? value.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      } else {
+        return true;
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      return true;
+    }
+  }
+  return false;
+};
+
+const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
  * Encodes a UTF-8 string or validated UTF-8 bytes as a raw PDF name token
@@ -237,6 +257,9 @@ const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
 export const encodePdfSpotName = (name: string | Uint8Array): string => {
   let bytes: Uint8Array;
   if (typeof name === 'string') {
+    if (hasLoneUtf16Surrogate(name)) {
+      throw new Error('PDF Name string must not contain lone UTF-16 surrogates (ISO 15930-7 §6.6)');
+    }
     bytes = Buffer.from(name, 'utf8');
   } else {
     try {
@@ -455,12 +478,6 @@ const validateAlternateLab = (
   }
 };
 
-/**
- * Validates a PDF `/Separation` or `/DeviceN` colorant name.
- * Note: PDF Names are case-sensitive per ISO 32000-1 §7.3.5, so DeviceN checks
- * exact `PDF_RESERVED_SPOT_NAMES` (`'All'`, `'None'`), whereas `@publix/core`
- * applies stricter case-insensitive checks at swatch authoring time.
- */
 const hasDirectedPath = (
   adj: ReadonlyMap<string, ReadonlySet<string>>,
   start: string,
@@ -484,6 +501,12 @@ const hasDirectedPath = (
   return false;
 };
 
+/**
+ * Validates a PDF `/Separation` or `/DeviceN` colorant name.
+ * Note: PDF Names are case-sensitive per ISO 32000-1 §7.3.5, so DeviceN checks
+ * exact `PDF_RESERVED_SPOT_NAMES` (`'All'`, `'None'`), whereas `@publix/core`
+ * applies stricter case-insensitive checks at swatch authoring time.
+ */
 const validateSpotColorantName = (
   rawName: string,
   context: 'Separation' | 'DeviceN' | 'DeviceN PrintingOrder' | 'DeviceN Solidities',
@@ -561,8 +584,8 @@ const resolveMixingHints = (
   def: PdfDeviceNDefinition,
   defaults: PdfMixingHintOptions,
 ): PdfMixingHintOptions => {
-  const printingOrder = def.printingOrder ?? defaults.printingOrder;
-  const solidities = def.solidities ?? defaults.solidities;
+  const printingOrder = def.printingOrder !== undefined ? def.printingOrder : defaults.printingOrder;
+  const solidities = def.solidities !== undefined ? def.solidities : defaults.solidities;
   return {
     ...(printingOrder !== undefined && { printingOrder }),
     ...(solidities !== undefined && { solidities }),
@@ -660,14 +683,25 @@ const deviceNSignature = (
   profile: PdfSpotProfile = "pdfx4",
 ): string => {
   const hints = resolveMixingHints(def, options);
+  const rawSolidities = hints.solidities;
   const solidities =
-    profile === "pdfx1a" ||
-    hints.solidities === undefined ||
-    Object.keys(hints.solidities).length === 0
+    profile === "pdfx1a" || rawSolidities === undefined
       ? null
-      : Object.keys(hints.solidities)
-        .sort()
-        .map((name) => [name, serializeSignatureNumber(hints.solidities?.[name])]);
+      : !isPlainRecord(rawSolidities)
+        ? ["__invalid_solidities__", String(rawSolidities)]
+        : Object.keys(rawSolidities).length === 0
+          ? null
+          : Object.keys(rawSolidities)
+            .sort()
+            .map((name) => [name, serializeSignatureNumber(rawSolidities[name])]);
+  const serializedPrintingOrder =
+    profile === "pdfx1a"
+      ? null
+      : hints.printingOrder === undefined
+        ? null
+        : Array.isArray(hints.printingOrder)
+          ? hints.printingOrder
+          : ["__invalid_printing_order__", String(hints.printingOrder)];
   const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
     if (typeof c !== 'object' || c === null || Array.isArray(c)) {
       return ['__invalid_colorant__', String(c)];
@@ -732,7 +766,7 @@ const deviceNSignature = (
     : ['__invalid_colorants__', String(def.colorants)];
   return JSON.stringify([
     serializedColorants,
-    profile === "pdfx1a" ? null : (hints.printingOrder ?? null),
+    serializedPrintingOrder,
     solidities,
   ]);
 };
@@ -892,6 +926,12 @@ export const createPdfColorSpaceFactory = (
     } | undefined;
     if (profile !== 'pdfx1a') {
       const { printingOrder, solidities } = resolveMixingHints(def, defaultOptions);
+      if (printingOrder !== undefined && !Array.isArray(printingOrder)) {
+        throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
+      }
+      if (solidities !== undefined && !isPlainRecord(solidities)) {
+        throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
+      }
       const hasOrder = printingOrder !== undefined && printingOrder.length > 0;
       const explicitSolidities = solidities ?? {};
       const hasExplicitSolidities = Object.keys(explicitSolidities).length > 0;
@@ -1180,13 +1220,17 @@ export const createPdfColorSpaceRegistry = (
 
   const registerDeviceN = (def: PdfDeviceNDefinition): PDFName => {
     const printingOrder =
-      def.printingOrder
-      ?? options.printingOrder
-      ?? factory.defaultOptions.printingOrder;
+      def.printingOrder !== undefined
+        ? def.printingOrder
+        : options.printingOrder !== undefined
+          ? options.printingOrder
+          : factory.defaultOptions.printingOrder;
     const solidities =
-      def.solidities
-      ?? options.solidities
-      ?? factory.defaultOptions.solidities;
+      def.solidities !== undefined
+        ? def.solidities
+        : options.solidities !== undefined
+          ? options.solidities
+          : factory.defaultOptions.solidities;
     const normalizedDef: PdfDeviceNDefinition = {
       colorants: def.colorants,
       ...(printingOrder !== undefined && { printingOrder }),
