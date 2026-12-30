@@ -16,8 +16,13 @@ import { getIccColorSpaceChannelCount } from '@publix/imaging';
  */
 export const makeMinimalIcc = (deviceClass: string, colorSpace: string): Buffer => {
   const isRgbMatrix = deviceClass === 'mntr' && colorSpace === 'RGB ';
+  const dataCh = getIccColorSpaceChannelCount(colorSpace) ?? 0;
+  const pcsCh = 3; // XYZ
+  const align4 = (n: number): number => (n + 3) & ~3;
+  const mft1Len = (inCh: number, outCh: number): number =>
+    align4(48 + 256 * inCh + Math.pow(2, inCh) * outCh + 256 * outCh);
   const tags: Array<{ sig: string; typeSig: string; length: number }> = [
-    { sig: 'desc', typeSig: 'desc', length: 12 },
+    { sig: 'desc', typeSig: 'desc', length: 16 },
     { sig: 'cprt', typeSig: 'text', length: 16 },
     { sig: 'wtpt', typeSig: 'XYZ ', length: 20 },
     ...(isRgbMatrix
@@ -30,8 +35,8 @@ export const makeMinimalIcc = (deviceClass: string, colorSpace: string): Buffer 
           { sig: 'bTRC', typeSig: 'curv', length: 16 },
         ]
       : [
-          { sig: 'A2B0', typeSig: 'mft1', length: 48 },
-          { sig: 'B2A0', typeSig: 'mft1', length: 48 },
+          { sig: 'A2B0', typeSig: 'mft1', length: mft1Len(dataCh, pcsCh) },
+          { sig: 'B2A0', typeSig: 'mft1', length: mft1Len(pcsCh, dataCh) },
         ]),
   ];
   const headerAndTable = 128 + 4 + tags.length * 12;
@@ -53,11 +58,15 @@ export const makeMinimalIcc = (deviceClass: string, colorSpace: string): Buffer 
     bytes.writeUInt32BE(cursor, rec + 4);
     bytes.writeUInt32BE(tag.length, rec + 8);
     bytes.write(tag.typeSig, cursor, 'latin1');
+    if (tag.typeSig === 'desc') {
+      bytes.writeUInt32BE(1, cursor + 8);
+    }
     if (tag.typeSig === 'mft1' && (tag.sig === 'A2B0' || tag.sig === 'B2A0')) {
       const dataCh = getIccColorSpaceChannelCount(colorSpace) ?? 0;
       const pcsCh = 3; // XYZ
       bytes[cursor + 8] = tag.sig === 'A2B0' ? dataCh : pcsCh;
       bytes[cursor + 9] = tag.sig === 'A2B0' ? pcsCh : dataCh;
+      bytes[cursor + 10] = 2;
     }
     cursor += tag.length;
   });

@@ -304,6 +304,12 @@ const validateMlucElement = (
   if (maxLength < ICC_MLUC_MIN_BYTES) {
     throw new Error(`${label} (mluc) is truncated (${maxLength} < ${ICC_MLUC_MIN_BYTES} bytes)`);
   }
+  const reserved = view.getUint32(baseOffset + 4, false);
+  if (reserved !== 0) {
+    throw new Error(
+      `${label} (mluc) reserved bytes 4..7 must be 0 (got 0x${reserved.toString(16)}, ISO 15076-1 §10.13)`,
+    );
+  }
   const recordCount = view.getUint32(baseOffset + 8, false);
   const recordSize = view.getUint32(baseOffset + 12, false);
   if (recordCount === 0) {
@@ -733,6 +739,11 @@ export const inspectIccProfile = (
       }
     } else if (typeSig === 'desc') {
       const asciiCount = view.getUint32(tag.offset + 8, false);
+      if (asciiCount < 1) {
+        throw new Error(
+          `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) must be >= 1 including NUL terminator (ICC.1:2001-12 §6.5.17)`,
+        );
+      }
       const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
       if (!Number.isSafeInteger(unicodeOffset) || unicodeOffset > tag.length) {
         throw new Error(
@@ -1203,9 +1214,11 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
 /**
  * Computes the ICC Profile ID used for PDF/X-4 profile identity comparison.
  *
- * Uses the stored Profile ID (header bytes 84–99) when non-zero; otherwise
- * calculates the MD5 hash specified by ISO 15076-1 7.2.18 with the flags,
- * rendering intent and Profile ID bytes zeroed. The input bytes are not mutated.
+ * Always computes the canonical MD5 hash specified by ISO 15076-1 §7.2.18 with
+ * the flags, rendering intent, and Profile ID bytes zeroed. Never trusts a
+ * non-zero stored header Profile ID (`84..99`) so stale or forged IDs on
+ * duplicated/edited profiles cannot cause cache or stream collisions.
+ * The input bytes are not mutated.
  *
  * @param bytes - Complete ICC profile bytes.
  * @returns Lowercase 32-character hex Profile ID.
@@ -1228,10 +1241,6 @@ export const getIccProfileId = (bytes: Uint8Array): string => {
     throw new Error(
       `ICC profile size mismatch: header declares ${declaredSize} bytes but buffer has ${bytes.byteLength} bytes`,
     );
-  }
-  const stored = bytes.subarray(ICC_PROFILE_ID_OFFSET, ICC_PROFILE_ID_OFFSET + ICC_PROFILE_ID_LENGTH);
-  if (stored.some((byte) => byte !== 0)) {
-    return Buffer.from(stored).toString('hex').toLowerCase();
   }
   const copy = Buffer.from(bytes);
   copy.fill(0, ICC_FLAGS_OFFSET, ICC_FLAGS_OFFSET + ICC_UINT32_BYTES);

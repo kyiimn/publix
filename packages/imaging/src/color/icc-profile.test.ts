@@ -51,7 +51,7 @@ const buildSyntheticIcc = (options: {
   const align4 = (n: number): number => (n + 3) & ~3;
   const defaultTagLength = (sig: string, typeSig: string): number => {
     if (typeSig === 'XYZ ') return 20;
-    if (typeSig === 'desc') return 12;
+    if (typeSig === 'desc') return 16;
     if (typeSig === 'mft1') {
       const inCh = sig.startsWith('B2A') ? pcsCh : dataCh;
       const outCh = sig.startsWith('B2A') ? dataCh : pcsCh;
@@ -96,6 +96,9 @@ const buildSyntheticIcc = (options: {
     view.setUint32(rec + 4, cursor, false);
     view.setUint32(rec + 8, entry.length, false);
     writeAscii(bytes, cursor, entry.typeSig);
+    if (entry.typeSig === 'desc' && entry.length >= 16) {
+      view.setUint32(cursor + 8, 1, false);
+    }
     if (
       (entry.typeSig === 'mft1' || entry.typeSig === 'mft2' || entry.typeSig === 'mAB ' || entry.typeSig === 'mBA ')
       && (entry.sig.startsWith('A2B') || entry.sig.startsWith('B2A'))
@@ -758,7 +761,7 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
       colorSpace: 'CMYK',
       pcs: 'CMYK',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
         { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
         { sig: 'A2B0', typeSig: 'mft1' },
@@ -1433,7 +1436,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -1668,7 +1671,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -1699,7 +1702,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         colorSpace: 'GRAY',
         pcs: 'XYZ ',
         tags: [
-          { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+          { sig: 'desc', typeSig: 'desc' },
           { sig: 'cprt', typeSig: 'text' },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'kTRC', typeSig: 'curv' },
@@ -1844,7 +1847,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 24 },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -1857,7 +1860,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'RGB ',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
         { sig: 'rXYZ', typeSig: 'XYZ ', payloadLength: 32 },
@@ -1875,7 +1878,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -1891,7 +1894,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'CMYK',
       pcs: 'Lab ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'A2B0', typeSig: 'mft1' },
@@ -1943,7 +1946,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         colorSpace: 'GRAY',
         pcs: 'XYZ ',
         tags: [
-          { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+          { sig: 'desc', typeSig: 'desc' },
           { sig: 'cprt', typeSig: 'text' },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'kTRC', typeSig: 'curv' },
@@ -1989,7 +1992,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
         { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
         { sig: 'kTRC', typeSig: 'curv', payloadLength: 16 },
@@ -2098,7 +2101,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 32 },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -2207,7 +2210,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -2304,7 +2307,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         colorSpace: 'GRAY',
         pcs: 'XYZ ',
         tags: [
-          { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+          { sig: 'desc', typeSig: 'desc' },
           { sig: 'cprt', typeSig: 'text' },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'kTRC', typeSig: 'curv' },
@@ -2848,5 +2851,61 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     const badEmptyOff = new Uint8Array(emptyStrOk);
     new DataView(badEmptyOff.buffer).setUint32(esOff + 24, 999, false);
     expect(() => inspectIccProfile(badEmptyOff)).toThrow(/exceeds tag length/);
+  });
+
+  it('computes canonical MD5 even when header Profile ID bytes 84..99 are forged/stale (P44 / ICC-01)', () => {
+    const iso = new Uint8Array(readIcc('ISOcoated_v2_eci.icc'));
+    const japan = new Uint8Array(readIcc('JapanColor2001Coated.icc'));
+    iso.fill(0x42, 84, 100);
+    japan.fill(0x42, 84, 100);
+    expect(getIccProfileId(iso)).not.toBe(getIccProfileId(japan));
+    expect(getIccProfileId(iso)).toBe(getIccProfileId(readIcc('ISOcoated_v2_eci.icc')));
+  });
+
+  it('rejects v2 desc tags with asciiCount < 1 (P44 / ICC-02)', () => {
+    const badDesc = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 92 },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 12 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const dv = new DataView(badDesc.buffer);
+    const descOff = dv.getUint32(128 + 4 + findTagRecordIndex(badDesc, 'desc') * 12 + 4, false);
+    dv.setUint32(descOff + 8, 0, false); // asciiCount = 0
+    expect(() => inspectIccProfile(badDesc)).toThrow(/asciiCount.*>= 1/);
+  });
+
+  it('rejects mluc tags with non-zero reserved bytes 4..7 (P44 / ICC-03)', () => {
+    const badMluc = buildSyntheticIcc({
+      versionMajor: 4,
+      versionMinor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const dv = new DataView(badMluc.buffer);
+    const writeLocalMluc = (sig: string): number => {
+      const off = dv.getUint32(128 + 4 + findTagRecordIndex(badMluc, sig) * 12 + 4, false);
+      dv.setUint32(off + 8, 1, false);
+      dv.setUint32(off + 12, 12, false);
+      dv.setUint32(off + 16, 0x656e5553, false);
+      dv.setUint32(off + 20, 4, false);
+      dv.setUint32(off + 24, 28, false);
+      return off;
+    };
+    const descOff = writeLocalMluc('desc');
+    writeLocalMluc('cprt');
+    dv.setUint32(descOff + 4, 0xdeadbeef, false);
+    expect(() => inspectIccProfile(badMluc)).toThrow(/reserved bytes 4\.\.7 must be 0/);
   });
 });

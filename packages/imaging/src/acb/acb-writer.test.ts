@@ -841,4 +841,47 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
     expect(decoded.pageSize).toBe(0);
     expect(decoded.pageSelectorOffset).toBe(0);
   });
+
+  it('snapshots book.entries, entry, and rawCode once to prevent TOCTOU TypeErrors (P44 / ACB-01, ACB-02)', () => {
+    let entriesReads = 0;
+    const stableEntries: AcbRgbColorBook['entries'] = [
+      { name: 'Red', code: 'R1', channels: { r: 255, g: 0, b: 0 } },
+    ];
+    const bookWithMutatingGetter: Record<string, unknown> = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+    };
+    Object.defineProperty(bookWithMutatingGetter, 'entries', {
+      enumerable: true,
+      get() {
+        entriesReads += 1;
+        return entriesReads === 1 ? stableEntries : null;
+      },
+    });
+    expect(() => serializeAcb(bookWithMutatingGetter as unknown as AcbRgbColorBook)).not.toThrow();
+
+    let rawCodeReads = 0;
+    const validRaw = new Uint8Array([0x52, 0x31, 0x20, 0x20, 0x20, 0x20]);
+    const entryWithMutatingRawCode: Record<string, unknown> = {
+      name: 'Red',
+      code: 'R1',
+      channels: { r: 255, g: 0, b: 0 },
+    };
+    Object.defineProperty(entryWithMutatingRawCode, 'rawCode', {
+      enumerable: true,
+      get() {
+        rawCodeReads += 1;
+        return rawCodeReads <= 1 ? validRaw : undefined;
+      },
+    });
+    const out = serializeAcb({
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [entryWithMutatingRawCode as unknown as AcbRgbColorBook['entries'][number]],
+    });
+    expect(rawCodeReads).toBe(1);
+    expect(parseAcb(out).entries[0]?.code).toBe('R1');
+  });
 });

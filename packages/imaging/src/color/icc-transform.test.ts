@@ -1135,4 +1135,27 @@ describe('blackPointCompensation propagation and cache keys', () => {
       await rm(baseDir, { recursive: true, force: true });
     }
   });
+
+  it('avoids cache collision when two distinct CMYK ICC profiles share forged header Profile ID (P44 / ICC-01)', async () => {
+    const tempDir = await mkdtemp(join(tmpdir(), 'publix-p44-icc-'));
+    try {
+      const isoBytes = new Uint8Array(readFileSync(ISOCOATED_ICC));
+      const japanBytes = new Uint8Array(readFileSync(resolve(ICC_DIR, 'JapanColor2001Coated.icc')));
+      isoBytes.fill(0x42, 84, 100);
+      japanBytes.fill(0x42, 84, 100);
+      const isoPath = join(tempDir, 'iso-forged.icc');
+      const japanPath = join(tempDir, 'japan-forged.icc');
+      await writeFile(isoPath, isoBytes);
+      await writeFile(japanPath, japanBytes);
+
+      const sample: LabColor = { l: 53, a: 80, b: 67 };
+      const [isoOut] = await transformLabToCmykWithIcc([sample], isoPath);
+      const [japanOut] = await transformLabToCmykWithIcc([sample], japanPath);
+      expect(isoOut).toEqual({ c: 0, m: 247, y: 254, k: 0 });
+      expect(japanOut).toEqual({ c: 0, m: 249, y: 232, k: 0 });
+      expect(isoOut).not.toEqual(japanOut);
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
 });

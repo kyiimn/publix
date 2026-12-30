@@ -1345,4 +1345,68 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       expect(badDoc.colors?.BadTint).toBeUndefined();
     }
   });
+
+  it('enforces CORE-LE-01~04 in ColorResolver (Patch 44)', () => {
+    const resolver = new ColorResolver() as unknown as {
+      init(cs: unknown): void;
+      has(name: string): boolean;
+      keys(): string[];
+      rawEntry(name: string): unknown;
+      get(name: string): { c: number; m: number; y: number; k: number };
+      getCSSColor(name: string): string;
+      getPrintColorSpec(name: string): { kind: string; colorants?: unknown[]; cmyk?: unknown };
+      getSwatch(name: string): { kind: string; cmyk?: { c: number }; components?: unknown[] } | undefined;
+    };
+    resolver.init(null);
+    expect(resolver.has('missing')).toBe(false);
+    expect(resolver.keys()).toEqual([]);
+    expect(resolver.rawEntry('missing')).toBeUndefined();
+    expect(resolver.get('[Black]')).toEqual({ c: 0, m: 0, y: 0, k: 255 });
+
+    const spots: Record<string, unknown> = {};
+    const twentyComps: Array<{ name: string; type: 'spot' | 'process'; tint: number }> = [];
+    for (let i = 1; i <= 16; i += 1) {
+      const name = `S${i}`;
+      spots[name] = {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 100, y: 0, k: 0 },
+        spotName: name,
+      };
+      twentyComps.push({ name, type: 'spot', tint: 50 });
+    }
+    for (const p of ['Cyan', 'Magenta', 'Yellow', 'Black']) {
+      twentyComps.push({ name: p, type: 'process', tint: 20 });
+    }
+    resolver.init({
+      ...spots,
+      Mix20: { kind: 'mixed-ink', components: twentyComps },
+      Mix16: { kind: 'mixed-ink', components: twentyComps.slice(0, 16) },
+      InvalidLabSpot: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        lab: { l: 53, a: 80, b: 67 },
+        spotName: 'All',
+      },
+    });
+    expect(resolver.getPrintColorSpec('Mix20')).toEqual({ kind: 'none' });
+    expect(resolver.getPrintColorSpec('Mix16').colorants).toHaveLength(16);
+
+    const sw = resolver.getSwatch('S1');
+    if (sw?.cmyk) sw.cmyk.c = 123;
+    expect(resolver.getSwatch('S1')?.cmyk?.c).toBe(0);
+
+    const mixSw = resolver.getSwatch('Mix16');
+    mixSw?.components?.push({ name: 'S1', type: 'spot', tint: 10 });
+    expect(resolver.getSwatch('Mix16')?.components).toHaveLength(16);
+
+    expect(resolver.getCSSColor('InvalidLabSpot')).toBe('#000000');
+    expect(resolver.get('InvalidLabSpot')).toEqual({ c: 0, m: 0, y: 0, k: 255 });
+    expect(resolver.getPrintColorSpec('InvalidLabSpot')).toEqual({
+      kind: 'process',
+      cmyk: { c: 0, m: 0, y: 0, k: 255 },
+    });
+  });
 });

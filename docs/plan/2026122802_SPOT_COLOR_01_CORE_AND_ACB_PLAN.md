@@ -1582,3 +1582,18 @@ pnpm --dir packages/pdf-renderer test
   * `WU-P43-03` (`CORE-01` SSOT 미러, Low): `packages/layout-element/src/engine/color-resolver.ts` — `hasControlChar`를 `isValidIdentifierString` 상단으로 이동(TDZ 방지)하고 `!hasControlChar(value)` 동기화.
   * `WU-P43-04` (`CORE-02`, Low): `packages/core/src/lib/color-swatch-graph.ts` — `hasControlChar` import/재내보내기 및 `validateSwatchGraph` 최상위 키에 `hasControlChar(swatchName) || hasLoneUtf16Surrogate(swatchName)` 차단 추가(`invalid-swatch-entry`).
   * `WU-P43-05`: `acb-parser.test.ts`, `color-swatch.test.ts`, `color-swatch-graph.test.ts`, `cross-package-ssot-parity.test.ts` 회귀/패리티 테스트 추가.
+
+---
+
+## Patch 44 검증/패치 로그 — ICC 정규 MD5·`desc`/`mluc` 규격, `ColorResolver` 캐시/채널 상한, ACB TOCTOU 제거 (2026-12-30)
+
+* **기준**: 메인 `c1506979` / 서브모듈 `packages/layout-element` `11b40e1`
+* **작업 단위 (`WU-P44-01` ~ `WU-P44-08`, 확정 결함 9건: High 1 · Medium 2 · Low 6)**
+  * `WU-P44-01` (`ICC-01`, High): `packages/imaging/src/color/icc-profile.ts` `getIccProfileId` — 헤더 `84..99` 저장값 맹신 분기를 제거하고 항상 `ISO 15076-1 §7.2.18` 정규 MD5(바이트 `44..47`, `64..67`, `84..99` 제로 마스킹)를 계산하도록 일원화.
+  * `WU-P44-02` (`ICC-02`, Low): `icc-profile.ts` — v2 `desc` 태그 `asciiCount < 1` 거부 가드 추가(`ICC.1:2001-12 §6.5.17`).
+  * `WU-P44-03` (`ICC-03`, Low): `icc-profile.ts` `validateMlucElement` — 예약 바이트 `4..7 !== 0` 거부 가드 추가(`ISO 15076-1 §10.13`).
+  * `WU-P44-04` (`CORE-LE-01`, Medium): `packages/layout-element/src/engine/color-resolver.ts` — `_collectMergedMixedInkComponents` 및 `_resolveMixedInkPrintSpec` 병합 후 `MAX_DEVICEN_CHANNELS(16)` 상한 적용.
+  * `WU-P44-05` (`CORE-LE-02`, Medium): `color-resolver.ts` `getSwatch` — 깊은 복제 반환으로 내부 `_normalizedCache` 오염 차단.
+  * `WU-P44-06` (`CORE-LE-03`, `CORE-LE-04`, Low): `color-resolver.ts` — `init(colorSet)` 비-plain 객체 `{}` 폴백, `_resolveBaseRgb` 무효 Lab 별색(`All` 등) K100/`cmyk` 폴백 통일.
+  * `WU-P44-07` (`ACB-01`, `ACB-02`, Low): `packages/imaging/src/acb/acb-writer.ts` — `encodeColorCode`·`serializeAcb` 프로퍼티 단일 스냅샷 및 pass 1 `encodeEntryChannels` 사전 인코딩으로 TOCTOU 제거.
+  * `WU-P44-08`: `icc-profile.test.ts`, `icc-transform.test.ts`, `acb-writer.test.ts`, `color-resolver.test.ts`, `cross-package-ssot-parity.test.ts` 회귀 테스트 추가 및 합성 ICC 픽스처(`icc-profile.test.ts`, `icc-fixture.ts`) `desc`/`mft1` 규격 정합.

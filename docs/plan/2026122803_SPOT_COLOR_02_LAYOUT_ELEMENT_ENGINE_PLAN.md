@@ -1047,3 +1047,14 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **수정 내용**:
   * `WU-P43-03` (`CORE-01` SSOT 미러, Low): `src/engine/color-resolver.ts` — `hasControlChar` 선언을 `isValidIdentifierString` 위로 이동(TDZ 방지)하고 `!hasControlChar(value)`를 추가해 `@publix/core`와 1:1 동기화.
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`cross-package-ssot-parity.test.ts`) **21/21 PASS**.
+
+---
+
+## Patch 44 검증/패치 로그 — `ColorResolver` 채널 상한·캐시 격리·`init` 가드·Lab 폴백 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `11b40e1`
+* **수정 내용**:
+  * `WU-P44-04` (`CORE-LE-01`, Medium): `src/engine/color-resolver.ts` — `_collectMergedMixedInkComponents`/`_resolveMixedInkPrintSpec` 병합 후 `MAX_DEVICEN_CHANNELS(16)` 상한 적용.
+  * `WU-P44-05` (`CORE-LE-02`, Medium): `src/engine/color-resolver.ts` — `getSwatch()` 반환 깊은 복제로 `_normalizedCache` 오염 차단.
+  * `WU-P44-06` (`CORE-LE-03`, `CORE-LE-04`, Low): `init(colorSet)` 비-plain 객체 `{}` 폴백 및 `_resolveBaseRgb` 무효 Lab 별색 K100/`cmyk` 폴백 통일.
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`cross-package-ssot-parity.test.ts`) **22/22 PASS**.

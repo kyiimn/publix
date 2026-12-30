@@ -166,19 +166,20 @@ const normalizeAsciiCodeBytes = (rawCode: Uint8Array): string => {
  * ```
  */
 const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
-  if (entry.rawCode !== undefined) {
-    if (!(entry.rawCode instanceof Uint8Array) || entry.rawCode.length !== ACB_CODE_BYTES) {
+  const rawCode: unknown = entry.rawCode;
+  const code: unknown = entry.code;
+  if (rawCode !== undefined) {
+    if (!(rawCode instanceof Uint8Array) || rawCode.length !== ACB_CODE_BYTES) {
       throw new AcbError(
         'INVALID_COLOR_CODE',
         `Raw color code must be a Uint8Array of ${ACB_CODE_BYTES} bytes`,
       );
     }
-    if (typeof entry.code === 'string' && normalizeAsciiCodeBytes(entry.rawCode) === entry.code) {
-      assertValidRawCodeBytes(entry.rawCode);
-      return new Uint8Array(entry.rawCode);
+    if (typeof code === 'string' && normalizeAsciiCodeBytes(rawCode) === code) {
+      assertValidRawCodeBytes(rawCode);
+      return new Uint8Array(rawCode);
     }
   }
-  const code: unknown = entry.code;
   if (typeof code !== 'string') {
     throw new AcbError('INVALID_COLOR_CODE', 'Color code must be a string');
   }
@@ -392,92 +393,38 @@ const encodeLabChannel = (
   return clamp(transform(value), 0, BYTE_MAX);
 };
 
-/**
- * Writes an RGB entry's name, 6-byte code, and 3 raw channel bytes.
- *
- * @param state - Write cursor.
- * @param entry - RGB entry to write.
- * @returns This function does not return a value.
- * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
- */
-const writeRgbEntry = (
-  state: AcbWriteState,
-  entry: AcbRgbColorEntry,
-  name: string = resolveEntryName(entry),
-  codeBytes: Uint8Array = encodeColorCode(entry),
-): void => {
+const encodeEntryChannels = (
+  colorSpace: AcbColorBook['colorSpace'],
+  entry: AcbColorEntry,
+  name: string,
+): Uint8Array => {
   const channels = asChannelRecord(entry.channels, name);
-  writeUnicodeString(state, name);
-  writeBytes(state, codeBytes);
-  writeBytes(
-    state,
-    new Uint8Array([
+  if (colorSpace === 'RGB') {
+    return new Uint8Array([
       encodeRgbChannel(channels['r'], name, 'r'),
       encodeRgbChannel(channels['g'], name, 'g'),
       encodeRgbChannel(channels['b'], name, 'b'),
-    ]),
-  );
-};
-
-/**
- * Writes a CMYK entry's name, 6-byte code, and 4 inverted channel bytes.
- *
- * @param state - Write cursor.
- * @param entry - CMYK entry to write.
- * @returns This function does not return a value.
- * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
- */
-const writeCmykEntry = (
-  state: AcbWriteState,
-  entry: AcbCmykColorEntry,
-  name: string = resolveEntryName(entry),
-  codeBytes: Uint8Array = encodeColorCode(entry),
-): void => {
-  const channels = asChannelRecord(entry.channels, name);
-  writeUnicodeString(state, name);
-  writeBytes(state, codeBytes);
-  writeBytes(
-    state,
-    new Uint8Array([
+    ]);
+  }
+  if (colorSpace === 'CMYK') {
+    return new Uint8Array([
       encodeCmykChannel(channels['c'], name, 'c'),
       encodeCmykChannel(channels['m'], name, 'm'),
       encodeCmykChannel(channels['y'], name, 'y'),
       encodeCmykChannel(channels['k'], name, 'k'),
-    ]),
-  );
-};
-
-/**
- * Writes a Lab entry's name, 6-byte code, and 3 encoded channel bytes.
- *
- * @param state - Write cursor.
- * @param entry - Lab entry to write.
- * @returns This function does not return a value.
- * @throws {AcbError} `INVALID_COLOR_CODE` or `INVALID_CHANNEL_VALUE` on invalid input.
- */
-const writeLabEntry = (
-  state: AcbWriteState,
-  entry: AcbLabColorEntry,
-  name: string = resolveEntryName(entry),
-  codeBytes: Uint8Array = encodeColorCode(entry),
-): void => {
-  const channels = asChannelRecord(entry.channels, name);
-  writeUnicodeString(state, name);
-  writeBytes(state, codeBytes);
-  writeBytes(
-    state,
-    new Uint8Array([
-      encodeLabChannel(channels['l'], name, 'l', 0, 100, (value) =>
-        Math.round((value / 100) * BYTE_MAX),
-      ),
-      encodeLabChannel(channels['a'], name, 'a', -128, 127, (value) =>
-        Math.round(value + LAB_BYTE_OFFSET),
-      ),
-      encodeLabChannel(channels['b'], name, 'b', -128, 127, (value) =>
-        Math.round(value + LAB_BYTE_OFFSET),
-      ),
-    ]),
-  );
+    ]);
+  }
+  return new Uint8Array([
+    encodeLabChannel(channels['l'], name, 'l', 0, 100, (value) =>
+      Math.round((value / 100) * BYTE_MAX),
+    ),
+    encodeLabChannel(channels['a'], name, 'a', -128, 127, (value) =>
+      Math.round(value + LAB_BYTE_OFFSET),
+    ),
+    encodeLabChannel(channels['b'], name, 'b', -128, 127, (value) =>
+      Math.round(value + LAB_BYTE_OFFSET),
+    ),
+  ]);
 };
 
 /**
@@ -519,24 +466,26 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
       `Unsupported ACB version ${String(book.version)} (only ${ACB_VERSION} is supported)`,
     );
   }
+  const colorSpace = book.colorSpace;
   const colorSpaceCode =
-    typeof book.colorSpace === 'string' &&
-    Object.prototype.hasOwnProperty.call(ACB_COLOR_SPACE_CODES, book.colorSpace)
-      ? ACB_COLOR_SPACE_CODES[book.colorSpace]
+    typeof colorSpace === 'string' &&
+    Object.prototype.hasOwnProperty.call(ACB_COLOR_SPACE_CODES, colorSpace)
+      ? ACB_COLOR_SPACE_CODES[colorSpace]
       : undefined;
   if (colorSpaceCode === undefined) {
     throw new AcbError(
       'UNSUPPORTED_COLOR_SPACE',
-      `Unsupported ACB color space "${String(book.colorSpace)}"`,
+      `Unsupported ACB color space "${String(colorSpace)}"`,
     );
   }
   const bookId = assertUint16Field(book.bookId, 'bookId');
   const pageSize = assertUint16Field(book.pageSize, 'pageSize');
   const pageSelectorOffset = assertUint16Field(book.pageSelectorOffset, 'pageSelectorOffset');
-  if (!Array.isArray(book.entries)) {
+  const entries = book.entries;
+  if (!Array.isArray(entries)) {
     throw new AcbError('INVALID_BOOK_FIELD', 'entries must be an array');
   }
-  const colorCount = assertUint16Field(book.entries.length, 'colorCount');
+  const colorCount = assertUint16Field(entries.length, 'colorCount');
   if (!allowNonStandardPageSelector && pageSize === 0 && colorCount > 0) {
     throw new AcbError('INVALID_BOOK_FIELD', 'pageSize must be > 0 when entries is non-empty');
   }
@@ -549,7 +498,8 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
       `pageSelectorOffset (${pageSelectorOffset}) is invalid for pageSize (${pageSize})`,
     );
   }
-  if (book.isSpot !== undefined && typeof book.isSpot !== 'boolean') {
+  const isSpot = book.isSpot;
+  if (isSpot !== undefined && typeof isSpot !== 'boolean') {
     throw new AcbError('INVALID_BOOK_FIELD', 'isSpot must be a boolean when specified');
   }
 
@@ -573,9 +523,9 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
   const descriptionText = resolveLocalizedWriteText(description, rawDescription);
 
   const channelByteCount =
-    book.colorSpace === 'CMYK'
+    colorSpace === 'CMYK'
       ? CMYK_CHANNEL_BYTES
-      : book.colorSpace === 'RGB'
+      : colorSpace === 'RGB'
         ? RGB_CHANNEL_BYTES
         : LAB_CHANNEL_BYTES;
 
@@ -592,14 +542,19 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
       `Serialized ACB header exceeds maximum size of ${ACB_MAX_FILE_BYTES} bytes`,
     );
   }
-  const preparedEntries: Array<{ name: string; codeBytes: Uint8Array }> = [];
-  for (let i = 0; i < book.entries.length; i++) {
-    if (!(i in book.entries) || book.entries[i] == null) {
+  const preparedEntries: Array<{ name: string; codeBytes: Uint8Array; channelBytes: Uint8Array }> = [];
+  for (let i = 0; i < entries.length; i++) {
+    if (!(i in entries)) {
       throw new AcbError('INVALID_BOOK_FIELD', `entries[${i}] must be a defined color entry object`);
     }
-    const entry = book.entries[i] as AcbColorEntry;
+    const rawEntry: unknown = entries[i];
+    if (typeof rawEntry !== 'object' || rawEntry === null) {
+      throw new AcbError('INVALID_BOOK_FIELD', `entries[${i}] must be a defined color entry object`);
+    }
+    const entry = rawEntry as AcbColorEntry;
     const name = resolveEntryName(entry);
     const codeBytes = encodeColorCode(entry);
+    const channelBytes = encodeEntryChannels(colorSpace, entry, name);
     totalBytes += unicodeStringByteLength(name) + ACB_CODE_BYTES + channelByteCount;
     if (totalBytes > ACB_MAX_FILE_BYTES) {
       throw new AcbError(
@@ -607,7 +562,7 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
         `Serialized ACB file exceeds maximum size of ${ACB_MAX_FILE_BYTES} bytes`,
       );
     }
-    preparedEntries.push({ name, codeBytes });
+    preparedEntries.push({ name, codeBytes, channelBytes });
   }
 
   const state: AcbWriteState = { buffer: new Uint8Array(totalBytes), offset: 0 };
@@ -623,24 +578,14 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
   writeUint16(state, pageSelectorOffset);
   writeUint16(state, colorSpaceCode);
 
-  if (book.colorSpace === 'RGB') {
-    for (let i = 0; i < book.entries.length; i++) {
-      const prep = preparedEntries[i]!;
-      writeRgbEntry(state, book.entries[i]!, prep.name, prep.codeBytes);
-    }
-  } else if (book.colorSpace === 'CMYK') {
-    for (let i = 0; i < book.entries.length; i++) {
-      const prep = preparedEntries[i]!;
-      writeCmykEntry(state, book.entries[i]!, prep.name, prep.codeBytes);
-    }
-  } else {
-    for (let i = 0; i < book.entries.length; i++) {
-      const prep = preparedEntries[i]!;
-      writeLabEntry(state, book.entries[i]!, prep.name, prep.codeBytes);
-    }
+  for (let i = 0; i < preparedEntries.length; i++) {
+    const prep = preparedEntries[i]!;
+    writeUnicodeString(state, prep.name);
+    writeBytes(state, prep.codeBytes);
+    writeBytes(state, prep.channelBytes);
   }
 
   writeAscii(state, SPFL_SIGNATURE);
-  writeAscii(state, (book.isSpot ?? true) ? SPOT_TRAILER : PROC_TRAILER);
+  writeAscii(state, (isSpot ?? true) ? SPOT_TRAILER : PROC_TRAILER);
   return state.buffer;
 };
