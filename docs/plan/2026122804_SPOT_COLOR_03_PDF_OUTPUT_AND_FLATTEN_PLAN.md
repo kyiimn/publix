@@ -1519,3 +1519,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 
 * **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
 * **연동 사항**: Phase 2 `packages/layout-element` Patch 53.1(`WU-P53.1-01`~`05`)에서 `planInkManager` `source === undefined` + `deletedMixedKeys` 정리 대칭화, 빈 `textStyle: {}` 보존, 비정상 JSON 가드 보강 및 공개 계약 행렬(엔진 65/65, DOM 31/31)을 완성함. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 53.1 로그 참조.
+
+---
+
+## Patch 54 연동 참고 로그 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
+* **연동 사항**: Phase 2 `packages/layout-element` Patch 54(`WU-P54-01`~`03`)에서 `inkManager.inks` 키 및 `aliasTo`의 PDF Name 구분자 `/`를 `INVALID_SPOT_NAME_CHAR_RE` SSOT로 전면 차단함(ISO 32000-1 §7.3.5 정합). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 54 로그 참조.

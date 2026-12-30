@@ -1736,3 +1736,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 **무변경**.
 * **검증 결과**: `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts` → **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 53.1 로그 참조.
+
+---
+
+## Patch 54 연동 검증 로그 — `C-14` 슬래시 키 차단 SSOT 정렬 (테스트 2줄 동기화, 제품 코드 무변경) (2026-12-31)
+
+* **변경 여부**: `packages/core` 제품 코드(`src/lib/*.ts` 비테스트) **무변경**(`git diff --stat` 0줄). `src/lib/cross-package-ssot-parity.test.ts:1219,1267` 구 기대값 2줄만 `true` → `false`로 동기화(`P38-T04` `938-948`행 문서 스와치/혼합 잉크 그룹 슬래시 키 테스트는 무변경 보존).
+* **검증 결과**: `pnpm --filter @publix/core test` → **PASS (14/14 files, 201/201 tests; parity 25/25)**. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 54 로그 참조.

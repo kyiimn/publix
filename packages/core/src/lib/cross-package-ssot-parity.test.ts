@@ -1215,8 +1215,8 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       ),
     ).toBe(false);
 
-    // INK-A1: 제어문자, #, UTF-8 127B 초과 거부 / P38-T04 슬래시 키 허용
-    expect(layoutIsValidInkManagerKey('Brand/Red')).toBe(true);
+    // INK-A1 / C-14 (Patch 54): 제어문자, /, #, UTF-8 127B 초과 거부 (INVALID_SPOT_NAME_CHAR_RE SSOT)
+    expect(layoutIsValidInkManagerKey('Brand/Red')).toBe(false);
     expect(layoutIsValidInkManagerKey('Spot#1')).toBe(false);
     expect(layoutIsValidInkManagerKey('Spot\nA')).toBe(false);
     expect(layoutIsValidInkManagerKey('Spot\x00A')).toBe(false);
@@ -1264,7 +1264,7 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(layoutIsValidCustomSpotAliasSwatch('Spot#1', makeSpot('BrandRed'))).toBe(false);
     expect(layoutIsValidCustomSpotAliasSwatch('Spot\ud800', makeSpot('BrandRed'))).toBe(false);
     expect(layoutIsValidCustomSpotAliasSwatch('A'.repeat(128), makeSpot('BrandRed'))).toBe(false);
-    expect(layoutIsValidCustomSpotAliasSwatch('Brand/Red', makeSpot('BrandRed'))).toBe(true);
+    expect(layoutIsValidCustomSpotAliasSwatch('Brand/Red', makeSpot('BrandRed'))).toBe(false);
 
     // LAYOUT-B3 & LAYOUT-B5: replaceColorInDocumentData removes inkManager override for systemRole target
     // and tolerates Date-backed doc.colors

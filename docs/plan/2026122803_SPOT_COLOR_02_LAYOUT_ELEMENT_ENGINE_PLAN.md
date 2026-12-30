@@ -1342,3 +1342,21 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인)
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
   * 커밋/푸시 미수행.
+
+---
+
+## Patch 54 검증/패치 로그 — `C-14` Ink Manager 슬래시(`/`) 키 전면 차단 및 `INVALID_SPOT_NAME_CHAR_RE` SSOT 통합 (2026-12-31)
+
+* **기준**: 메인 `ecde1325` / 서브모듈 `packages/layout-element` `2cd2930`
+* **정책 확정 (Option A)**: `inkManager.inks` 키 및 `aliasTo` 별칭 대상에서 PDF Name 구분자 `/`를 전면 차단하여 `color-resolver.ts` `INVALID_SPOT_NAME_CHAR_RE`를 단일 진실 공급원(SSOT)으로 공유. `packages/core` 제품 코드는 무변경(동결 유지)하고, 교차 패리티 테스트 2줄만 동기화.
+* **수정 내용 (`WU-P54-01` ~ `WU-P54-03`)**:
+  * `WU-P54-01`: `src/engine/color-resolver.ts:81` `INVALID_SPOT_NAME_CHAR_RE` export, `src/engine/ink-alias.ts` 중복 상수 `INK_KEY_FORBIDDEN_CHAR_RE` 제거 및 `INVALID_SPOT_NAME_CHAR_RE` import 전환(`isValidInkManagerKey`, `isValidCustomSpotAliasSwatch`, `isValidInkAliasTargetName` 3종 모두 `/`·`#`·제어문자 `false` 1:1 정렬).
+  * `WU-P54-02`: `src/engine/public-contract-matrix.test.ts` `P52-T01` 기대값 `false` 전환 및 `P54-T01`~`P54-T03` 추가(`doc.colors["Brand/Red"]`·`mixedInkGroups` `P38-T04` 보존 확인 포함).
+  * `WU-P54-03`: `packages/core/src/lib/cross-package-ssot-parity.test.ts:1219,1267` 구 기대값 2줄만 `true` → `false` 동기화(`P38-T04` `938-948`행 및 제품 코드 무변경).
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `packages/layout-element` 6개 스위트: **PASS (6/6 files, 148/148 tests)** (`public-contract-matrix` 68/68, `color-resolver` 46/46, `swatch-core-parity` 16/16, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `ink-alias` 1/1)
+  * `pnpm --filter @publix/core test`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
+  * `git diff --stat packages/core/src/lib/*.ts ':!*test.ts'`: **출력 0줄** (`packages/core` 제품 코드 동결 유지)
+  * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행.
