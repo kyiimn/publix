@@ -1613,3 +1613,21 @@ pnpm --dir packages/pdf-renderer test
   * `WU-P45-07` (`ICC-01`, `ICC-02`, Medium): `packages/imaging/src/color/icc-profile.ts` — 전 태그 `4..7 === 0` 및 `para`/`mft1`/`mft2`/`mAB `/`mBA `/CLUT 예약 바이트 검증, 최상위/내장 `desc` 및 `text`(`cprt`, 최소 9B) NUL 종단 검증, `pseq` 내장 `desc` `asciiCount >= 1` 검증.
   * `WU-P45-08` (`ICC-03`, `ICC-04`, Low): `icc-profile.ts` — 최상위 `curv`/`para` 후행 가비지 거부(4B 미만 제로 패딩만 허용), `hasIccTag` 부분 중첩 거부(동일 `(offset, length)` 공유 허용).
   * `WU-P45-09`: `color-swatch.test.ts`, `cross-package-ssot-parity.test.ts`, `color-resolver.test.ts`, `acb-writer.test.ts`, `icc-profile.test.ts` 회귀 테스트 추가 및 합성 v2 `pseq`(216B)/`curv`(12B) 픽스처 정합.
+
+---
+
+## Patch 46 검증/패치 로그 — 단일 엔트리 불변식, `isSpotEntry` fail-closed, `abst` 공간, async 스냅샷·방어적 복사, ACB 사전 UTF-16 검증, IM6 진단 (2026-12-30)
+
+* **기준**: 메인 `9da6e0a5` / 서브모듈 `packages/layout-element` `5afb4b9` (서브모듈 변경 없음)
+* **작업 단위 (`WU-P46-01` ~ `WU-P46-08`, 확정 결함 6건: Medium 4 · Low 2)**
+  * `WU-P46-01` (결함 #1 Part A, Medium): `packages/core/src/lib/color-swatch.ts` `sanitizeSwatchForSerialization` — `base` `systemRole` 단일 엔트리 불변식 강제(`registration` → `colorType === 'spot' && spotName === 'All'`, `none/paper/black` → `colorType === 'process'`).
+  * `WU-P46-02` (결함 #1 Part B, Medium): `packages/core/src/lib/color-swatch.ts` — `mixed-ink` 단일 엔트리 불변식 강제(`process`는 `PDF_PROCESS_COLORANT_NAMES`, `spot`은 `SYSTEM_SWATCH_NAMES` 제외·슬래시 스와치 키 허용, 중복 성분명 차단, 최소 1개 `spot` 필수). `color-swatch.test.ts` `P21-T04` 픽스처를 유효한 `spot` 포함 형태로 정정.
+  * `WU-P46-03` (결함 #2, Medium): `packages/core/src/lib/color-swatch-graph.ts` `isSpotEntry` (`mixed-ink`) — `validateMixedInkSwatch`와 1:1 fail-closed 정합(길이 `1..MAX_DEVICEN_CHANNELS`, 희소 배열/비객체/비문자열/무효 틴트/중복 이름/중복 해석 별색판명/무효 process·spot 참조 시 `false`). `cross-package-ssot-parity.test.ts`의 `Mix17To16` 코어 단언을 fail-closed(`false`)로 갱신(서브모듈 `resolver.isSpot`은 범위 외 유지).
+  * `WU-P46-04` (결함 #4, Medium): `packages/imaging/src/color/icc-profile.ts` — `deviceClass === 'abst'`일 때 데이터 색공간을 `ALLOWED_PCS` (`'XYZ '` | `'Lab '`)로 강제(ISO 15076-1 §8.6).
+  * `WU-P46-05` (결함 #3 Part A, Medium): `packages/imaging/src/color/icc-transform.ts` — `snapshotAndValidateLab`/`snapshotAndValidateCmyk` 단일 패스 스냅샷(`-0` 정규화) 도입 및 `await loadCmykProfile` 이전 전량 스냅샷, `encodeLabInput`도 동일 헬퍼 사용.
+  * `WU-P46-06` (결함 #3 Part B, Medium): `packages/imaging/src/color/icc-transform.ts` — `transformRgbPlanesToCmykWithIcc`에서 `options?.sourceIccProfile` 단일 읽기 및 검증 전 `new Uint8Array(...)` 방어적 복사, `transformRgbToLabWithIccSync`에서 `iccProfileBytes` 검증 전 방어적 복사 적용.
+  * `WU-P46-07` (결함 #5, Low): `packages/imaging/src/acb/acb-writer.ts` — Pass 1에서 `titleText`/`prefixText`/`suffixText`/`descriptionText` 및 `resolveEntryName`의 UTF-16 고립 서로게이트를 버퍼 할당 전 검증하고 `writeUnicodeString` JSDoc `@throws` 정정.
+  * `WU-P46-08` (결함 #6, Low): `packages/imaging/src/color/icc-transform.ts` — `parseMagickVersionInfo` 순수 파서 호환성 보존, `assertSupportedLabMagickBuild` export 추가 및 `getLabTransportConfigSync`/`getLabTransportConfig` 프로브 전 IM6 non-HDRI 명시적 `IccTransformError('MAGICK_FAILED')` 진단.
+* **검증 결과**:
+  * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (190/190 tests) PASS**.
+  * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **40/40 files (719 passed, 1 skipped, 0 failed) PASS**.

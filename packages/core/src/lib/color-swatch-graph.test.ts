@@ -1662,4 +1662,88 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
       }),
     ).toEqual([]);
   });
+
+  it('fails closed in isSpotSwatch for malformed mixed-ink entries (P46 / WU-P46-03)', () => {
+    const baseSwatches: CMYKColorSet = {
+      SpotA: makeSpotBase('PANTONE 185 C'),
+      SpotB: makeSpotBase('pantone 185 c'),
+      ValidMix: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 20 },
+          { name: 'SpotA', type: 'spot', tint: 80 },
+        ],
+      },
+      BadProcess: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'NotProcess', type: 'process', tint: 20 },
+          { name: 'SpotA', type: 'spot', tint: 80 },
+        ],
+      },
+      BadSpotRef: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'MissingSpot', type: 'spot', tint: 50 },
+          { name: 'SpotA', type: 'spot', tint: 50 },
+        ],
+      },
+      DupName: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 30 },
+          { name: 'SpotA', type: 'spot', tint: 50 },
+        ],
+      },
+      DupPlate: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 30 },
+          { name: 'SpotB', type: 'spot', tint: 50 },
+        ],
+      },
+      BadTint: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 120 },
+        ],
+      },
+      MalformedComp: {
+        kind: 'mixed-ink',
+        components: [
+          null as unknown as { name: string; type: 'spot'; tint: number },
+          { name: 'SpotA', type: 'spot', tint: 50 },
+        ],
+      },
+      SparseComp: {
+        kind: 'mixed-ink',
+        components: (() => {
+          const arr = new Array<{ name: string; type: 'spot'; tint: number }>(2);
+          arr[1] = { name: 'SpotA', type: 'spot', tint: 50 };
+          return arr;
+        })(),
+      },
+      TooMany: {
+        kind: 'mixed-ink',
+        components: Array.from({ length: 17 }, (_, i) => ({
+          name: `Spot${i}`,
+          type: 'spot' as const,
+          tint: 10,
+        })),
+      },
+    };
+    expect(isSpotSwatch('ValidMix', baseSwatches)).toBe(true);
+    for (const bad of [
+      'BadProcess',
+      'BadSpotRef',
+      'DupName',
+      'DupPlate',
+      'BadTint',
+      'MalformedComp',
+      'SparseComp',
+      'TooMany',
+    ]) {
+      expect(isSpotSwatch(bad, baseSwatches)).toBe(false);
+    }
+  });
 });

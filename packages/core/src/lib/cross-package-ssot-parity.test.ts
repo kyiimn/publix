@@ -1488,7 +1488,9 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(resolver.isSpot('Mix16')).toBe(true);
     expect(isSpotSwatch('Mix17', channelSet)).toBe(false);
     expect(resolver.isSpot('Mix17')).toBe(false);
-    expect(isSpotSwatch('Mix17To16', channelSet)).toBe(true);
+    // Patch 46 (WU-P46-03): core isSpotSwatch is now fail-closed matching
+    // validateMixedInkSwatch (rejects raw length > 16 and duplicate component 'S1').
+    expect(isSpotSwatch('Mix17To16', channelSet)).toBe(false);
     expect(resolver.isSpot('Mix17To16')).toBe(true);
     expect(isSpotSwatch('Mix13Plus4', channelSet)).toBe(false);
     expect(resolver.isSpot('Mix13Plus4')).toBe(false);

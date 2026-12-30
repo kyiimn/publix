@@ -956,4 +956,41 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
     ).not.toThrow();
     expect(isSpacerReads).toBe(1);
   });
+
+  it('rejects lone UTF-16 surrogates before buffer allocation in Pass 1 (P46 / WU-P46-07)', () => {
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          version: 1,
+          bookId: 9046,
+          title: 'Bad\uD800Title',
+          prefix: '',
+          suffix: '',
+          description: '',
+          pageSize: 1,
+          pageSelectorOffset: 0,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [],
+        }),
+      'INVALID_BOOK_FIELD',
+    );
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          version: 1,
+          bookId: 9047,
+          title: 'Valid',
+          prefix: '',
+          suffix: '',
+          description: '',
+          pageSize: 1,
+          pageSelectorOffset: 0,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [{ name: 'Bad\uDC00Entry', code: 'E1', channels: { r: 1, g: 2, b: 3 } }],
+        }),
+      'INVALID_BOOK_FIELD',
+    );
+  });
 });

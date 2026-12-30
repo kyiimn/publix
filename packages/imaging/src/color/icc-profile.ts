@@ -448,6 +448,12 @@ export const inspectIccProfile = (
   if (channels === undefined) {
     throw new Error(`ICC profile colour space "${colorSpace}" is unrecognized`);
   }
+  if (deviceClass === 'abst' && !ALLOWED_PCS.has(colorSpace)) {
+    // Abstract profiles transform PCS to PCS (ISO 15076-1 §8.6).
+    throw new Error(
+      `ICC Abstract profile colour space "${colorSpace}" is invalid (expected XYZ or Lab)`,
+    );
+  }
   const pcs = readSignature(bytes, ICC_PCS_OFFSET);
   if (deviceClass === 'link') {
     // DeviceLink profiles map device space to device space (ISO 15076-1 §8.7).

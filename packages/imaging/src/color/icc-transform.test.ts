@@ -8,6 +8,7 @@ import { cmykByteToPercent, type CMYKColor, type LabColor } from '@publix/core';
 import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
 import {
   IccTransformError,
+  assertSupportedLabMagickBuild,
   buildCmykCacheKey,
   clearIccTransformCache,
   decodeLabOutput,
@@ -1157,5 +1158,76 @@ describe('blackPointCompensation propagation and cache keys', () => {
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }
+  });
+
+  it('snapshots Lab/CMYK getters once before async profile load (P46 / WU-P46-05)', async () => {
+    let labLReads = 0;
+    const labGetter: LabColor = {
+      get l() {
+        labLReads += 1;
+        return labLReads === 1 ? 50 : 99;
+      },
+      a: 0,
+      b: 0,
+    };
+    const [labOut] = await transformLabToCmykWithIcc([labGetter], ISOCOATED_ICC);
+    expect(labLReads).toBe(1);
+    expect(labOut).toBeDefined();
+
+    let cmykKReads = 0;
+    const cmykGetter: CMYKColor = {
+      c: 0,
+      m: 0,
+      y: 0,
+      get k() {
+        cmykKReads += 1;
+        return cmykKReads === 1 ? 255 : 0;
+      },
+    };
+    const [cmykOut] = await transformCmykToLabWithIcc([cmykGetter], ISOCOATED_ICC);
+    expect(cmykKReads).toBe(1);
+    expect(cmykOut).toBeDefined();
+  });
+
+  it('rejects unsupported IM6 non-HDRI builds via assertSupportedLabMagickBuild (P46 / WU-P46-08)', () => {
+    const im6NonHdri = parseMagickVersionInfo(
+      'Version: ImageMagick 6.9.12-98 Q16 x86_64 2024-01-01',
+    );
+    expect(() => assertSupportedLabMagickBuild(im6NonHdri, 'test.icc')).toThrow(IccTransformError);
+    expect(() => assertSupportedLabMagickBuild(im6NonHdri, 'test.icc')).toThrow(/non-HDRI/);
+
+    const im7Hdri = parseMagickVersionInfo(
+      'Version: ImageMagick 7.1.0-62 Q16-HDRI x86_64 2024-01-01',
+    );
+    expect(() => assertSupportedLabMagickBuild(im7Hdri, 'test.icc')).not.toThrow();
+
+    const im6Hdri = parseMagickVersionInfo(
+      'Version: ImageMagick 6.9.12-98 Q16-HDRI x86_64 2024-01-01',
+    );
+    expect(() => assertSupportedLabMagickBuild(im6Hdri, 'test.icc')).not.toThrow();
+  });
+
+  it('reads options.sourceIccProfile once and isolates defensive copy (P46 / WU-P46-06)', async () => {
+    const srgbBytes = getStandardSrgbIccProfile();
+    let reads = 0;
+    const options = {
+      get sourceIccProfile() {
+        reads += 1;
+        return srgbBytes;
+      },
+    };
+    const out = await transformRgbPlanesToCmykWithIcc(
+      {
+        r: new Uint8Array([255]),
+        g: new Uint8Array([255]),
+        b: new Uint8Array([255]),
+      },
+      1,
+      1,
+      ISOCOATED_ICC,
+      options,
+    );
+    expect(reads).toBe(1);
+    expect(out.c.length).toBe(1);
   });
 });

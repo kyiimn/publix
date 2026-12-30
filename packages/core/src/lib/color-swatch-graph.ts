@@ -1455,36 +1455,56 @@ const isSpotEntry = (
     }
     case 'mixed-ink': {
       const mixedEntry = entry as unknown as MixedInkColorSwatch;
-      if (!Array.isArray(mixedEntry.components)) {
+      if (
+        !Array.isArray(mixedEntry.components) ||
+        mixedEntry.components.length < 1 ||
+        mixedEntry.components.length > MAX_DEVICEN_CHANNELS
+      ) {
         return false;
       }
-      const uniqueColorantKeys = new Set<string>();
+      const seenNames = new Set<string>();
+      const seenSpotNames = new Set<string>();
       let hasSpot = false;
-      for (const component of mixedEntry.components) {
-        if (!isPlainObjectRecord(component) || typeof component.name !== 'string') {
-          continue;
+      for (let i = 0; i < mixedEntry.components.length; i += 1) {
+        if (!(i in mixedEntry.components)) {
+          return false;
         }
+        const component = mixedEntry.components[i];
+        if (!isPlainObjectRecord(component)) {
+          return false;
+        }
+        const name = component.name;
+        if (typeof name !== 'string' || name.length === 0) {
+          return false;
+        }
+        if (!isFiniteInRange(component.tint, 0, 100)) {
+          return false;
+        }
+        if (seenNames.has(name)) {
+          return false;
+        }
+        seenNames.add(name);
         if (component.type === 'spot') {
-          if (!isValidMixedInkSpotComponent(set, component.name)) {
-            continue;
+          if (!isValidMixedInkSpotComponent(set, name)) {
+            return false;
           }
-          const target = getOwnSwatch(set, component.name) as BaseColorSwatch;
-          const effectiveSpotName =
-            target.spotName !== undefined ? target.spotName : component.name;
-          uniqueColorantKeys.add(`spot:${normalizeSpotPlateKey(effectiveSpotName)}`);
+          const target = getOwnSwatch(set, name) as BaseColorSwatch;
+          const effectiveSpotName = target.spotName !== undefined ? target.spotName : name;
+          const normalizedSpotKey = normalizeSpotPlateKey(effectiveSpotName);
+          if (seenSpotNames.has(normalizedSpotKey)) {
+            return false;
+          }
+          seenSpotNames.add(normalizedSpotKey);
           hasSpot = true;
-        } else if (
-          component.type === 'process' &&
-          PDF_PROCESS_COLORANT_NAMES.has(component.name)
-        ) {
-          uniqueColorantKeys.add(`process:${component.name}`);
+        } else if (component.type === 'process') {
+          if (!PDF_PROCESS_COLORANT_NAMES.has(name)) {
+            return false;
+          }
+        } else {
+          return false;
         }
       }
-      return (
-        hasSpot &&
-        uniqueColorantKeys.size > 0 &&
-        uniqueColorantKeys.size <= MAX_DEVICEN_CHANNELS
-      );
+      return hasSpot;
     }
     case 'tint': {
       const tintEntry = entry as unknown as TintColorSwatch;

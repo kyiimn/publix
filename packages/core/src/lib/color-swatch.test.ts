@@ -410,14 +410,14 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
         kind: 'mixed-ink',
         components: [
           { name: 'Cyan', type: 'process', tint: 0 },
-          { name: 'Black', type: 'process', tint: 100 },
+          { name: 'SpotA', type: 'spot', tint: 100 },
         ],
       }),
     ).toEqual({
       kind: 'mixed-ink',
       components: [
         { name: 'Cyan', type: 'process', tint: 0 },
-        { name: 'Black', type: 'process', tint: 100 },
+        { name: 'SpotA', type: 'spot', tint: 100 },
       ],
     });
   });
@@ -982,5 +982,122 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     expect(isLegacyCmykColor({ c: 256, m: 0, y: 0, k: 0 })).toBe(false);
     expect(isLegacyCmykColor({ c: 0, m: 0, y: 0, k: -0.001 })).toBe(false);
     expect(isLegacyCmykColor({ c: 0, m: 255, y: 0.5, k: -0 })).toBe(true);
+  });
+
+  it('enforces single-entry base systemRole invariants in sanitizeSwatchForSerialization (P46 / WU-P46-01)', () => {
+    for (const role of ['none', 'paper', 'black'] as const) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'cmyk',
+          systemRole: role,
+          cmyk: { c: 0, m: 0, y: 0, k: 0 },
+        }),
+      ).toThrow(RangeError);
+    }
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+        systemRole: 'registration',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        systemRole: 'registration',
+        spotName: 'CustomReg',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        systemRole: 'registration',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+      }),
+    ).toThrow(RangeError);
+
+    expect(
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        systemRole: 'registration',
+        spotName: 'All',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+      }),
+    ).toMatchObject({
+      kind: 'base',
+      colorType: 'spot',
+      systemRole: 'registration',
+      spotName: 'All',
+    });
+  });
+
+  it('enforces single-entry mixed-ink invariants in sanitizeSwatchForSerialization (P46 / WU-P46-02)', () => {
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: 'Cyan', type: 'process', tint: 50 }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [
+          { name: 'NotProcess', type: 'process', tint: 20 },
+          { name: 'SpotA', type: 'spot', tint: 50 },
+        ],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: '[Black]', type: 'spot', tint: 50 }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 30 },
+          { name: 'SpotA', type: 'spot', tint: 60 },
+        ],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 30 },
+          { name: 'Cyan', type: 'spot', tint: 60 },
+        ],
+      }),
+    ).toThrow(RangeError);
+
+    // Slash swatch key remains valid in mixed-ink spot component
+    expect(
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cyan', type: 'process', tint: 25 },
+          { name: 'Brand/Red', type: 'spot', tint: 75 },
+        ],
+      }),
+    ).toEqual({
+      kind: 'mixed-ink',
+      components: [
+        { name: 'Cyan', type: 'process', tint: 25 },
+        { name: 'Brand/Red', type: 'spot', tint: 75 },
+      ],
+    });
   });
 });

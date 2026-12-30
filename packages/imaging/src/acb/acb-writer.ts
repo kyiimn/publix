@@ -122,7 +122,7 @@ const writeUint32 = (state: AcbWriteState, value: number): void => {
  * @param state - Write cursor.
  * @param text - String to encode.
  * @returns This function does not return a value.
- * @throws This function does not throw.
+ * @throws {AcbError} `INVALID_BOOK_FIELD` when `text` contains an unpaired UTF-16 surrogate.
  */
 const writeUnicodeString = (state: AcbWriteState, text: string): void => {
   assertValidUtf16String(text, 'Unicode string');
@@ -277,6 +277,7 @@ const resolveLocalizedWriteText = (display: string, raw: string | undefined): st
  */
 const resolveEntryName = (entry: { name: unknown; isSpacer?: boolean }): string => {
   const name = assertStringField(entry.name, 'entry.name');
+  assertValidUtf16String(name, 'entry.name');
   const isSpacer = entry.isSpacer;
   if (isSpacer === true && name.length > 0) {
     throw new AcbError(
@@ -519,6 +520,11 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
   const description = assertStringField(book.description, 'description');
   const rawDescription = readOptionalRawString(book.rawDescription, 'rawDescription');
   const descriptionText = resolveLocalizedWriteText(description, rawDescription);
+
+  assertValidUtf16String(titleText, 'title');
+  assertValidUtf16String(prefixText, 'prefix');
+  assertValidUtf16String(suffixText, 'suffix');
+  assertValidUtf16String(descriptionText, 'description');
 
   const channelByteCount =
     colorSpace === 'CMYK'

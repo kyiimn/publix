@@ -564,6 +564,20 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
     });
     expect(() => inspectIccProfile(abstMissing)).toThrow('A2B0');
 
+    // P46 / WU-P46-04: Abstract profile data colour space must be XYZ or Lab (ISO 15076-1 §8.6).
+    const abstBadSpace = buildSyntheticIcc({
+      deviceClass: 'abst',
+      colorSpace: 'RGB ',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(abstBadSpace)).toThrow(/Abstract profile colour space/);
+
     const nmclOk = buildSyntheticIcc({
       deviceClass: 'nmcl',
       colorSpace: 'Lab ',

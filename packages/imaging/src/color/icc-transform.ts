@@ -154,6 +154,26 @@ export const parseMagickVersionInfo = (versionOutput: string): MagickBuildInfo =
   };
 };
 
+/**
+ * Rejects unsupported ImageMagick 6 non-HDRI builds before running the Lab
+ * raw-transport probe.
+ *
+ * @param build - Parsed `magick -version` metadata.
+ * @param profilePath - ICC profile path for error diagnostics.
+ * @throws {IccTransformError} `MAGICK_FAILED` when `majorVersion < 7` and `!isHdri`.
+ */
+export const assertSupportedLabMagickBuild = (
+  build: MagickBuildInfo,
+  profilePath: string,
+): void => {
+  if (build.majorVersion !== null && build.majorVersion < 7 && !build.isHdri) {
+    throw new IccTransformError(
+      `Unsupported ImageMagick ${build.majorVersion} non-HDRI build for Lab ICC transport (requires ImageMagick 7+ or HDRI)`,
+      { code: 'MAGICK_FAILED', profilePath },
+    );
+  }
+};
+
 /** Lab raw transport configuration established once per process. */
 export interface LabTransportConfig {
   readonly mode: MagickLabTransportMode;
@@ -482,24 +502,23 @@ const toMagickIccArg = (profilePath: string): string =>
  * @returns This function does not return a value.
  * @throws {IccTransformError} When a channel is `NaN` or infinite.
  */
-const assertFiniteLab = (value: LabColor, index: number, profilePath: string): void => {
+const snapshotAndValidateLab = (value: LabColor, index: number, profilePath: string): LabColor => {
   if (typeof value !== 'object' || value === null) {
     throw new IccTransformError(`Lab input at index ${index} must be a non-null object`, {
       code: 'INVALID_INPUT',
       profilePath,
     });
   }
-  if (
-    !Number.isFinite(value.l) ||
-    !Number.isFinite(value.a) ||
-    !Number.isFinite(value.b)
-  ) {
+  const l = value.l;
+  const a = value.a;
+  const b = value.b;
+  if (!Number.isFinite(l) || !Number.isFinite(a) || !Number.isFinite(b)) {
     throw new IccTransformError(`Lab input at index ${index} contains a non-finite channel`, {
       code: 'INVALID_INPUT',
       profilePath,
     });
   }
-  if (value.l < 0 || value.l > 100 || value.a < -128 || value.a > 127 || value.b < -128 || value.b > 127) {
+  if (l < 0 || l > 100 || a < -128 || a > 127 || b < -128 || b > 127) {
     throw new IccTransformError(
       `Lab input at index ${index} is out of range (L* 0–100, a*/b* -128–127)`,
       {
@@ -508,46 +527,56 @@ const assertFiniteLab = (value: LabColor, index: number, profilePath: string): v
       },
     );
   }
+  return {
+    l: l === 0 ? 0 : l,
+    a: a === 0 ? 0 : a,
+    b: b === 0 ? 0 : b,
+  };
 };
 
 /**
- * Validates that every CMYK channel is finite and within 0–255.
+ * Validates that every CMYK channel is finite and within 0–255, reading each
+ * channel property exactly once to prevent getter TOCTOU across async steps.
  *
- * @param value - CMYK color to validate.
+ * @param value - CMYK color to validate and snapshot.
  * @param index - Input array index for diagnostics.
  * @param profilePath - ICC profile path for diagnostics.
- * @returns This function does not return a value.
+ * @returns Immutable snapshot with `-0` normalized to `+0`.
  * @throws {IccTransformError} When a channel is `NaN`, infinite, or outside 0–255.
  */
-const assertFiniteCmyk = (value: CMYKColor, index: number, profilePath: string): void => {
+const snapshotAndValidateCmyk = (
+  value: CMYKColor,
+  index: number,
+  profilePath: string,
+): CMYKColor => {
   if (typeof value !== 'object' || value === null) {
     throw new IccTransformError(`CMYK input at index ${index} must be a non-null object`, {
       code: 'INVALID_INPUT',
       profilePath,
     });
   }
-  if (
-    !Number.isFinite(value.c) ||
-    !Number.isFinite(value.m) ||
-    !Number.isFinite(value.y) ||
-    !Number.isFinite(value.k)
-  ) {
+  const c = value.c;
+  const m = value.m;
+  const y = value.y;
+  const k = value.k;
+  if (!Number.isFinite(c) || !Number.isFinite(m) || !Number.isFinite(y) || !Number.isFinite(k)) {
     throw new IccTransformError(`CMYK input at index ${index} contains a non-finite channel`, {
       code: 'INVALID_INPUT',
       profilePath,
     });
   }
-  if (
-    value.c < 0 || value.c > 255 ||
-    value.m < 0 || value.m > 255 ||
-    value.y < 0 || value.y > 255 ||
-    value.k < 0 || value.k > 255
-  ) {
+  if (c < 0 || c > 255 || m < 0 || m > 255 || y < 0 || y > 255 || k < 0 || k > 255) {
     throw new IccTransformError(`CMYK input at index ${index} is out of range (0–255)`, {
       code: 'INVALID_INPUT',
       profilePath,
     });
   }
+  return {
+    c: c === 0 ? 0 : c,
+    m: m === 0 ? 0 : m,
+    y: y === 0 ? 0 : y,
+    k: k === 0 ? 0 : k,
+  };
 };
 
 /** Encodes one Lab pixel for ImageMagick's ICC bridge in the detected transport mode. */
@@ -607,8 +636,8 @@ export const encodeLabInput = (
   const buffer = new Uint8Array(labs.length * pixelBytes);
   const view = new DataView(buffer.buffer);
   labs.forEach((lab, index) => {
-    assertFiniteLab(lab, index, '<encodeLabInput>');
-    writeEncodedLabPixel(view, index * pixelBytes, lab, config);
+    const snapshot = snapshotAndValidateLab(lab, index, '<encodeLabInput>');
+    writeEncodedLabPixel(view, index * pixelBytes, snapshot, config);
   });
   return buffer;
 };
@@ -954,6 +983,7 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
   }
 
   const build = parseMagickVersionInfo(version);
+  assertSupportedLabMagickBuild(build, profilePath);
   const rawOutputArgs =
     build.transportMode === 'hdri-float'
       ? LAB_FLOAT_RAW_OUTPUT_ARGS
@@ -1037,6 +1067,7 @@ const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig>
   }
   labTransportConfig ??= (async (): Promise<LabTransportConfig> => {
     const build = await detectMagickBuildInfo(profilePath);
+    assertSupportedLabMagickBuild(build, profilePath);
     const rawOutputArgs =
       build.transportMode === 'hdri-float'
         ? LAB_FLOAT_RAW_OUTPUT_ARGS
@@ -1133,14 +1164,14 @@ export const transformLabToCmykWithIcc = async (
   }
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
+  const snapshots = labs.map((lab, index) => snapshotAndValidateLab(lab, index, iccProfilePath));
   const profile = await loadCmykProfile(iccProfilePath);
 
-  const results: CMYKColor[] = new Array<CMYKColor>(labs.length);
+  const results: CMYKColor[] = new Array<CMYKColor>(snapshots.length);
   const uniqueMisses: Array<{ key: string; lab: LabColor; indices: number[] }> = [];
   const missByKey = new Map<string, { key: string; lab: LabColor; indices: number[] }>();
 
-  for (const [index, lab] of labs.entries()) {
-    assertFiniteLab(lab, index, iccProfilePath);
+  for (const [index, lab] of snapshots.entries()) {
     const key = buildLabCacheKey(profile.profileId, intent, bpc, lab);
     const cached = labToCmykCache.get(key);
     if (cached !== undefined) {
@@ -1223,14 +1254,16 @@ export const transformCmykToLabWithIcc = async (
   }
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
+  const snapshots = cmyks.map((cmyk, index) =>
+    snapshotAndValidateCmyk(cmyk, index, iccProfilePath),
+  );
   const profile = await loadCmykProfile(iccProfilePath);
 
-  const results: LabColor[] = new Array<LabColor>(cmyks.length);
+  const results: LabColor[] = new Array<LabColor>(snapshots.length);
   const uniqueMisses: Array<{ key: string; cmyk: CMYKColor; indices: number[] }> = [];
   const missByKey = new Map<string, { key: string; cmyk: CMYKColor; indices: number[] }>();
 
-  for (const [index, cmyk] of cmyks.entries()) {
-    assertFiniteCmyk(cmyk, index, iccProfilePath);
+  for (const [index, cmyk] of snapshots.entries()) {
     const key = buildCmykCacheKey(profile.profileId, intent, bpc, cmyk);
     const cached = cmykToLabCache.get(key);
     if (cached !== undefined) {
@@ -1502,22 +1535,24 @@ export const transformRgbPlanesToCmykWithIcc = async (
   const useBpc = resolveBpcFlag(options, iccProfilePath);
 
   let inputRgbProfile: Uint8Array;
-  if (options?.sourceIccProfile !== undefined) {
-    if (!(options.sourceIccProfile instanceof Uint8Array)) {
+  const rawSourceProfile = options?.sourceIccProfile;
+  if (rawSourceProfile !== undefined) {
+    if (!(rawSourceProfile instanceof Uint8Array)) {
       throw new IccTransformError('Embedded RGB source ICC profile must be a Uint8Array', {
         code: 'INVALID_ICC_PROFILE',
         profilePath: iccProfilePath,
       });
     }
-    if (options.sourceIccProfile.byteLength === 0) {
+    if (rawSourceProfile.byteLength === 0) {
       throw new IccTransformError('Embedded RGB source ICC profile is empty', {
         code: 'INVALID_ICC_PROFILE',
         profilePath: iccProfilePath,
       });
     }
+    const sourceProfileCopy = new Uint8Array(rawSourceProfile);
     let info: IccProfileInfo;
     try {
-      info = inspectIccProfile(options.sourceIccProfile, { allowNewerVersion: true });
+      info = inspectIccProfile(sourceProfileCopy, { allowNewerVersion: true });
     } catch (error) {
       throw new IccTransformError(
         `Invalid embedded RGB source ICC profile: ${error instanceof Error ? error.message : String(error)}`,
@@ -1540,7 +1575,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
         { code: 'INVALID_ICC_PROFILE', profilePath: iccProfilePath },
       );
     }
-    inputRgbProfile = options.sourceIccProfile;
+    inputRgbProfile = sourceProfileCopy;
   } else {
     inputRgbProfile = getStandardSrgbIccProfile();
   }
@@ -1763,9 +1798,10 @@ export const transformRgbToLabWithIccSync = (
       profilePath: '<embedded>',
     });
   }
+  const profileBytesCopy = new Uint8Array(iccProfileBytes);
   let info: IccProfileInfo;
   try {
-    info = inspectIccProfile(iccProfileBytes, { allowNewerVersion: true });
+    info = inspectIccProfile(profileBytesCopy, { allowNewerVersion: true });
   } catch (error) {
     throw new IccTransformError(`Invalid embedded ICC profile: ${error instanceof Error ? error.message : String(error)}`, {
       code: 'INVALID_ICC_PROFILE',
@@ -1846,7 +1882,7 @@ export const transformRgbToLabWithIccSync = (
   const labProfilePath = path.join(dir, 'lab.icc');
   try {
     try {
-      writeFileSync(sourceProfilePath, iccProfileBytes, { flag: 'wx', mode: 0o600 });
+      writeFileSync(sourceProfilePath, profileBytesCopy, { flag: 'wx', mode: 0o600 });
       writeFileSync(labProfilePath, LAB_IDENTITY_ICC_PROFILE, { flag: 'wx', mode: 0o600 });
     } catch (error) {
       throw new IccTransformError(

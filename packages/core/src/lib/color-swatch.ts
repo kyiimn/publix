@@ -696,6 +696,8 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     if (description !== undefined && typeof description !== 'string') {
       throw new RangeError('Mixed-ink swatch description must be a string');
     }
+    const seenNames = new Set<string>();
+    let hasSpotComponent = false;
     const sanitizedComponents: MixedInkComponent[] = Array.from({ length: components.length }, (_, i) => {
       if (!(i in components)) {
         throw new RangeError(`Mixed-ink component at index ${i} is missing (sparse array)`);
@@ -716,12 +718,33 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
       if (typeof tint !== 'number' || !Number.isFinite(tint) || tint < 0 || tint > 100) {
         throw new RangeError('Mixed-ink component tint must be a finite number in 0–100');
       }
+      if (seenNames.has(name)) {
+        throw new RangeError(`Mixed-ink swatch contains duplicate component "${name}"`);
+      }
+      seenNames.add(name);
+      if (type === 'process') {
+        if (!PDF_PROCESS_COLORANT_NAMES.has(name)) {
+          throw new RangeError(
+            `Mixed-ink process component "${name}" must be one of Cyan/Magenta/Yellow/Black`,
+          );
+        }
+      } else {
+        if (SYSTEM_SWATCH_NAMES.has(name)) {
+          throw new RangeError(
+            `Mixed-ink spot component "${name}" must not reference a system swatch`,
+          );
+        }
+        hasSpotComponent = true;
+      }
       return {
         name,
         type: type as 'process' | 'spot',
         tint: normalizeZero(tint),
       };
     });
+    if (!hasSpotComponent) {
+      throw new RangeError('Mixed-ink swatch must include at least one spot component');
+    }
     return {
       kind: 'mixed-ink',
       components: sanitizedComponents,
@@ -769,6 +792,19 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   }
   if (systemRole !== undefined && (typeof systemRole !== 'string' || !VALID_SYSTEM_ROLES.has(systemRole))) {
     throw new RangeError(`Base swatch systemRole is invalid: "${String(systemRole)}"`);
+  }
+  if (systemRole === 'registration' && (colorType !== 'spot' || spotName !== 'All')) {
+    throw new RangeError(
+      'Base swatch with systemRole "registration" must have colorType "spot" and spotName "All"',
+    );
+  }
+  if (
+    (systemRole === 'none' || systemRole === 'paper' || systemRole === 'black') &&
+    colorType !== 'process'
+  ) {
+    throw new RangeError(
+      `Base swatch with systemRole "${systemRole}" must have colorType "process"`,
+    );
   }
   if (spotName !== undefined) {
     if (colorType === 'process') {
