@@ -1039,4 +1039,22 @@ describe('blackPointCompensation propagation and cache keys', () => {
     });
     await expect(access(capturedPath)).rejects.toThrow();
   });
+
+  it('shares Lab transport config cache between async and sync paths (P33-T09)', async () => {
+    clearIccTransformCache();
+    resetLabTransportConfigForTesting();
+    const srgb = getStandardSrgbIccProfile();
+
+    const asyncRes = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC);
+    expect(asyncRes).toHaveLength(1);
+    const syncRes = transformRgbToLabWithIccSync({ r: 255, g: 255, b: 255 }, srgb);
+    expect(Number.isFinite(syncRes.l)).toBe(true);
+
+    clearIccTransformCache();
+    resetLabTransportConfigForTesting();
+    const syncFirst = transformRgbToLabWithIccSync({ r: 255, g: 255, b: 255 }, srgb);
+    expect(Number.isFinite(syncFirst.l)).toBe(true);
+    const asyncSecond = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC);
+    expect(asyncSecond).toHaveLength(1);
+  });
 });

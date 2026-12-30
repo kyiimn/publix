@@ -848,4 +848,56 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     expect(sanitizeSwatchForSerialization(tricky)).toEqual({ c: 0, m: 255, y: 0, k: 0 });
     expect(kindReads).toBe(1);
   });
+
+  it('snapshots base.kind once, preserves non-enumerable kind, and blocks default/lone-surrogate identifiers (P33-T01, T02, T04, T05)', () => {
+    // P33-T01: mutating kind getter on base swatch read only once
+    let kindReads = 0;
+    const baseWithGetter = {
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+      get kind(): 'base' | 'tint' {
+        kindReads += 1;
+        return kindReads === 1 ? 'base' : 'tint';
+      },
+    } as unknown as ColorSwatchEntry;
+    const serialized = sanitizeSwatchForSerialization(baseWithGetter) as BaseColorSwatch;
+    expect(kindReads).toBe(1);
+    expect(serialized.kind).toBe('base');
+
+    // P33-T02: non-enumerable kind: 'base' preserved in serialized output
+    const nonEnumBase: Record<string, unknown> = {
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+    };
+    Object.defineProperty(nonEnumBase, 'kind', { value: 'base', enumerable: false });
+    const serializedNonEnum = sanitizeSwatchForSerialization(
+      nonEnumBase as unknown as ColorSwatchEntry,
+    ) as BaseColorSwatch;
+    expect(serializedNonEnum.kind).toBe('base');
+    expect(Object.prototype.propertyIsEnumerable.call(serializedNonEnum, 'kind')).toBe(true);
+
+    // P33-T04: parentName: 'default' rejected
+    expect(() =>
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'default', tint: 50 }),
+    ).toThrow(RangeError);
+
+    // P33-T05: lone UTF-16 surrogates rejected, valid surrogate pair allowed
+    expect(() =>
+      sanitizeSwatchForSerialization({ kind: 'tint', parentName: 'Spot\uD800', tint: 50 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: 'Ink\uDC00', type: 'spot', tint: 50 }],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: 'Ink\uD83D\uDE00', type: 'spot', tint: 50 }],
+      }),
+    ).not.toThrow();
+  });
 });

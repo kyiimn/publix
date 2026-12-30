@@ -1465,4 +1465,21 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(codes).not.toContain('invalid-swatch-entry');
     expect(kindReads).toBe(1);
   });
+
+  it('reads base entry kind only once in validateSwatchGraph (P33-T03)', () => {
+    let kindReads = 0;
+    const trickyBase = {
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 0, y: 0, k: 255 },
+      systemRole: 'black',
+      get kind(): 'base' | 'tint' {
+        kindReads += 1;
+        return kindReads === 1 ? 'base' : 'tint';
+      },
+    } as unknown as ColorSwatchEntry;
+    const codes = issueCodes({ '[Black]': trickyBase });
+    expect(codes).not.toContain('system-swatch-mutation');
+    expect(kindReads).toBe(1);
+  });
 });

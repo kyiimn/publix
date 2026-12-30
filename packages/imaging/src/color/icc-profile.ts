@@ -90,6 +90,8 @@ const ICC_MFT1_MIN_BYTES = 48;
 const ICC_MFT2_MIN_BYTES = 52;
 const ICC_LUT_MIN_BYTES = 32;
 const ICC_NCL2_MIN_BYTES = 84;
+const ALLOWED_SF32_TYPES: ReadonlySet<string> = new Set(['sf32']);
+const ICC_CHAD_EXACT_BYTES = 44; // 8-byte header + 9 * 4-byte s15Fixed16Number (ISO 15076-1 §10.18)
 const ICC_TAG_ALIGNMENT_BYTES = 4;
 // Deliberately allows ICC v2 minor versions 0–4 (ICC.1:1998-09 through 2001-12,
 // e.g. v2.4.0 press profiles like JapanColor2001Coated and ISOcoated_v2_eci).
@@ -726,6 +728,15 @@ export const inspectIccProfile = (
   }
   if (tags.has('ncl2')) {
     assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);
+  }
+  if (tags.has('chad')) {
+    assertTagType('chad', ALLOWED_SF32_TYPES, ICC_CHAD_EXACT_BYTES);
+    const chadTag = tags.get('chad')!;
+    if (chadTag.length !== ICC_CHAD_EXACT_BYTES) {
+      throw new Error(
+        `ICC profile tag chad (sf32) length ${chadTag.length} must be exactly ${ICC_CHAD_EXACT_BYTES} bytes (ISO 15076-1 §10.18)`,
+      );
+    }
   }
   const assertLutChannels = (
     lutName: string,

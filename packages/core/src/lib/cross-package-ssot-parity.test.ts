@@ -7,6 +7,7 @@ import {
   SYSTEM_SWATCH_REGISTRATION,
   createDefaultSystemSwatches,
   isLegacyCmykColor,
+  normalizeSwatchEntry,
   sanitizeSwatchForSerialization,
   type BaseColorSwatch,
   type CMYKColorSet,
@@ -22,6 +23,7 @@ import {
   combineSubtractiveTintPercent,
   isLegacyCmykColor as layoutIsLegacyCmykColor,
   normalizeSpotColorantName,
+  normalizeSwatchEntry as layoutNormalizeSwatchEntry,
   sanitizeSwatchForSerialization as layoutSanitizeSwatchForSerialization,
 } from '@layout-engine/color-resolver.js';
 import {
@@ -411,5 +413,29 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       systemRole: 'registration',
     } as const;
     expect(sanitizeSwatchForSerialization(regAll)).toEqual(layoutSanitizeSwatchForSerialization(regAll));
+  });
+
+  it('keeps bookRef lone-surrogate and normalizeSwatchEntry parity across core and layout-element (P33-T10, P33-T11)', () => {
+    // P33-T10: lone UTF-16 surrogate in bookRef rejected in both packages
+    const badBookRef = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 0, k: 0 },
+      bookRef: { bookId: '1', bookName: 'Pantone\uD800', code: '185' },
+    } as unknown as BaseColorSwatch;
+    expect(() => sanitizeSwatchForSerialization(badBookRef)).toThrow(RangeError);
+    expect(() => layoutSanitizeSwatchForSerialization(badBookRef)).toThrow(RangeError);
+
+    // P33-T11: normalizeSwatchEntry rejects out-of-range CMYK / unknown kind and normalizes -0 identically
+    expect(() => normalizeSwatchEntry({ c: -1, m: 0, y: 0, k: 0 })).toThrow(RangeError);
+    expect(() => layoutNormalizeSwatchEntry({ c: -1, m: 0, y: 0, k: 0 })).toThrow(RangeError);
+    expect(() => normalizeSwatchEntry({ kind: 'bogus' } as unknown as BaseColorSwatch)).toThrow(RangeError);
+    expect(() => layoutNormalizeSwatchEntry({ kind: 'bogus' } as unknown as BaseColorSwatch)).toThrow(RangeError);
+    const coreNeg = normalizeSwatchEntry({ c: -0, m: 0, y: 0, k: 0 }) as BaseColorSwatch;
+    const layoutNeg = layoutNormalizeSwatchEntry({ c: -0, m: 0, y: 0, k: 0 }) as BaseColorSwatch;
+    expect(Object.is(coreNeg.cmyk?.c, 0)).toBe(true);
+    expect(Object.is(layoutNeg.cmyk?.c, 0)).toBe(true);
+    expect(coreNeg).toEqual(layoutNeg);
   });
 });

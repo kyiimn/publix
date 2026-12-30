@@ -557,7 +557,15 @@ describe('convertSpotRasterToPdfToFile — duotone / monotone', () => {
       const attributes = csArray.lookup(4, PDFDict);
       const process = attributes.lookup(PDFName.of('Process'), PDFDict);
       const components = process.lookup(PDFName.of('Components'), PDFArray);
-      expect([...components.asArray()].map((name) => nameText(name as PDFName))).toEqual(['Black']);
+      // ISO 32000-1:2008 Table 72: /Process /Components must list all canonical
+      // components of /Process /ColorSpace (/DeviceCMYK) in order, even when
+      // /DeviceN /Names only contains a subset such as ['Black', 'PANTONE 185 C'].
+      expect([...components.asArray()].map((name) => nameText(name as PDFName))).toEqual([
+        'Cyan',
+        'Magenta',
+        'Yellow',
+        'Black',
+      ]);
       expect(attributes.has(PDFName.of('Colorants'))).toBe(true);
 
       // density d = [1.0, 0.0]; Black (linear) → 255,0 ; PANTONE (flat 0.5) → 128,128.

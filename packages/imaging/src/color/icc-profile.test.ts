@@ -1715,4 +1715,26 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     expect(() => inspectIccProfile(makeMluc(29))).toThrow(/2-byte aligned/);
     expect(() => inspectIccProfile(makeMluc(28))).not.toThrow();
   });
+
+  it('validates optional chad (sf32, 44 bytes) tag when present (P33-T07, P33-T08)', () => {
+    const makeWithChad = (typeSig: string, length: number): Uint8Array =>
+      buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+          { sig: 'chad', typeSig, payloadLength: length },
+        ],
+      });
+    // P33-T07: valid 44-byte sf32 chad passes
+    expect(() => inspectIccProfile(makeWithChad('sf32', 44))).not.toThrow();
+    // P33-T08: wrong type or wrong length rejected
+    expect(() => inspectIccProfile(makeWithChad('XYZ ', 44))).toThrow(Error);
+    expect(() => inspectIccProfile(makeWithChad('sf32', 40))).toThrow(/44 bytes/);
+    expect(() => inspectIccProfile(makeWithChad('sf32', 48))).toThrow(/44 bytes/);
+  });
 });

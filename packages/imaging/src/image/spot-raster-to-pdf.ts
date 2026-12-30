@@ -16,7 +16,13 @@
 import { promises as fs } from 'node:fs';
 import { PDFDocument, PDFName } from 'pdf-lib';
 import type { PDFPage, PDFRef } from 'pdf-lib';
-import { PDF_PROCESS_COLORANT_NAMES, createLogger, isFileValid, quietUnlinkAsync } from '@publix/core';
+import {
+  PDF_PROCESS_COLORANT_NAMES,
+  PDF_PROCESS_COLORANT_ORDER,
+  createLogger,
+  isFileValid,
+  quietUnlinkAsync,
+} from '@publix/core';
 import type { CMYKColor, LabColor, SpotAlternateSpec } from '@publix/core';
 import {
   transformLabPlanesToCmykWithIcc,
@@ -749,7 +755,7 @@ const embedRasterImage = async (
       unpremultiplyForSamples,
       flattenToPaper,
     );
-    const colorantOrder = hasProcess ? [...Array.from(PDF_PROCESS_COLORANT_NAMES), ...spotNames] : [...spotNames];
+    const colorantOrder = hasProcess ? [...PDF_PROCESS_COLORANT_ORDER, ...spotNames] : [...spotNames];
     colorSpace = buildDeviceNColorSpace(doc, factory, resolved, colorantOrder);
   }
 

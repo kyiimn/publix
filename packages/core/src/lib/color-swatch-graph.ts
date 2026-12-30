@@ -920,7 +920,16 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
       continue;
     }
 
-    if (isLegacyCmykColor(entry)) {
+    const entryRecord = entry as unknown as Record<string, unknown>;
+    const entryKind: unknown = entryRecord.kind;
+    if (
+      entryKind === undefined &&
+      hasOnlyAllowedLegacyKeys(entryRecord, entryKind, true) &&
+      typeof entryRecord.c === 'number' && Number.isFinite(entryRecord.c) &&
+      typeof entryRecord.m === 'number' && Number.isFinite(entryRecord.m) &&
+      typeof entryRecord.y === 'number' && Number.isFinite(entryRecord.y) &&
+      typeof entryRecord.k === 'number' && Number.isFinite(entryRecord.k)
+    ) {
       if (SYSTEM_SWATCH_SPEC_BY_NAME.has(swatchName)) {
         pushIssue(
           issues,
@@ -929,7 +938,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           `Reserved swatch "${swatchName}" must remain a canonical system swatch`,
         );
       }
-      if (!isValidCmyk(entry)) {
+      if (!isValidCmyk(entryRecord)) {
         pushIssue(
           issues,
           'invalid-cmyk-range',
@@ -937,20 +946,11 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           'CMYK channels must be finite numbers in 0–255',
         );
       }
-      if (!hasOnlyAllowedLegacyKeys(entry as unknown as Record<string, unknown>, undefined, true)) {
-        pushIssue(
-          issues,
-          'invalid-swatch-entry',
-          swatchName,
-          `Legacy CMYK swatch "${swatchName}" contains unexpected extra properties`,
-        );
-      }
       continue;
     }
 
-    const entryRecord = entry as unknown as Record<string, unknown>;
     if (
-      entryRecord.kind === undefined &&
+      entryKind === undefined &&
       ('c' in entryRecord || 'm' in entryRecord || 'y' in entryRecord || 'k' in entryRecord)
     ) {
       if (SYSTEM_SWATCH_SPEC_BY_NAME.has(swatchName)) {
@@ -969,7 +969,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           'CMYK channels must be finite numbers in 0–255',
         );
       }
-      if (!hasOnlyAllowedLegacyKeys(entryRecord, undefined, true)) {
+      if (!hasOnlyAllowedLegacyKeys(entryRecord, entryKind, true)) {
         pushIssue(
           issues,
           'invalid-swatch-entry',
@@ -980,7 +980,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
       continue;
     }
 
-    if (SYSTEM_SWATCH_SPEC_BY_NAME.has(swatchName) && entry.kind !== 'base') {
+    if (SYSTEM_SWATCH_SPEC_BY_NAME.has(swatchName) && entryKind !== 'base') {
       pushIssue(
         issues,
         'system-swatch-mutation',
@@ -989,11 +989,12 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
       );
     }
 
-    switch (entry.kind) {
-      case 'base':
-        validateBaseSwatch(swatchName, entry as unknown as BaseColorSwatch, issues);
-        if (entry.colorType === 'spot' && entry.systemRole !== 'registration') {
-          const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : swatchName;
+    switch (entryKind) {
+      case 'base': {
+        const baseEntry = entry as unknown as BaseColorSwatch;
+        validateBaseSwatch(swatchName, baseEntry, issues);
+        if (baseEntry.colorType === 'spot' && baseEntry.systemRole !== 'registration') {
+          const effectiveSpotName = baseEntry.spotName !== undefined ? baseEntry.spotName : swatchName;
           if (typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName)) {
             const normalizedSpotPlate = normalizeSpotPlateKey(effectiveSpotName);
             const existingOwner = seenSpotPlates.get(normalizedSpotPlate);
@@ -1010,6 +1011,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           }
         }
         break;
+      }
       case 'tint':
         validateTintSwatch(swatchName, entry as unknown as TintColorSwatch, set, issues);
         break;
@@ -1021,7 +1023,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           issues,
           'invalid-swatch-entry',
           swatchName,
-          `Unknown or missing swatch kind "${String(entryRecord.kind)}"`,
+          `Unknown or missing swatch kind "${String(entryKind)}"`,
         );
         break;
     }

@@ -1348,3 +1348,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 10개 파일 **10/10 files (308/308 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 
+---
+
+## Patch 33 검증/패치 로그 — PDF Table 72 기대치 · 임시파일 하드닝 · `chad` · 캐시 공유 (2026-12-30)
+
+* `WU-P33-01` (`H-01`): `spot-raster-to-pdf.test.ts:560` — ISO 32000-1 Table 72 준수 `/Process /Components` 기대치 `['Cyan', 'Magenta', 'Yellow', 'Black']`로 교정.
+* `WU-P33-05` (`M-02`): `icc-transform.ts` — `runMagickBatch`/`getLabTransportConfigSync`/`transformRgbToLabWithIccSync` 임시 파일 생성에 `{ flag: 'wx', mode: 0o600 }` 적용.
+* `WU-P33-06` (`L-01`): `icc-profile.ts` — `chad` 태그 존재 시 `sf32` / 정확히 44바이트 검증 추가 (`P33-T07`~`P33-T08`).
+* `WU-P33-07` (`L-02`): `icc-transform.ts` — `getLabTransportConfig` ↔ `getLabTransportConfigSync` 캐시 공유 (`P33-T09`).
+* `WU-P33-08` (`L-04`): `spot-raster-to-pdf.ts` — `PDF_PROCESS_COLORANT_ORDER` 명시적 사용.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (674 passed, 1 skipped, 0 failed) PASS**.
+

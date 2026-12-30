@@ -17,6 +17,7 @@ declare module '@layout-engine/color-resolver.js' {
   ) => number;
   export const isLegacyCmykColor: (entry: unknown) => boolean;
   export const normalizeSpotColorantName: (raw: string | undefined) => string | null;
+  export const normalizeSwatchEntry: (entry: unknown) => unknown;
   export const sanitizeSwatchForSerialization: (entry: unknown) => unknown;
 }
 

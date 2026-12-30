@@ -924,3 +924,13 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **서브모듈 상태**: Patch 32(`WU-P32-01` ~ `WU-P32-11`)는 `publix` 메인 저장소(`@publix/core`, `@publix/imaging`)에만 한정되므로 `packages/layout-element` (`5e327da`) 수정·리빌드 불필요.
 * `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **10/10 PASS**.
+
+---
+
+## Patch 33 검증/패치 로그 — 서브모듈 SSOT 패리티 동기화 (H-02, M-01(sub), M-04, L-05, L-06, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `isValidBookRefText`/`isValidIdentifierString` lone surrogate·`'default'` 차단, `hasOnlyAllowedLegacyKeys` 스냅샷 인자 및 non-enumerable `kind` 처리, `sanitizeSwatchForSerialization` base `{ kind: rawKind }` 시드, `normalizeSwatchEntry` 검증·`-0` 정규화 패리티 동기화.
+  * `src/types/style/color.type.ts`: `PDF_PROCESS_COLORANT_ORDER`, `PDF_NAME_DELIMITER_BYTES`, `FORBIDDEN_ALIAS_TARGETS` 추가 export.
+  * `src/engine/color-conversion.ts`: `labD50ToSrgb`/`applyTintToRgb`/`blendSubtractiveInksToRgb` `null`/비배열 `RangeError` 가드 동기화.
+* **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P33-T10`~`P33-T11` 포함) **11/11 PASS**.

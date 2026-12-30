@@ -1333,3 +1333,29 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 10개 파일 **10/10 files (308/308 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 * `packages/layout-element` · `@publix/dtp-dto`: `tsc --noEmit` **PASS**.
+
+---
+
+## Patch 33 검증/패치 로그 — Core · Imaging · Submodule SSOT 패리티 (H-01~H-02, M-01~M-04, L-01~L-06, 2026-12-30)
+
+* **기준 커밋**: `publix` `dcbc54a6` (`packages/layout-element` 서브모듈 `5e327da`)
+* **대상**: `packages/core/src/lib/{color-swatch,color-swatch-graph}.ts`, `layout-engine-parity.d.ts`, `packages/imaging/src/color/{icc-profile,icc-transform}.ts`, `packages/imaging/src/image/spot-raster-to-pdf.{ts,test.ts}`, `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`, `packages/layout-element/src/types/style/color.type.ts`
+
+### 적용 내역 (`WU-P33-01` ~ `WU-P33-13`)
+* `WU-P33-01` (`H-01`): `spot-raster-to-pdf.test.ts:560` — ISO 32000-1 Table 72 준수 기대치 `['Cyan', 'Magenta', 'Yellow', 'Black']`로 교정 (`spot-color-space.ts` 출력 유지).
+* `WU-P33-02` (`M-01`): `color-swatch.ts` — `sanitizeSwatchForSerialization` base 스냅샷을 `{ kind: rawKind }`로 시드하고 루프에서 `key === 'kind'` 제외(TOCTOU 및 non-enumerable `kind` 누락 방지, `P33-T01`~`P33-T02`).
+* `WU-P33-03` (`M-03`): `color-swatch-graph.ts` — `validateSwatchGraph` 엔트리당 `entryKind` 1회 스냅샷 고정(`P33-T03`).
+* `WU-P33-04` (`L-03`): `color-swatch.ts` — `isValidIdentifierString`에 `value !== 'default'` 및 `!hasLoneUtf16Surrogate(value)` 추가(`P33-T04`~`P33-T05`).
+* `WU-P33-05` (`M-02`): `icc-transform.ts` — `runMagickBatch`/`getLabTransportConfigSync`/`transformRgbToLabWithIccSync` 임시 파일 생성에 `{ flag: 'wx', mode: 0o600 }` 적용.
+* `WU-P33-06` (`L-01`): `icc-profile.ts` — `chad` 태그 존재 시 `sf32` / 정확히 44바이트 검증 추가(`P33-T07`~`P33-T08`).
+* `WU-P33-07` (`L-02`): `icc-transform.ts` — `getLabTransportConfig` ↔ `getLabTransportConfigSync` 캐시 공유(`P33-T09`).
+* `WU-P33-08` (`L-04`): `spot-raster-to-pdf.ts` — `PDF_PROCESS_COLORANT_ORDER` 명시적 사용.
+* `WU-P33-09` (`H-02`): `layout-element/src/engine/color-resolver.ts` — `isValidBookRefText`에 `!hasLoneUtf16Surrogate(value)` 추가(`P33-T10`).
+* `WU-P33-10` (`M-01(sub)`, `L-05`): `layout-element` `color-resolver.ts` — `hasOnlyAllowedLegacyKeys` 스냅샷, `isValidIdentifierString`, base `{ kind: rawKind }` 시드 동기화; `color.type.ts` — `PDF_PROCESS_COLORANT_ORDER`, `PDF_NAME_DELIMITER_BYTES`, `FORBIDDEN_ALIAS_TARGETS` 추가.
+* `WU-P33-11` (`M-04`): `layout-element` `color-resolver.ts` — `normalizeSwatchEntry` 검증·`-0` 정규화 패리티 동기화 (`layout-engine-parity.d.ts` 보강, `P33-T11`).
+* `WU-P33-12` (`L-06`): `layout-element` `color-conversion.ts` — `labD50ToSrgb`/`applyTintToRgb`/`blendSubtractiveInksToRgb` `null`/비배열 `RangeError` 가드 동기화(`clampPercent`/`clampByte` NaN 클램프 계약 보존).
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (164/164 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (674 passed, 1 skipped, 0 failed) PASS**.
+* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.

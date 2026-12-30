@@ -841,8 +841,8 @@ const runMagickBatch = async (
   try {
     try {
       await Promise.all([
-        fs.writeFile(rawPath, rawInput),
-        fs.writeFile(labProfilePath, sideProfileBytes),
+        fs.writeFile(rawPath, rawInput, { flag: 'wx', mode: 0o600 }),
+        fs.writeFile(labProfilePath, sideProfileBytes, { flag: 'wx', mode: 0o600 }),
       ]);
     } catch (error) {
       throw new IccTransformError(
@@ -971,8 +971,8 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
   const labPath = path.join(tempDir, 'lab.icc');
   try {
     try {
-      writeFileSync(srgbPath, getStandardSrgbIccProfile());
-      writeFileSync(labPath, LAB_IDENTITY_ICC_PROFILE);
+      writeFileSync(srgbPath, getStandardSrgbIccProfile(), { flag: 'wx', mode: 0o600 });
+      writeFileSync(labPath, LAB_IDENTITY_ICC_PROFILE, { flag: 'wx', mode: 0o600 });
     } catch (error) {
       throw new IccTransformError(
         `Failed to write temporary ICC files for Lab transport probe: ${errorMessage(error)}`,
@@ -1012,6 +1012,7 @@ const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
     }
 
     labTransportConfigSync = interpretLabProbeOutput(output, build.transportMode, profilePath);
+    labTransportConfig = Promise.resolve(labTransportConfigSync);
     return labTransportConfigSync;
   } finally {
     try {
@@ -1029,6 +1030,9 @@ let labTransportConfig: Promise<LabTransportConfig> | undefined;
  * into D50 Lab.
  */
 const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig> => {
+  if (labTransportConfigSync !== undefined) {
+    return Promise.resolve(labTransportConfigSync);
+  }
   labTransportConfig ??= (async (): Promise<LabTransportConfig> => {
     const build = await detectMagickBuildInfo(profilePath);
     const rawOutputArgs =
@@ -1050,7 +1054,9 @@ const getLabTransportConfig = (profilePath: string): Promise<LabTransportConfig>
       LAB_IDENTITY_ICC_PROFILE,
       '.icc',
     );
-    return interpretLabProbeOutput(output, build.transportMode, profilePath);
+    const resolved = interpretLabProbeOutput(output, build.transportMode, profilePath);
+    labTransportConfigSync = resolved;
+    return resolved;
   })().catch((error: unknown) => {
     labTransportConfig = undefined;
     throw error;
@@ -1838,8 +1844,8 @@ export const transformRgbToLabWithIccSync = (
   const labProfilePath = path.join(dir, 'lab.icc');
   try {
     try {
-      writeFileSync(sourceProfilePath, iccProfileBytes);
-      writeFileSync(labProfilePath, LAB_IDENTITY_ICC_PROFILE);
+      writeFileSync(sourceProfilePath, iccProfileBytes, { flag: 'wx', mode: 0o600 });
+      writeFileSync(labProfilePath, LAB_IDENTITY_ICC_PROFILE, { flag: 'wx', mode: 0o600 });
     } catch (error) {
       throw new IccTransformError(
         `Failed to write temporary ICC files: ${errorMessage(error)}`,

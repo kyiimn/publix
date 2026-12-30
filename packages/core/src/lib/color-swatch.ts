@@ -400,7 +400,9 @@ const isValidIdentifierString = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
   value === value.trim() &&
-  !FORBIDDEN_SWATCH_KEYS.has(value);
+  value !== 'default' &&
+  !FORBIDDEN_SWATCH_KEYS.has(value) &&
+  !hasLoneUtf16Surrogate(value);
 
 /** ISO 32000-1 Table 2 delimiter bytes (plus `#`) that must be `#XX`-escaped in PDF Names. */
 export const PDF_NAME_DELIMITER_BYTES: ReadonlySet<number> = new Set([
@@ -705,9 +707,12 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   }
 
   // Single-pass snapshot of allowed base-swatch fields to prevent getter TOCTOU.
-  const snapshot: Record<string, unknown> = {};
+  // Seed `kind` from the already-snapshotted `rawKind` so `rawRecord.kind` is
+  // never re-read (preventing getter TOCTOU) and non-enumerable `kind: 'base'`
+  // cannot be dropped from the serialized output.
+  const snapshot: Record<string, unknown> = { kind: rawKind };
   for (const key of Object.keys(rawRecord)) {
-    if (!ALLOWED_BASE_SWATCH_KEYS.has(key)) continue;
+    if (key === 'kind' || !ALLOWED_BASE_SWATCH_KEYS.has(key)) continue;
     const value = rawRecord[key];
     if (value !== undefined) {
       snapshot[key] = value;
