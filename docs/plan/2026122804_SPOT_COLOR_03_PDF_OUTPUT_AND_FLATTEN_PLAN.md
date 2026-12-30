@@ -1498,3 +1498,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 
 * **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
 * **연동 사항**: Phase 2 `packages/layout-element` Patch 52(`WU-P52-01`~`15`)에서 `mixed-ink` 키 중복·감산 병합 SSOT 통합, `table-engine` 빈 `seg.color` `SYSTEM_SWATCH_BLACK` `colorSpec` 방출, `effectiveTextStyle` 결합 색상 누수 차단, `document-normalize`↔`book-sync` `inkManager`/`mixedInkGroups` SSOT 통합 및 `-0` Tint 정규화를 반영함. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 52 로그 참조.
+
+---
+
+## Patch 52.1 연동 참고 로그 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
+* **연동 사항**: Phase 2 `packages/layout-element` Patch 52.1(`WU-P52.1-01`~`05`)에서 `mixed-ink` 2계층 구조 가드(`_hasValidMixedInkStructure`)로 화면/인쇄 4-Way 일치 및 기존 관용 출력 계약을 복원하고, 표 테두리 SVG `data-overprint` `resolvedSegColor` SSOT를 통일함. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 52.1 로그 참조.

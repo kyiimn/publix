@@ -1262,3 +1262,25 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `ink-alias.test.ts`: **PASS (1/1)**
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
   * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 52.1 검증/패치 로그 — 잔여 결함·회귀 4건 근본 해소 + `color-resolver.test.ts` 전수 검증 (2026-12-31)
+
+* **기준**: 메인 `028ac968` / 서브모듈 `packages/layout-element` `7b05ea0`
+* **수정 내용 (`WU-P52.1-01` ~ `WU-P52.1-05`)**:
+  * `WU-P52.1-01` (`REG-02` + 잠재 회귀 4건, High): `src/engine/color-resolver.ts` — `_hasValidMixedInkStructure` 단일 구조 가드(배열·1~16채널·희소 구멍 차단·중복 정규화 스와치 키 차단) 추가 후 `_collectMergedMixedInkComponents`·`_resolveMixedInkPrintSpec` 양쪽에 적용(4-Way 일치 + `WU-14.1-03`/`WU-12-13`/`MixedProto`/`WU-P18-01` 보존). `isSpot`은 엄격 `_validateMixedInkComponents` 유지.
+  * `WU-P52.1-02` (`REG-01`, Medium): `src/components/layout/table.element.ts` — `resolvedSegColor` 기반 `segOverprintActive` 단일 변수 계산 후 수평·수직 `<line>` `data-overprint` 양쪽에 적용.
+  * `WU-P52.1-03` (`REG-03`, Low): `src/utils/note-band-dom.ts` — `outlineColorKey` 중복 치환 및 미사용 `SYSTEM_SWATCH_BLACK` import 제거, `resolveCssColorName(outlinePaint.name, outlinePaint.tint)` 직접 위임으로 미초기화 `"#000000"` 폴백 복원.
+  * `WU-P52.1-04` (`REG-04`, Low): `src/engine/text-frame-engine.ts` — `effectiveTextStyle` 기본값 복원 루프를 `Object.entries(DEFAULT_TEXT_STYLE)` 기준으로 분리하여 `colorTint: 100` 복원(`colorOverprint` 등 `undefined` 기본값은 제거 유지). `P52-T07` 기대값 `100` 정렬.
+  * `WU-P52.1-05`: `public-contract-matrix.test.ts` (`P52.1-T01`, `P52.1-T02`, `P52.1-T04`), `spot-color-dom.test.ts` (`P52.1-T03`, `P52.1-T05`, `P52.1-T06`) 추가.
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `public-contract-matrix.test.ts`: **PASS (47/47)**
+  * `spot-color-dom.test.ts`: **PASS (23/23)**
+  * `long-doc-byte-identity.test.ts`: **PASS (3/3)**
+  * `ink-alias.test.ts`: **PASS (1/1)**
+  * `color-resolver.test.ts`: **41/46 PASS** (`WU-14.1-03`, `WU-12-13`, `MixedProto`, `WU-P18-01` 전수 PASS 확인; 기존 pre-existing 5건만 `'#FFFFFF'` vs Patch 37 `'transparent'` 기대값 불일치)
+  * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
+  * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행.
