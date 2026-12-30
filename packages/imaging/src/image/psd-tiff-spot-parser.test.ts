@@ -2231,4 +2231,90 @@ describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
     const parsedBoth = parsePsdSpotRasterBytes(psdBoth);
     expect(parsedBoth.spots.map((s) => s.spotName)).toEqual(['UnicodePriority']);
   });
+
+  it('decodes multi-row TIFF PackBits with literal, repeat, and no-op runs (P40-T01)', async () => {
+    // 8-bit grayscale, 4x3: row0=literal, row1=repeat, row2=no-op + literal
+    const width = 4;
+    const height = 3;
+    const row0Exact = [3, 10, 20, 30, 40]; // header 3 -> 4 literal bytes
+    const row1 = [0xfe, 77, 0, 88]; // repeat 77x3 (header -2), literal 88 (header 0)
+    const row2 = [0x80, 0xfe, 5, 0x80, 0, 9]; // no-op, repeat 5x3, no-op, literal 9
+    const tiff8Exact = buildTiff(
+      true,
+      [
+        { tag: 256, type: 4, values: [width] },
+        { tag: 257, type: 4, values: [height] },
+        { tag: 258, type: 3, values: [8] },
+        { tag: 259, type: 3, values: [32773] },
+        { tag: 262, type: 3, values: [0] }, // WhiteIsZero: raw value = ink density
+        { tag: 277, type: 3, values: [1] },
+        { tag: 278, type: 4, values: [height] },
+      ],
+      [...row0Exact, ...row1, ...row2],
+    );
+    await withFixture('packbits-multirow-8-exact', 'tif', tiff8Exact, async (p) => {
+      const parsed = await parseTiffSpotRaster(p);
+      expect(Array.from(parsed.planes[0] as Uint8Array)).toEqual([
+        10, 20, 30, 40,
+        77, 77, 77, 88,
+        5, 5, 5, 9,
+      ]);
+    });
+
+    // 16-bit grayscale, 2x3 (rowBytes = 4)
+    const raw16 = new Uint8Array([
+      0x11, 0x22, 0x33, 0x44,
+      0xaa, 0xaa, 0xaa, 0x55,
+      0x00, 0x01, 0x00, 0x02,
+    ]);
+    const packed16 = packBitsEncodeRows(raw16, 4);
+    const tiff16 = buildTiff(
+      false,
+      [
+        { tag: 256, type: 4, values: [2] },
+        { tag: 257, type: 4, values: [3] },
+        { tag: 258, type: 3, values: [16] },
+        { tag: 259, type: 3, values: [32773] },
+        { tag: 262, type: 3, values: [0] }, // WhiteIsZero: raw value = ink density
+        { tag: 277, type: 3, values: [1] },
+        { tag: 278, type: 4, values: [3] },
+      ],
+      packed16,
+    );
+    await withFixture('packbits-multirow-16', 'tif', tiff16, async (p) => {
+      const parsed = await parseTiffSpotRaster(p);
+      expect(Array.from(parsed.planes[0] as Uint16Array)).toEqual([
+        0x1122, 0x3344,
+        0xaaaa, 0xaa55,
+        0x0001, 0x0002,
+      ]);
+    });
+  });
+
+  it('decodes PSD IRB 1006 Pascal strings using MacRoman encoding (P40-T02)', () => {
+    // 0xA8 -> ®, 0xAA -> ™, 0x8E -> é
+    const irb1006Bytes = [
+      9, 0x42, 0x72, 0x61, 0x6e, 0x64, 0xa8, 0xaa, 0x20, 0x8e, // "Brand®™ é"
+    ];
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: [
+        ...irbBlock(
+          0x0435,
+          displayInfoV2([
+            { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+          ]),
+        ),
+        ...irbBlock(0x03ee, irb1006Bytes),
+      ],
+      compression: 0,
+      imageData: new Array(5).fill(0),
+    });
+    const parsed = parsePsdSpotRasterBytes(psd);
+    expect(parsed.spots[0]?.spotName).toBe('Brand®™ é');
+  });
 });

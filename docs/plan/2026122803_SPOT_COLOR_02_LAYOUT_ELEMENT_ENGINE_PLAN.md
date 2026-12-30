@@ -998,3 +998,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/color-references.ts`: `isInvalidAliasTarget` SSOT 강화, `inkManager.inks`/`mixedInkGroups`/`mixed-ink.components` 오염 값 방어, `rename`/`replace`/`merge` 대상명 `'default'`·`FORBIDDEN_INK_KEYS` 차단(`P39-T06`).
   * `src/engine/color-resolver.ts`: `has()`/`keys()`에서 `'default'` 및 `FORBIDDEN_SWATCH_KEYS` 격리(`P39-T07`).
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P39-T03`~`P39-T07` 포함) **18/18 PASS**.
+
+---
+
+## Patch 40 검증/패치 로그 — 각주 외곽선 페인트 상속 및 `mixedInkGroups`/`aliasTo`/예약 키 SSOT 마감 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `0f41bc3`
+* **수정 내용**:
+  * `WU-P40-08` (`LAYOUT-01`, Medium): `packages/layout-element/src/engine/paragraph-print.ts` — `buildFootnotePrintParts`에서 `outlineColor` 생략 시 채움 `chTint`(명시적 `outlineColorTint`가 없을 때) 및 `chOverprint`(`chOlOverprint === undefined`일 때)를 상속하도록 `inheritsFillForOutline` 로직 추가.
+  * `WU-P40-09` (`CORE-01`, Low): `packages/layout-element/src/engine/document-normalize.ts` — `normalizeMixedInkGroups`의 `seenInkKeys`를 `${ink.type}:${ink.name}`에서 `ink.name`으로 통일해 process/spot 간 중복 잉크명 제거 (`P40-T09`).
+  * `WU-P40-10` (`CORE-02`, Low): `packages/layout-element/src/engine/book-sync.ts` (`buildValidColorNames`), `color-references.ts` (`isInvalidAliasTarget`) — `PDF_PROCESS_COLORANT_NAMES`(`Cyan`, `Magenta`, `Yellow`, `Black`)는 허용하되 사용자 정의 `colorType: 'process'` 스와치를 `aliasTo` 대상에서 거부 (`P40-T10`).
+  * `WU-P40-11` (`CORE-03`, Low): `packages/layout-element/src/engine/book-sync.ts` — `planMixedInkGroups`의 비배열/`null`/비객체 항목 방어 가드 추가 (`P40-T11`).
+  * `WU-P40-12` (`CORE-04`, `CORE-05`, Low): `document-normalize.ts` (`normalizeColorSet`), `color-references.ts` (`visitDocumentColorSlots`, `findUnusedSwatches`), `color-resolver.ts` (`ColorResolver.rawEntry`) — `'default'`, 금지 키, 비유효 식별자 차단 통일 (`P40-T12`).
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P40-T09`~`P40-T12` 포함) **19/19 PASS**.

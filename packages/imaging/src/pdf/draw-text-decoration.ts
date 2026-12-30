@@ -128,7 +128,7 @@ export const drawTextDecorations = (
       || (deco.resolvedColor.kind === 'cmyk'
         && deco.resolvedColor.overprint === undefined
         && deco.resolvedColor.overprintMode === undefined))
-      && (config.opacity === undefined || config.opacity >= 1);
+      && (config.opacity === undefined || (Number.isFinite(config.opacity) && config.opacity >= 1));
 
     if (isLegacy) {
       const legacyColor =

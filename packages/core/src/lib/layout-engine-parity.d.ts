@@ -57,6 +57,7 @@ declare module '@layout-engine/color-conversion.js' {
 
 declare module '@layout-engine/document-normalize.js' {
   export function normalizeDocumentData(doc: unknown): {
+    colors?: Record<string, unknown>;
     mixedInkGroups?: Array<{ id: string; name: string; inks: Array<{ name: string; type: string }> }>;
     inkManager?: { inks?: Record<string, { aliasTo?: string }> };
   };

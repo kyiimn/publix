@@ -151,7 +151,7 @@ export const drawBackground = (
       || (config.resolvedColor.kind === 'cmyk'
         && config.resolvedColor.overprint === undefined
         && config.resolvedColor.overprintMode === undefined))
-    && (config.opacity === undefined || config.opacity >= 1);
+    && (config.opacity === undefined || (Number.isFinite(config.opacity) && config.opacity >= 1));
 
   if (!isLegacy) {
     const resolved: ResolvedPdfColor =

@@ -128,7 +128,7 @@ export const drawDiagonals = (
       || (diag.resolvedColor.kind === 'cmyk'
         && diag.resolvedColor.overprint === undefined
         && diag.resolvedColor.overprintMode === undefined))
-      && (config.opacity === undefined || config.opacity >= 1);
+      && (config.opacity === undefined || (Number.isFinite(config.opacity) && config.opacity >= 1));
 
     if (isLegacy) {
       const legacyColor =

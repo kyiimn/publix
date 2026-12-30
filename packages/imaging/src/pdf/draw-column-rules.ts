@@ -107,7 +107,7 @@ export const drawColumnRules = (
         || (rule.resolvedColor.kind === 'cmyk'
           && rule.resolvedColor.overprint === undefined
           && rule.resolvedColor.overprintMode === undefined))
-      && (config.opacity === undefined || config.opacity >= 1);
+      && (config.opacity === undefined || (Number.isFinite(config.opacity) && config.opacity >= 1));
 
     if (isLegacy) {
       const legacyColor =

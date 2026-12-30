@@ -1504,3 +1504,25 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (179/179 tests) PASS**.
 * `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (694 passed, 1 skipped, 0 failed)**.
+
+---
+
+## Patch 40 검증/패치 로그 — TIFF PackBits/MacRoman · PDF opacity 유한성 · ICC pseq/v2-v4 · 각주 외곽선 상속 · Core/layout-element SSOT (2026-12-30)
+
+* **기준**: 메인 `7a7ec2c7` / 서브모듈 `packages/layout-element` `0f41bc3`
+* **작업 단위 (`WU-P40-01` ~ `WU-P40-13`, 결함 12건: High 1 · Medium 3 · Low 8)**
+  * `WU-P40-01` (`IMG-01`, High): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — TIFF PackBits 다중 행 루프 `srcOffset = decoded.consumed` → `srcOffset += decoded.consumed` 누적 버그 수정 (`P40-T01`: 8-bit/16-bit 다중 행 literal/repeat/no-op 테스트 통과).
+  * `WU-P40-02` (`IMG-02`, Medium): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — 공식 128항목 `MAC_ROMAN_HIGH_TABLE` 및 `decodeMacRoman` 도입, `parsePascalNameSeries` IRB `1006` 디코딩을 MacRoman으로 전환 (`P40-T02`: `0xA8`→`®`, `0xAA`→`™`, `0x8E`→`é`).
+  * `WU-P40-03` (`PDF-01`, Low): `draw-background.ts`, `draw-border.ts`, `draw-column-rules.ts`, `draw-diagonal.ts`, `draw-table-border.ts`, `draw-text-decoration.ts` 6개 파일의 `isLegacy` opacity 판정을 `Number.isFinite(config.opacity) && config.opacity >= 1`로 통일 (`P40-T03`: `opacity: Infinity` + `profile: 'pdfx1a'` → `RangeError`).
+  * `WU-P40-04` (`ICC-02`, Low): `packages/imaging/src/color/icc-profile.ts` — `STANDARD_SINGLE_XYZ_TAGS`와 중복되는 단독 `wtpt` 검사 제거.
+  * `WU-P40-05` (`ICC-01`, Medium): `packages/imaging/src/color/icc-profile.ts` — `validatePseqTag` 추가 (`count === 0` 최소 12B 허용, `count > Math.floor((length - 12) / 20)` O(1) 상한 검사, 내장 v4 `mluc`/v2 `desc` 쌍 검증) (`P40-T05`).
+  * `WU-P40-06` ~ `WU-P40-07` (`ICC-03`, Low): `packages/imaging/src/color/icc-profile.ts` — `ALLOWED_LUT_TYPES_V2`/`V4` 및 `ALLOWED_TRC_TYPES_V2`/`V4` 분리(`STANDARD_TRC_TAGS`, `A2B_TAGS`, `B2A_TAGS`, `gamt`), `icc-profile.test.ts` 합성 v2 픽스처 8건을 v4+`mluc`로 정합화 (`P40-T06`).
+  * `WU-P40-08` (`LAYOUT-01`, Medium): `packages/layout-element/src/engine/paragraph-print.ts` — `buildFootnotePrintParts`에서 `outlineColor` 생략 시 채움 `chTint`/`chOverprint` 상속(`inheritsFillForOutline`).
+  * `WU-P40-09` (`CORE-01`, Low): `packages/layout-element/src/engine/document-normalize.ts` — `normalizeMixedInkGroups`의 `seenInkKeys`를 `${ink.type}:${ink.name}` → `ink.name`으로 통일 (`P40-T09`).
+  * `WU-P40-10` (`CORE-02`, Low): `packages/layout-element/src/engine/book-sync.ts`, `color-references.ts` — 사용자 정의 `colorType: 'process'` 스와치를 `aliasTo` 대상에서 거부(`PDF_PROCESS_COLORANT_NAMES`는 유지, `P40-T10`).
+  * `WU-P40-11` (`CORE-03`, Low): `packages/layout-element/src/engine/book-sync.ts` — `planMixedInkGroups`에 비배열/null/비객체 방어 가드 추가 (`P40-T11`).
+  * `WU-P40-12` (`CORE-04`, `CORE-05`, Low): `document-normalize.ts`, `color-references.ts`, `color-resolver.ts` — `'default'`, `FORBIDDEN_INK_KEYS`/`FORBIDDEN_SWATCH_KEYS`, 비유효 식별자 차단 통일 (`P40-T12`).
+* **검증 결과 (`WU-P40-13`)**:
+  * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (180/180 tests) PASS**.
+  * `packages/layout-element`: `tsc --noEmit` **PASS**.
+  * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (697 passed, 1 skipped, 0 failed) PASS**.

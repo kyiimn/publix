@@ -186,7 +186,7 @@ export const drawTableBorderEdges = (
       || (edge.resolvedColor.kind === 'cmyk'
         && edge.resolvedColor.overprint === undefined
         && edge.resolvedColor.overprintMode === undefined))
-      && (config.opacity === undefined || config.opacity >= 1);
+      && (config.opacity === undefined || (Number.isFinite(config.opacity) && config.opacity >= 1));
 
     if (isLegacy) {
       const legacyColor =

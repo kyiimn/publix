@@ -1443,3 +1443,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (694 passed, 1 skipped, 0 failed)**.
 
+
+---
+
+## Patch 40 검증/패치 로그 — TIFF PackBits 다중 행 · PSD IRB `1006` MacRoman · PDF `opacity` 유한성 · ICC `pseq`/v2-v4 (2026-12-30)
+
+* **기준**: 메인 `7a7ec2c7`
+* **수정 내용**:
+  * `WU-P40-01` (`IMG-01`, High): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — TIFF PackBits 다중 행 루프의 `srcOffset = decoded.consumed` 오타를 `srcOffset += decoded.consumed`로 수정 (`P40-T01`: 8-bit/16-bit 다중 행 literal/repeat/no-op 테스트).
+  * `WU-P40-02` (`IMG-02`, Medium): `packages/imaging/src/image/psd-tiff-spot-parser.ts` — `MAC_ROMAN_HIGH_TABLE`(128엔트리) 및 `decodeMacRoman` 추가, `parsePascalNameSeries` IRB `1006` 디코딩을 MacRoman으로 전환 (`P40-T02`: `0xA8`→`®`, `0xAA`→`™`, `0x8E`→`é`).
+  * `WU-P40-03` (`PDF-01`, Low): `draw-background.ts`, `draw-border.ts`, `draw-column-rules.ts`, `draw-diagonal.ts`, `draw-table-border.ts`, `draw-text-decoration.ts` 6개 파일 `isLegacy` opacity 조건에 `Number.isFinite(config.opacity)` 추가 (`P40-T03`: `opacity: Infinity` + `profile: 'pdfx1a'` → `RangeError`).
+  * `WU-P40-04` (`ICC-02`, Low): `packages/imaging/src/color/icc-profile.ts` — `STANDARD_SINGLE_XYZ_TAGS`와 중복되는 단독 `wtpt` 검사 제거.
+  * `WU-P40-05` (`ICC-01`, Medium): `packages/imaging/src/color/icc-profile.ts` — `validatePseqTag` 추가 (`count === 0` 최소 12B 허용, `count > Math.floor((length - 12) / 20)` O(1) 방어, 내장 v4 `mluc`/v2 `desc` 쌍 검증, `P40-T05`).
+  * `WU-P40-06` ~ `WU-P40-07` (`ICC-03`, Low): `packages/imaging/src/color/icc-profile.ts` — v2/v4 LUT·TRC 허용 태그 타입 분리(`mAB `/`mBA `/`para` v4 전용 강제), `icc-profile.test.ts` 합성 v2 픽스처 8건 v4+`mluc` 정합 갱신 (`P40-T06`).
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `vitest run` **39/39 files (697 passed, 1 skipped, 0 failed) PASS**.

@@ -1067,6 +1067,9 @@ describe('cmyk with overprint=false emits explicit knockout ExtGState (WU-10-12)
       const p4 = await makePage();
       const reg4Ok = createPdfColorSpaceRegistry(p4, { profile: 'pdfx4' });
       expect(() => c.run(p4, { registry: reg4Ok, opacity: 0.5 }), `${c.name} pdfx4`).not.toThrow();
+      const p5 = await makePage();
+      const reg1aInf = createPdfColorSpaceRegistry(p5, { profile: 'pdfx1a' });
+      expect(() => c.run(p5, { registry: reg1aInf, opacity: Number.POSITIVE_INFINITY }), `${c.name} Infinity`).toThrow(RangeError);
     }
   });
 });

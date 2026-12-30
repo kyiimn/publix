@@ -211,12 +211,15 @@ const RGB_MATRIX_TAGS = ['rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'] as cons
 const STANDARD_SINGLE_XYZ_TAGS = ['wtpt', 'bkpt', 'lumi', 'rXYZ', 'gXYZ', 'bXYZ'] as const;
 const STANDARD_TRC_TAGS = ['rTRC', 'gTRC', 'bTRC', 'kTRC'] as const;
 // In ICC specs (ISO 15076-1), lut8Type is encoded as 'mft1' and lut16Type as 'mft2'.
-const ALLOWED_A2B_LUT_TYPES = new Set(['mft1', 'mft2', 'mAB ']);
-const ALLOWED_B2A_LUT_TYPES = new Set(['mft1', 'mft2', 'mBA ']);
+// `mAB `, `mBA `, and `para` were introduced in ICC v4 and are invalid in ICC v2.
+const ALLOWED_LUT_TYPES_V2 = new Set(['mft1', 'mft2']);
+const ALLOWED_A2B_LUT_TYPES_V4 = new Set(['mft1', 'mft2', 'mAB ']);
+const ALLOWED_B2A_LUT_TYPES_V4 = new Set(['mft1', 'mft2', 'mBA ']);
 const ALLOWED_TEXT_DESC_TYPES_V2 = new Set(['desc']);
 const ALLOWED_TEXT_TYPES_V2 = new Set(['text']);
 const ALLOWED_MLUC_ONLY_TYPES = new Set(['mluc']);
-const ALLOWED_TRC_TYPES = new Set(['curv', 'para']);
+const ALLOWED_TRC_TYPES_V2 = new Set(['curv']);
+const ALLOWED_TRC_TYPES_V4 = new Set(['curv', 'para']);
 const ALLOWED_XYZ_TYPES = new Set(['XYZ ']);
 const ALLOWED_NCL2_TYPES = new Set(['ncl2']);
 const ALLOWED_PSEQ_TYPES = new Set(['pseq']);
@@ -845,16 +848,98 @@ export const inspectIccProfile = (
       throw new Error(`ICC profile is missing required tag ${required}`);
     }
   }
-  const descTypes = major === ICC_MAJOR_V4 ? ALLOWED_MLUC_ONLY_TYPES : ALLOWED_TEXT_DESC_TYPES_V2;
-  const cprtTypes = major === ICC_MAJOR_V4 ? ALLOWED_MLUC_ONLY_TYPES : ALLOWED_TEXT_TYPES_V2;
-  assertTagType('desc', descTypes, major === ICC_MAJOR_V4 ? ICC_MLUC_MIN_BYTES : ICC_DESC_MIN_BYTES);
-  assertTagType('wtpt', ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
-  const wtptTag = tags.get('wtpt');
-  if (wtptTag !== undefined && wtptTag.length !== ICC_XYZ_MIN_BYTES) {
+const validatePseqTag = (
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  length: number,
+  major: number,
+): void => {
+  if (length < ICC_PSEQ_MIN_BYTES || offset + ICC_PSEQ_MIN_BYTES > bytes.byteLength) {
+    throw new Error(`ICC profile tag pseq is truncated (${length} < ${ICC_PSEQ_MIN_BYTES} bytes)`);
+  }
+  const count = view.getUint32(offset + 8, false);
+  if (count === 0) return;
+  if (count > Math.floor((length - ICC_PSEQ_MIN_BYTES) / 20)) {
     throw new Error(
-      `ICC profile tag wtpt (XYZ ) length ${wtptTag.length} must be exactly ${ICC_XYZ_MIN_BYTES} bytes (1 XYZ triple, ISO 15076-1 §9.2.28)`,
+      `ICC profile tag pseq count ${count} exceeds tag length ${length} (ISO 15076-1 §10.17)`,
     );
   }
+  const end = offset + length;
+  let cursor = offset + ICC_PSEQ_MIN_BYTES;
+  const readEmbeddedTextDesc = (label: string): void => {
+    if (cursor + 8 > end) {
+      throw new Error(`ICC profile tag pseq ${label} is truncated at offset ${cursor - offset}`);
+    }
+    const subSig = readSignature(bytes, cursor);
+    if (major === ICC_MAJOR_V4) {
+      if (subSig !== 'mluc') {
+        throw new Error(
+          `ICC profile tag pseq ${label} has invalid type signature "${subSig}" (expected "mluc" for v4)`,
+        );
+      }
+      if (cursor + ICC_MLUC_MIN_BYTES > end) {
+        throw new Error(`ICC profile tag pseq ${label} (mluc) is truncated`);
+      }
+      const recordCount = view.getUint32(cursor + 8, false);
+      const recordSize = view.getUint32(cursor + 12, false);
+      if (recordSize !== 12) {
+        throw new Error(`ICC profile tag pseq ${label} (mluc) recordSize ${recordSize} must be 12`);
+      }
+      const recordsEnd = 16 + recordCount * recordSize;
+      if (!Number.isSafeInteger(recordsEnd) || cursor + recordsEnd > end) {
+        throw new Error(`ICC profile tag pseq ${label} (mluc) record table exceeds tag length`);
+      }
+      let maxEnd = recordsEnd;
+      for (let r = 0; r < recordCount; r += 1) {
+        const recOff = cursor + 16 + r * recordSize;
+        const strLen = view.getUint32(recOff + 4, false);
+        const strOff = view.getUint32(recOff + 8, false);
+        if (strOff < recordsEnd || !Number.isSafeInteger(strOff + strLen) || cursor + strOff + strLen > end) {
+          throw new Error(`ICC profile tag pseq ${label} (mluc) record ${r} string exceeds tag length`);
+        }
+        if (strOff + strLen > maxEnd) maxEnd = strOff + strLen;
+      }
+      cursor += (maxEnd + 3) & ~3;
+      return;
+    }
+    if (subSig !== 'desc') {
+      throw new Error(
+        `ICC profile tag pseq ${label} has invalid type signature "${subSig}" (expected "desc" for v2)`,
+      );
+    }
+    if (cursor + ICC_DESC_MIN_BYTES > end) {
+      throw new Error(`ICC profile tag pseq ${label} (desc) is truncated`);
+    }
+    const asciiCount = view.getUint32(cursor + 8, false);
+    const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
+    if (!Number.isSafeInteger(unicodeOffset) || cursor + unicodeOffset + 8 > end) {
+      throw new Error(`ICC profile tag pseq ${label} (desc) exceeds tag length`);
+    }
+    const unicodeCount = view.getUint32(cursor + unicodeOffset + 4, false);
+    const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
+    const totalDesc = scriptOffset + 3 + 67; // fixed 67-byte ScriptCode slot per ICC.1 §10.6
+    if (!Number.isSafeInteger(totalDesc) || cursor + totalDesc > end) {
+      throw new Error(`ICC profile tag pseq ${label} (desc) ScriptCode payload exceeds tag length`);
+    }
+    cursor += totalDesc;
+  };
+  for (let i = 0; i < count; i += 1) {
+    if (cursor + 20 > end) {
+      throw new Error(`ICC profile tag pseq entry ${i} header exceeds tag length`);
+    }
+    cursor += 20;
+    readEmbeddedTextDesc(`entry ${i} deviceMfgDesc`);
+    readEmbeddedTextDesc(`entry ${i} deviceModelDesc`);
+  }
+};
+
+  const descTypes = major === ICC_MAJOR_V4 ? ALLOWED_MLUC_ONLY_TYPES : ALLOWED_TEXT_DESC_TYPES_V2;
+  const cprtTypes = major === ICC_MAJOR_V4 ? ALLOWED_MLUC_ONLY_TYPES : ALLOWED_TEXT_TYPES_V2;
+  const allowedA2bLutTypes = major === ICC_MAJOR_V4 ? ALLOWED_A2B_LUT_TYPES_V4 : ALLOWED_LUT_TYPES_V2;
+  const allowedB2aLutTypes = major === ICC_MAJOR_V4 ? ALLOWED_B2A_LUT_TYPES_V4 : ALLOWED_LUT_TYPES_V2;
+  const allowedTrcTypes = major === ICC_MAJOR_V4 ? ALLOWED_TRC_TYPES_V4 : ALLOWED_TRC_TYPES_V2;
+  assertTagType('desc', descTypes, major === ICC_MAJOR_V4 ? ICC_MLUC_MIN_BYTES : ICC_DESC_MIN_BYTES);
   assertTagType('cprt', cprtTypes, major === ICC_MAJOR_V4 ? ICC_MLUC_MIN_BYTES : ICC_CPRT_TEXT_MIN_BYTES);
 
   // Validate type signatures and exact/minimum lengths for standard XYZ, TRC, pseq, ncl2, and chad tags.
@@ -869,10 +954,12 @@ export const inspectIccProfile = (
     }
   }
   for (const trcTagName of STANDARD_TRC_TAGS) {
-    assertTagType(trcTagName, ALLOWED_TRC_TYPES, ICC_TRC_MIN_BYTES);
+    assertTagType(trcTagName, allowedTrcTypes, ICC_TRC_MIN_BYTES);
   }
   if (tags.has('pseq')) {
     assertTagType('pseq', ALLOWED_PSEQ_TYPES, ICC_PSEQ_MIN_BYTES);
+    const pseqTag = tags.get('pseq')!;
+    validatePseqTag(bytes, view, pseqTag.offset, pseqTag.length, major);
   }
   if (tags.has('ncl2')) {
     assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);
@@ -909,16 +996,16 @@ export const inspectIccProfile = (
   const dataChannels = getIccColorSpaceChannelCount(colorSpace);
   const pcsChannels = getIccColorSpaceChannelCount(pcs);
   for (const lutName of A2B_TAGS) {
-    if (assertTagType(lutName, ALLOWED_A2B_LUT_TYPES, ICC_LUT_MIN_BYTES) !== undefined) {
+    if (assertTagType(lutName, allowedA2bLutTypes, ICC_LUT_MIN_BYTES) !== undefined) {
       assertLutChannels(lutName, dataChannels, pcsChannels);
     }
   }
   for (const lutName of B2A_TAGS) {
-    if (assertTagType(lutName, ALLOWED_B2A_LUT_TYPES, ICC_LUT_MIN_BYTES) !== undefined) {
+    if (assertTagType(lutName, allowedB2aLutTypes, ICC_LUT_MIN_BYTES) !== undefined) {
       assertLutChannels(lutName, pcsChannels, dataChannels);
     }
   }
-  if (assertTagType('gamt', ALLOWED_B2A_LUT_TYPES, ICC_LUT_MIN_BYTES) !== undefined) {
+  if (assertTagType('gamt', allowedB2aLutTypes, ICC_LUT_MIN_BYTES) !== undefined) {
     assertLutChannels('gamt', pcsChannels, 1);
   }
 

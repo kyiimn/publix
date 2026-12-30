@@ -1090,4 +1090,76 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(resolver.has('default')).toBe(false);
     expect(resolver.has('Brand')).toBe(true);
   });
+
+  it('enforces Patch 40 mixed-ink name dedup, process alias rejection, null guards, and default isolation', () => {
+    // P40-T09 (CORE-01): duplicate ink.name across process/spot in mixedInkGroups is deduplicated
+    const dupGroupDoc = layoutNormalizeDocumentData({
+      colors: {
+        Cyan: { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 255, m: 0, y: 0, k: 0 } },
+        CyanSpot: { kind: 'base', colorType: 'spot', colorModel: 'cmyk', spotName: 'CyanSpot', cmyk: { c: 255, m: 0, y: 0, k: 0 } },
+      },
+      mixedInkGroups: [
+        {
+          id: 'g1',
+          name: 'G1',
+          inks: [
+            { name: 'Cyan', type: 'process', initialPct: 0, incrementPct: 10, repeat: 1 },
+            { name: 'Cyan', type: 'spot', initialPct: 0, incrementPct: 10, repeat: 1 },
+          ],
+        },
+      ],
+    });
+    const normInks = dupGroupDoc.mixedInkGroups?.[0]?.inks ?? [];
+    expect(normInks.filter((i: { name: string }) => i.name === 'Cyan').length).toBeLessThanOrEqual(1);
+
+    // P40-T10 (CORE-02): custom process swatch is rejected as aliasTo target while Cyan is allowed
+    const aliasSync = layoutSynchronizeBookDocument(
+      {
+        pages: [],
+        colors: {
+          SpotA: makeSpot('SpotA'),
+          MyProcess: { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 0 } },
+        },
+        inkManager: {
+          inks: {
+            SpotA: { aliasTo: 'MyProcess' },
+          },
+        },
+      },
+      { pages: [], colors: {} },
+      'doc-1',
+      { colors: true },
+    );
+    expect(aliasSync.document.inkManager?.inks?.SpotA?.aliasTo).toBeUndefined();
+
+    // P40-T11 (CORE-03): book-sync tolerates null/non-object entries inside mixedInkGroups
+    expect(() =>
+      layoutSynchronizeBookDocument(
+        {
+          pages: [],
+          colors: { SpotA: makeSpot('SpotA') },
+          mixedInkGroups: [null, { id: 'g1', inks: [null] }],
+        },
+        {
+          pages: [],
+          colors: { SpotA: makeSpot('SpotA') },
+          mixedInkGroups: [null],
+        },
+        'doc-1',
+        { colors: true },
+      ),
+    ).not.toThrow();
+
+    // P40-T12 (CORE-04 / CORE-05): normalizeDocumentData and color-references reject 'default' & forbidden keys
+    const normDefaultDoc = layoutNormalizeDocumentData({
+      colors: {
+        default: { c: 0, m: 0, y: 0, k: 255 },
+        __proto__: { c: 0, m: 0, y: 0, k: 255 },
+        Brand: makeSpot('Brand'),
+      },
+    });
+    expect(Object.prototype.hasOwnProperty.call(normDefaultDoc.colors ?? {}, 'default')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(normDefaultDoc.colors ?? {}, 'Brand')).toBe(true);
+    expect(layoutFindUnusedSwatches({ pages: [], colors: { default: { c: 0, m: 0, y: 0, k: 255 }, Brand: makeSpot('Brand') } })).toEqual(['Brand']);
+  });
 });
