@@ -9,6 +9,8 @@ declare module '@layout-engine/color-resolver.js' {
   export class ColorResolver {
     init(colorSet: Record<string, unknown>): void;
     isSpot(name: string): boolean;
+    has(name: string): boolean;
+    keys(): string[];
     getCSSColor(name: string, tint?: number): string;
     getPrintColorSpec(name: string, options?: Record<string, unknown>): { kind: string };
   }
@@ -67,4 +69,22 @@ declare module '@layout-engine/color-references.js' {
   export function renameColorInDocumentData(doc: unknown, oldName: string, newName: string): unknown;
   export function replaceColorInDocumentData(doc: unknown, oldName: string, newName: string): unknown;
   export function mergeColorsInDocumentData(doc: unknown, sourceNames: string[], targetName: string): unknown;
+  export function countSwatchReferences(doc: unknown): Record<string, number>;
+}
+
+declare module '@layout-engine/ink-alias.js' {
+  export const FORBIDDEN_INK_KEYS: ReadonlySet<string>;
+  export function isSameInkPlate(a: string, b: string): boolean;
+  export function isValidInkManagerKey(key: string): boolean;
+  export function isValidInkAliasTargetName(name: string): boolean;
+  export function breakInkAliasCycles(inks: Record<string, { aliasTo?: string }>): void;
+}
+
+declare module '@layout-engine/book-sync.js' {
+  export function synchronizeBookDocument(
+    source: unknown,
+    target: unknown,
+    targetDocumentId: string,
+    options?: Record<string, unknown>,
+  ): { document: { inkManager?: { inks?: Record<string, { aliasTo?: string }> } } };
 }

@@ -2129,4 +2129,106 @@ describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
     );
     expect(await readSpotRasterMetadata(badSamplesTiff)).toBeNull();
   });
+
+  it('parses unpadded IRB 1006 Pascal channel names including trailing empty name and keeps IRB 1045 priority (P39-T02)', () => {
+    const pascalSeries = (names: string[]): Bytes => {
+      const out: Bytes = [];
+      for (const n of names) {
+        const bytes = ascii(n);
+        out.push(bytes.length, ...bytes);
+      }
+      return out;
+    };
+
+    // 1. Even + odd lengths back-to-back without per-string padding
+    const expectedNames = ['Spot', 'Gold', 'Red', 'PANTONE 185 C'];
+    const irb1006Only = [
+      ...irbBlock(
+        0x0435,
+        displayInfoV2(
+          expectedNames.map(() => ({
+            colorSpace: 2,
+            c: cmykToComponents(PANTONE_185_CMYK),
+            opacity: 100,
+            kind: 2,
+          })),
+        ),
+      ),
+      ...irbBlock(0x03ee, pascalSeries(expectedNames)),
+    ];
+    const psd1006 = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4 + expectedNames.length,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irb1006Only,
+      compression: 0,
+      imageData: new Array(4 + expectedNames.length).fill(0),
+    });
+    const parsed1006 = parsePsdSpotRasterBytes(psd1006);
+    expect(parsed1006.spots.map((s) => s.spotName)).toEqual(expectedNames);
+
+    // 2. Trailing empty name (0x00) preserves channel count / alignment
+    const irbWithEmpty = [
+      ...irbBlock(
+        0x0435,
+        displayInfoV2([
+          { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+          { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+        ]),
+      ),
+      ...irbBlock(0x03ee, pascalSeries(['Spot', ''])),
+    ];
+    const psdEmpty = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 6,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irbWithEmpty,
+      compression: 0,
+      imageData: new Array(6).fill(0),
+    });
+    const parsedEmpty = parsePsdSpotRasterBytes(psdEmpty);
+    expect(parsedEmpty.spots).toHaveLength(2);
+    expect(parsedEmpty.spots[0]?.spotName).toBe('Spot');
+
+    // 3. Truncated IRB 1006 payload throws
+    const psdTrunc1006 = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irbBlock(0x03ee, [10, 0x41, 0x42]),
+      compression: 0,
+      imageData: new Array(5).fill(0),
+    });
+    expect(() => parsePsdSpotRasterBytes(psdTrunc1006)).toThrow(/truncated|Unexpected end|exceeds/i);
+
+    // 4. IRB 1045 (UnicodeAlphaNames) takes priority over IRB 1006
+    const irbBoth = [
+      ...irbBlock(
+        0x0435,
+        displayInfoV2([
+          { colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 },
+        ]),
+      ),
+      ...irbBlock(0x03ee, pascalSeries(['LegacyName'])),
+      ...irbBlock(0x0415, unicodeNames(['UnicodePriority'])),
+    ];
+    const psdBoth = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irbBoth,
+      compression: 0,
+      imageData: new Array(5).fill(0),
+    });
+    const parsedBoth = parsePsdSpotRasterBytes(psdBoth);
+    expect(parsedBoth.spots.map((s) => s.spotName)).toEqual(['UnicodePriority']);
+  });
 });

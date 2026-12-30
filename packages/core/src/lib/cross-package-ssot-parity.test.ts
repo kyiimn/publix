@@ -42,12 +42,18 @@ import {
 import { normalizeDocumentData as layoutNormalizeDocumentData } from '@layout-engine/document-normalize.js';
 import {
   collectSwatchInternalReferences as layoutCollectSwatchInternalReferences,
+  countSwatchReferences as layoutCountSwatchReferences,
   findUnusedSwatches as layoutFindUnusedSwatches,
   mergeColorsInDocumentData as layoutMergeColorsInDocumentData,
   normalizeColorSetEntries as layoutNormalizeColorSetEntries,
   renameColorInDocumentData as layoutRenameColorInDocumentData,
   replaceColorInDocumentData as layoutReplaceColorInDocumentData,
 } from '@layout-engine/color-references.js';
+import {
+  breakInkAliasCycles as layoutBreakInkAliasCycles,
+  isValidInkManagerKey as layoutIsValidInkManagerKey,
+} from '@layout-engine/ink-alias.js';
+import { synchronizeBookDocument as layoutSynchronizeBookDocument } from '@layout-engine/book-sync.js';
 
 const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
   ({
@@ -993,5 +999,95 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       ],
     });
     expect(idNormDoc.mixedInkGroups).toBeUndefined();
+  });
+
+  it('enforces Patch 39 ink-alias SSOT, book-sync/color-references non-throwing guards, and ColorResolver default isolation (P39-T03..T08)', () => {
+    const makeSpot = (spotName: string): BaseColorSwatch => ({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName,
+    });
+
+    // P39-T03: breakInkAliasCycles handles NFC/NFD & case-insensitive self-alias and 2-hop cycles
+    const inks: Record<string, { aliasTo?: string }> = {
+      'Caf\u00e9': { aliasTo: 'Cafe\u0301' },
+      BrandRed: { aliasTo: 'brandred' },
+      'Hop\u00e9': { aliasTo: 'SpotB' },
+      SpotB: { aliasTo: 'Hope\u0301' },
+    };
+    layoutBreakInkAliasCycles(inks);
+    expect(inks['Caf\u00e9']?.aliasTo).toBeUndefined();
+    expect(inks.BrandRed?.aliasTo).toBeUndefined();
+    expect(inks.SpotB?.aliasTo).toBeUndefined();
+
+    // P39-T04: isValidInkManagerKey & normalizeInkManager preserve process inks, reject system/reserved/surrogate
+    expect(layoutIsValidInkManagerKey('Cyan')).toBe(true);
+    expect(layoutIsValidInkManagerKey('[None]')).toBe(false);
+    expect(layoutIsValidInkManagerKey('[Registration]')).toBe(false);
+    expect(layoutIsValidInkManagerKey('All')).toBe(false);
+    expect(layoutIsValidInkManagerKey('None')).toBe(false);
+    expect(layoutIsValidInkManagerKey('bad\ud800')).toBe(false);
+    const normInkDoc = layoutNormalizeDocumentData({
+      inkManager: {
+        inks: {
+          Cyan: { printingOrder: 1 },
+          '[None]': { printingOrder: 2 },
+          All: { printingOrder: 3 },
+          'bad\ud800': { printingOrder: 4 },
+        },
+      },
+    });
+    expect(Object.keys(normInkDoc.inkManager?.inks ?? {})).toEqual(['Cyan']);
+
+    // P39-T05: book-sync tolerates corrupt colors and null inkManager entries, strips invalid aliases
+    const synced = layoutSynchronizeBookDocument(
+      {
+        pages: [],
+        colors: { Bogus: { kind: 'bogus' }, SpotA: makeSpot('SpotA'), 'Caf\u00e9': makeSpot('Caf\u00e9') },
+        inkManager: {
+          inks: {
+            SpotA: null,
+            'Caf\u00e9': { aliasTo: 'Cafe\u0301' },
+          },
+        },
+      },
+      {
+        pages: [],
+        colors: {},
+        inkManager: { inks: { SpotA: null } },
+      },
+      'doc-1',
+      { colors: true },
+    );
+    expect(synced.document.inkManager?.inks?.['Caf\u00e9']?.aliasTo).toBeUndefined();
+
+    // P39-T06: color-references tolerates null inkManager values & non-array mixed-ink components, rejects default/__proto__ targets
+    const corruptRefDoc = {
+      pages: [],
+      colors: {
+        SpotA: makeSpot('SpotA'),
+        MixNull: { kind: 'mixed-ink', components: [null] },
+        MixBad: { kind: 'mixed-ink', components: 'not-array' },
+      },
+      inkManager: { inks: { SpotA: null } },
+    };
+    expect(() => layoutCountSwatchReferences(corruptRefDoc)).not.toThrow();
+    expect(() => layoutFindUnusedSwatches(corruptRefDoc)).not.toThrow();
+    expect(() => layoutRenameColorInDocumentData({ pages: [] }, 'SpotA', '__proto__')).toThrow();
+    expect(() => layoutRenameColorInDocumentData({ pages: [] }, 'SpotA', 'default')).toThrow();
+    expect(() => layoutReplaceColorInDocumentData(corruptRefDoc, 'SpotA', 'default')).toThrow();
+    expect(() => layoutMergeColorsInDocumentData(corruptRefDoc, ['SpotA'], 'default')).toThrow();
+
+    // P39-T07: ColorResolver isolates 'default' from keys() and has()
+    const resolver = new ColorResolver();
+    resolver.init({
+      default: { c: 0, m: 0, y: 0, k: 255 },
+      Brand: { c: 0, m: 255, y: 255, k: 0 },
+    });
+    expect(resolver.keys()).toEqual(['Brand']);
+    expect(resolver.has('default')).toBe(false);
+    expect(resolver.has('Brand')).toBe(true);
   });
 });

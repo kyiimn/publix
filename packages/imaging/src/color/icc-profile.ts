@@ -204,10 +204,12 @@ const ICC_COLOR_SPACE_CHANNELS: Readonly<Record<string, number>> = {
   FCLR: 15,
 };
 const REQUIRED_COMMON_TAGS = ['desc', 'cprt', 'wtpt'] as const;
-const REQUIRED_DEVICELINK_TAGS = ['desc', 'cprt'] as const;
+const REQUIRED_DEVICELINK_TAGS = ['desc', 'cprt', 'pseq'] as const;
 const A2B_TAGS = ['A2B0', 'A2B1', 'A2B2'] as const;
 const B2A_TAGS = ['B2A0', 'B2A1', 'B2A2'] as const;
 const RGB_MATRIX_TAGS = ['rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'] as const;
+const STANDARD_SINGLE_XYZ_TAGS = ['wtpt', 'bkpt', 'lumi', 'rXYZ', 'gXYZ', 'bXYZ'] as const;
+const STANDARD_TRC_TAGS = ['rTRC', 'gTRC', 'bTRC', 'kTRC'] as const;
 // In ICC specs (ISO 15076-1), lut8Type is encoded as 'mft1' and lut16Type as 'mft2'.
 const ALLOWED_A2B_LUT_TYPES = new Set(['mft1', 'mft2', 'mAB ']);
 const ALLOWED_B2A_LUT_TYPES = new Set(['mft1', 'mft2', 'mBA ']);
@@ -217,6 +219,8 @@ const ALLOWED_MLUC_ONLY_TYPES = new Set(['mluc']);
 const ALLOWED_TRC_TYPES = new Set(['curv', 'para']);
 const ALLOWED_XYZ_TYPES = new Set(['XYZ ']);
 const ALLOWED_NCL2_TYPES = new Set(['ncl2']);
+const ALLOWED_PSEQ_TYPES = new Set(['pseq']);
+const ICC_PSEQ_MIN_BYTES = 12;
 
 /**
  * Returns the number of colour channels defined by an ICC colour space
@@ -253,6 +257,12 @@ export type InspectIccProfileOptions = {
    * OutputIntent or embedded `/ICCBased` profiles.
    */
   allowNewerVersion?: boolean;
+  /**
+   * When true, enforces full ISO 15076-1 §8.5 required tag compliance on
+   * non-GRAY Output (`prtr`) profiles (`A2B0/1/2`, `B2A0/1/2`, and `gamt`).
+   * Defaults to `false` to remain compatible with minimal intent-specific profiles.
+   */
+  strictOutputTags?: boolean;
 };
 
 /**
@@ -847,13 +857,22 @@ export const inspectIccProfile = (
   }
   assertTagType('cprt', cprtTypes, major === ICC_MAJOR_V4 ? ICC_MLUC_MIN_BYTES : ICC_CPRT_TEXT_MIN_BYTES);
 
-  // Validate type signatures and minimum lengths for any present *XYZ / *TRC / ncl2 tags.
-  for (const tagName of tags.keys()) {
-    if (tagName.endsWith('XYZ')) {
-      assertTagType(tagName, ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
-    } else if (tagName.endsWith('TRC')) {
-      assertTagType(tagName, ALLOWED_TRC_TYPES, ICC_TRC_MIN_BYTES);
+  // Validate type signatures and exact/minimum lengths for standard XYZ, TRC, pseq, ncl2, and chad tags.
+  for (const xyzTagName of STANDARD_SINGLE_XYZ_TAGS) {
+    if (assertTagType(xyzTagName, ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES) !== undefined) {
+      const xyzTag = tags.get(xyzTagName)!;
+      if (xyzTag.length !== ICC_XYZ_MIN_BYTES) {
+        throw new Error(
+          `ICC profile tag ${xyzTagName} (XYZ ) length ${xyzTag.length} must be exactly ${ICC_XYZ_MIN_BYTES} bytes (1 XYZ triple, ISO 15076-1 §9.2)`,
+        );
+      }
     }
+  }
+  for (const trcTagName of STANDARD_TRC_TAGS) {
+    assertTagType(trcTagName, ALLOWED_TRC_TYPES, ICC_TRC_MIN_BYTES);
+  }
+  if (tags.has('pseq')) {
+    assertTagType('pseq', ALLOWED_PSEQ_TYPES, ICC_PSEQ_MIN_BYTES);
   }
   if (tags.has('ncl2')) {
     assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);
@@ -899,6 +918,9 @@ export const inspectIccProfile = (
       assertLutChannels(lutName, pcsChannels, dataChannels);
     }
   }
+  if (assertTagType('gamt', ALLOWED_B2A_LUT_TYPES, ICC_LUT_MIN_BYTES) !== undefined) {
+    assertLutChannels('gamt', pcsChannels, 1);
+  }
 
   const isPrtrCmyk = deviceClass === 'prtr' && colorSpace === 'CMYK';
   if (deviceClass === 'link') {
@@ -909,6 +931,14 @@ export const inspectIccProfile = (
     if (colorSpace === 'GRAY') {
       if (!tags.has('kTRC')) {
         throw new Error('ICC gray output profile is missing required tag kTRC');
+      }
+    } else if (options?.strictOutputTags === true) {
+      for (const requiredTag of [...A2B_TAGS, ...B2A_TAGS, 'gamt'] as const) {
+        if (!tags.has(requiredTag)) {
+          throw new Error(
+            `ICC output profile is missing required ISO 15076-1 §8.5 tag ${requiredTag}`,
+          );
+        }
       }
     } else {
       if (!hasAnyTag(A2B_TAGS)) {

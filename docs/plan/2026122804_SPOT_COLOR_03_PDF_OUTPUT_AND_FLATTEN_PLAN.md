@@ -1431,3 +1431,15 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (692 passed, 1 skipped, 0 failed)**.
 
+---
+
+## Patch 39 검증/패치 로그 — PSD IRB `1006` 규격 복원 · ICC `pseq`/표준 XYZ·TRC/`gamt` (WU-P39-01~02, WU-P39-09~12, 2026-12-30)
+
+* `WU-P39-01` ~ `WU-P39-02` (`IMG-01`): `psd-tiff-spot-parser.ts` `parsePascalNameSeries` — 무패딩 Pascal 규격 복원(짝수 패딩 스킵 제거) 및 `while (r.available() > 0)` 빈 이름(`0x00`) 보존(`P39-T02`, 4건).
+* `WU-P39-09` (`ICC-01`): `icc-profile.ts` — `link` 프로파일 필수 태그 `pseq`(타입 `'pseq'`, 최소 12바이트) 검증(`P39-T09`, 기존 `link` 합성 픽스처 6건 보강).
+* `WU-P39-10` (`ICC-02`): `icc-profile.ts` — `*XYZ`/`*TRC` 접미사 휴리스틱을 표준 태그 화이트리스트로 교체 및 단일 XYZ 20바이트 정확 길이 강제(`P39-T10`, `cXYZ`/`xTRC` 프라이빗 태그 허용 검증).
+* `WU-P39-11` ~ `WU-P39-12` (`ICC-03`): `icc-profile.ts` — `gamt` 상시 검증(`pcs -> 1`) 및 `strictOutputTags?: boolean` 옵션 추가(`P39-T11`, `P39-T12`, 번들 CMYK 프로파일 3종 통과 확인).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (694 passed, 1 skipped, 0 failed)**.
+

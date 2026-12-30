@@ -1480,3 +1480,27 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (178/178 tests) PASS**.
 * `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (692 passed, 1 skipped, 0 failed)**.
+
+---
+
+## Patch 39 검증/패치 로그 — IRB `1006` · Ink Alias SSOT · `color-references` 방어 · `'default'` 격리 · ICC `pseq`/`XYZ`/`gamt` (IMG-01, CORE-01~06, ICC-01~03, 2026-12-30)
+
+* **기준 커밋**: `publix` `ff5d94b7` (`packages/layout-element` 서브모듈 `03b975f`)
+* **대상**: `packages/imaging/src/image/{psd-tiff-spot-parser,psd-tiff-spot-parser.test}.ts`, `packages/imaging/src/color/{icc-profile,icc-profile.test}.ts`, `packages/layout-element/src/engine/{ink-alias,document-normalize,book-sync,color-references,color-resolver}.ts`, `packages/core/src/lib/{layout-engine-parity.d,cross-package-ssot-parity.test}.ts`
+
+### 적용 내역 (`WU-P39-01` ~ `WU-P39-12`)
+* `WU-P39-01` ~ `WU-P39-02` (`IMG-01`): `psd-tiff-spot-parser.ts` `parsePascalNameSeries` — IRB `1006` 무패딩 Pascal 규격 복원(항목 간 짝수 패딩 스킵 제거) 및 `while (r.available() > 0)`으로 마지막 빈 이름(`0x00`) 보존(`P39-T02`, 4건).
+* `WU-P39-03` (`CORE-04`, `CORE-06`): `ink-alias.ts` — `FORBIDDEN_INK_KEYS`, `isSameInkPlate`, `isValidInkManagerKey`, `isValidInkAliasTargetName` SSOT 정의 및 `breakInkAliasCycles` NFC/대소문자 정규화(`P39-T03`).
+* `WU-P39-04` (`CORE-04`, `CORE-06`): `document-normalize.ts` — `normalizeInkManager`가 `ink-alias.ts` SSOT를 직접 사용하도록 통합(프로세스 원색 키 허용 유지, 미사용 `normalizeSpotColorantName` import 제거, `FORBIDDEN_INK_KEYS` re-export, `P39-T04`).
+* `WU-P39-05` (`CORE-01`): `book-sync.ts` — `omitUndefinedFields`·`buildValidColorNames`·`assertNoColorSwatchCycle`·`planInkManager`에 `isPlainObjectRecord`·`tryNormalizeSwatchEntry`·`ink-alias.ts` SSOT 전면 적용(`P39-T05`).
+* `WU-P39-06` (`CORE-02`, `CORE-03`): `color-references.ts` — `isInvalidAliasTarget` SSOT 강화, `inkManager.inks`/`mixedInkGroups`/`mixed-ink.components` 오염 값 방어, `rename`/`replace`/`merge` 대상명 `'default'`·`FORBIDDEN_INK_KEYS` 차단(`P39-T06`).
+* `WU-P39-07` (`CORE-05`): `color-resolver.ts` — `has()`/`keys()`에서 `'default'` 및 `FORBIDDEN_SWATCH_KEYS` 격리(`P39-T07`).
+* `WU-P39-08`: `layout-engine-parity.d.ts` 및 `cross-package-ssot-parity.test.ts` — Patch 39 `ink-alias`·`book-sync`·`color-references`·`ColorResolver` 회귀 테스트 추가.
+* `WU-P39-09` (`ICC-01`): `icc-profile.ts` — `link` 프로파일 필수 태그 `pseq`(타입 `'pseq'`, 최소 12바이트) 검증 추가(`P39-T09`, 기존 `link` 합성 픽스처 6건 `pseq` 보강).
+* `WU-P39-10` (`ICC-02`): `icc-profile.ts` — `*XYZ`/`*TRC` 접미사 휴리스틱을 표준 태그 화이트리스트(`wtpt`/`bkpt`/`lumi`/`rXYZ`/`gXYZ`/`bXYZ`, `rTRC`/`gTRC`/`bTRC`/`kTRC`)로 교체하고 단일 XYZ 20바이트 정확 길이 강제(`P39-T10`, `validTwoXyz` 갱신 및 `cXYZ`/`xTRC` 프라이빗 태그 허용 검증).
+* `WU-P39-11` ~ `WU-P39-12` (`ICC-03`): `icc-profile.ts` — `gamt` 상시 검증(`ALLOWED_B2A_LUT_TYPES`, `pcs -> 1`) 및 `strictOutputTags?: boolean` 옵션 추가(`P39-T11`, `P39-T12`, 번들 CMYK 프로파일 3종 `strictOutputTags: true` 통과 확인).
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (179/179 tests) PASS**.
+* `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (694 passed, 1 skipped, 0 failed)**.

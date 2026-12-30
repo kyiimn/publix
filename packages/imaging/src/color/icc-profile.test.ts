@@ -340,6 +340,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -404,6 +405,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -416,6 +418,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B1', typeSig: 'mft1' },
       ],
     });
@@ -443,6 +446,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'mluc', payloadLength: 12 },
         { sig: 'cprt', typeSig: 'mluc', payloadLength: 16 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -455,6 +459,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mft1', payloadLength: 32 },
       ],
     });
@@ -467,6 +472,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mft2', payloadLength: 48 },
       ],
     });
@@ -722,13 +728,14 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
     const view = new DataView(boundaryOk.buffer);
-    const tagTableEnd = 128 + 4 + 3 * 12;
+    const tagTableEnd = 128 + 4 + 4 * 12;
     expect(view.getUint32(132 + 4, false)).toBe(tagTableEnd);
-    expect(view.getUint32(132 + 24 + 4, false) + view.getUint32(132 + 24 + 8, false)).toBe(boundaryOk.byteLength);
+    expect(view.getUint32(132 + 36 + 4, false) + view.getUint32(132 + 36 + 8, false)).toBe(boundaryOk.byteLength);
     expect(inspectIccProfile(boundaryOk).deviceClass).toBe('link');
 
     const zeroLen = new Uint8Array(boundaryOk);
@@ -1291,6 +1298,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 12 },
         { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 200 },
       ],
     });
@@ -1704,7 +1712,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     });
     expect(() => inspectIccProfile(badXyz)).toThrow(/8 \+ 12\*n/);
 
-    const validTwoXyz = buildSyntheticIcc({
+    const invalidTwoRxyz = buildSyntheticIcc({
       deviceClass: 'mntr',
       colorSpace: 'RGB ',
       pcs: 'XYZ ',
@@ -1720,7 +1728,22 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         { sig: 'bTRC', typeSig: 'curv' },
       ],
     });
-    expect(() => inspectIccProfile(validTwoXyz)).not.toThrow();
+    expect(() => inspectIccProfile(invalidTwoRxyz)).toThrow(/must be exactly 20 bytes/);
+
+    const privateSuffixTags = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
+        { sig: 'kTRC', typeSig: 'curv' },
+        { sig: 'cXYZ', typeSig: 'priv', payloadLength: 16 },
+        { sig: 'xTRC', typeSig: 'priv', payloadLength: 16 },
+      ],
+    });
+    expect(() => inspectIccProfile(privateSuffixTags)).not.toThrow();
 
     // P32-T15: non-nmcl profile with truncated ncl2 rejected
     const badNcl2 = buildSyntheticIcc({
@@ -2156,5 +2179,121 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     expect(() => inspectIccProfile(makeWithDate([0, 5, 10, 0, 0, 0]))).toThrow(/date\/time is invalid/);
     expect(() => inspectIccProfile(makeWithDate([2024, 2, 29, 0, 0, 0]))).not.toThrow();
     expect(() => inspectIccProfile(makeWithDate([0, 0, 0, 0, 0, 0]))).not.toThrow();
+  });
+
+  it('enforces link pseq, exact 20-byte standard XYZ tags, gamt validation, and strictOutputTags (P39-T09..T12)', () => {
+    // P39-T09: link requires pseq (>=12B, type 'pseq')
+    const linkNoPseq = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(linkNoPseq)).toThrow(/pseq/);
+
+    const linkBadPseqType = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'text', payloadLength: 12 },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(linkBadPseqType)).toThrow(/pseq.*invalid type signature/);
+
+    const linkShortPseq = buildSyntheticIcc({
+      deviceClass: 'link',
+      colorSpace: 'CMYK',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 8 },
+        { sig: 'A2B0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(linkShortPseq)).toThrow(/pseq.*truncated/);
+
+    // P39-T10: standard single XYZ tags (rXYZ/gXYZ/bXYZ/lumi/bkpt) must be exactly 20 bytes
+    for (const tag of ['rXYZ', 'gXYZ', 'bXYZ', 'lumi', 'bkpt'] as const) {
+      const badSingle = buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc' },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+          { sig: tag, typeSig: 'XYZ ', payloadLength: 32 },
+        ],
+      });
+      expect(() => inspectIccProfile(badSingle)).toThrow(/must be exactly 20 bytes/);
+    }
+
+    // P39-T11: gamt tag type & output channel count validation
+    const badGamtType = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+        { sig: 'gamt', typeSig: 'mAB ', payloadLength: 44 },
+      ],
+    });
+    expect(() => inspectIccProfile(badGamtType)).toThrow(/gamt.*invalid type signature/);
+
+    const badGamtCh = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+        { sig: 'gamt', typeSig: 'mft1', payloadLength: 48 + 256 * 3 + Math.pow(2, 3) * 3 + 256 * 3 },
+      ],
+    });
+    const gv = new DataView(badGamtCh.buffer);
+    const gIdx = findTagRecordIndex(badGamtCh, 'gamt');
+    const gOff = gv.getUint32(128 + 4 + gIdx * 12 + 4, false);
+    badGamtCh[gOff + 8] = 3; // pcs Lab = 3
+    badGamtCh[gOff + 9] = 3; // invalid outCh (must be 1)
+    badGamtCh[gOff + 10] = 2; // gridPoints
+    expect(() => inspectIccProfile(badGamtCh)).toThrow(/gamt output channel count 3/);
+
+    // P39-T12: strictOutputTags enforces A2B0/1/2, B2A0/1/2, gamt on non-GRAY prtr
+    const minimalPrtr = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+      ],
+    });
+    expect(() => inspectIccProfile(minimalPrtr)).not.toThrow();
+    expect(() => inspectIccProfile(minimalPrtr, { strictOutputTags: true })).toThrow(/ISO 15076-1 §8\.5 tag A2B1/);
+
+    // Real bundled CMYK profiles pass strictOutputTags: true
+    for (const name of ['ISOcoated_v2_eci.icc', 'JapanColor2001Coated.icc', 'WAN-IFRAnewspaper26v5.icc']) {
+      expect(() => inspectIccProfile(readIcc(name), { strictOutputTags: true })).not.toThrow();
+    }
   });
 });

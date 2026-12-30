@@ -953,7 +953,10 @@ const parseIrbBlocks = (
 };
 
 /**
- * Parse a series of Pascal strings (resource 1006 AlphaChannelNames).
+ * Parse a series of unpadded Pascal strings (resource 1006 AlphaChannelNames).
+ *
+ * Unlike IRB header names, Photoshop stores resource 1006 entries back-to-back
+ * as `[u8 len][len ASCII/MacRoman bytes]` with no per-string even-length padding.
  *
  * @param data - Resource payload.
  * @returns Channel names.
@@ -962,10 +965,9 @@ const parseIrbBlocks = (
 const parsePascalNameSeries = (data: Uint8Array): string[] => {
   const r = new BinaryReader(data, false);
   const names: string[] = [];
-  while (r.available() >= 2) {
+  while (r.available() > 0) {
     const len = r.u8('alpha name length');
     const bytes = r.bytes(len, 'alpha name');
-    if ((1 + len) % 2 !== 0) r.skip(1, 'alpha name pad');
     names.push(decodeAscii(bytes));
   }
   return names;

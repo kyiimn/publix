@@ -986,3 +986,15 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/document-normalize.ts`: `normalizeInkManager` `isPlainObjectRecord` 가드(`inks: null` 크래시 방지, `P38-T01`), `ink.name` 잘못된 `normalizeSpotColorantName` 체크 제거(`P38-T04`), `id`/`name`/`ink.name` `isValidIdentifierString` 통일(`P38-T07`).
   * `src/engine/color-references.ts`: `isProtectedSwatchName` 대소문자 무시 `isReservedSpotColorantName` 적용(`P38-T06`), `normalizeSwatchEntry` 7곳을 `tryNormalizeSwatchEntry`로 전환(`P38-T02`), `mergeMixedComponents` `(type, NFC plate)` 키 분리 및 무효 spot 성분 필터링(`P38-T05`), `cleanupMixedInkGroupsAfterReplacement` 무조건 실행 및 중복/무효 spot 제거(`P38-T03`).
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P38-T01`~`P38-T07` 포함) **17/17 PASS**.
+
+---
+
+## Patch 39 검증/패치 로그 — `ink-alias` SSOT 통합 · `book-sync`/`color-references` 방어 · `'default'` 격리 (WU-P39-03~08, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/ink-alias.ts`: `FORBIDDEN_INK_KEYS`, `isSameInkPlate`, `isValidInkManagerKey`, `isValidInkAliasTargetName` SSOT 정의 및 `breakInkAliasCycles` NFC/대소문자 정규화(`P39-T03`).
+  * `src/engine/document-normalize.ts`: `normalizeInkManager`가 `ink-alias.ts` SSOT를 직접 사용(프로세스 원색 키 허용 유지, `FORBIDDEN_INK_KEYS` re-export, 미사용 `normalizeSpotColorantName` import 제거, `P39-T04`).
+  * `src/engine/book-sync.ts`: `omitUndefinedFields`·`buildValidColorNames`·`assertNoColorSwatchCycle`·`planInkManager`에 `isPlainObjectRecord`·`tryNormalizeSwatchEntry`·`ink-alias.ts` SSOT 전면 적용(`P39-T05`).
+  * `src/engine/color-references.ts`: `isInvalidAliasTarget` SSOT 강화, `inkManager.inks`/`mixedInkGroups`/`mixed-ink.components` 오염 값 방어, `rename`/`replace`/`merge` 대상명 `'default'`·`FORBIDDEN_INK_KEYS` 차단(`P39-T06`).
+  * `src/engine/color-resolver.ts`: `has()`/`keys()`에서 `'default'` 및 `FORBIDDEN_SWATCH_KEYS` 격리(`P39-T07`).
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P39-T03`~`P39-T07` 포함) **18/18 PASS**.
