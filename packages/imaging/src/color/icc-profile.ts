@@ -288,6 +288,9 @@ export const inspectIccProfile = (
   bytes: Uint8Array,
   options?: InspectIccProfileOptions,
 ): IccProfileInfo => {
+  if (!(bytes instanceof Uint8Array)) {
+    throw new Error('ICC profile input must be a Uint8Array');
+  }
   if (bytes.byteLength < ICC_MIN_SIZE) {
     throw new Error(`ICC profile is truncated (${bytes.byteLength} bytes, need at least ${ICC_MIN_SIZE})`);
   }
@@ -529,7 +532,12 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) exceeds tag length ${tag.length}`,
         );
       }
-      if (tag.length >= unicodeOffset + 8) {
+      if (tag.length > unicodeOffset) {
+        if (tag.length < unicodeOffset + 8) {
+          throw new Error(
+            `ICC profile tag ${tagName} (desc) has truncated Unicode header (${tag.length - unicodeOffset} trailing bytes)`,
+          );
+        }
         const unicodeCount = view.getUint32(tag.offset + unicodeOffset + 4, false);
         const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
         if (!Number.isSafeInteger(scriptOffset) || scriptOffset > tag.length) {
@@ -537,7 +545,12 @@ export const inspectIccProfile = (
             `ICC profile tag ${tagName} (desc) unicodeCount (${unicodeCount}) exceeds tag length ${tag.length}`,
           );
         }
-        if (tag.length >= scriptOffset + 3) {
+        if (tag.length > scriptOffset) {
+          if (tag.length < scriptOffset + 3) {
+            throw new Error(
+              `ICC profile tag ${tagName} (desc) has truncated ScriptCode header (${tag.length - scriptOffset} trailing bytes)`,
+            );
+          }
           const scriptCount = bytes[tag.offset + scriptOffset + 2] ?? 0;
           if (scriptCount > 67) {
             throw new Error(
@@ -785,6 +798,7 @@ export const inspectIccProfile = (
  * @throws This function does not throw.
  */
 export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
+  if (!(profile instanceof Uint8Array) || typeof tag !== 'string') return false;
   if (tag.length !== ICC_SIGNATURE_BYTES) return false;
   for (let i = 0; i < tag.length; i++) {
     if (tag.charCodeAt(i) > ICC_MAX_ASCII_BYTE) return false;
@@ -822,6 +836,9 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
  * @throws {Error} When the profile is too short to contain the header fields.
  */
 export const getIccProfileId = (bytes: Uint8Array): string => {
+  if (!(bytes instanceof Uint8Array)) {
+    throw new Error('ICC profile input must be a Uint8Array');
+  }
   if (bytes.byteLength < 128) {
     throw new Error(`ICC profile is too short for a valid 128-byte header (${bytes.byteLength} bytes)`);
   }

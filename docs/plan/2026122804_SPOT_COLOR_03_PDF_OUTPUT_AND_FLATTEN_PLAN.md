@@ -1281,3 +1281,19 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * **적용 내역**: `separationSignature`(3곳) 및 `assertValidAlternateModel`(1곳)에 `!isPlainRecord(...)` 통일 적용해 `deviceNSignature`와 비-plain `alternate` 처리 일관화 (`Object.create`/`Date` 래퍼 `alternate` 거부 단언 추가).
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **74/74 PASS**.
 
+---
+
+## Patch 29 검증/패치 로그 — Separation 캐시 검증·ICC 절단 헤더·임시 경로 방어 (2026-12-30)
+
+* `WU-P29-01` (`F-02`): `assertValidAlternateModel` `isPlainRecord` — Patch 28.1(`bf2e0555`) 선반영 확인.
+* `WU-P29-02` (`F-01`, High): `spot-color-space.ts` — `separationSignature`에 `serializeSignatureNumber` 적용, `assertSeparationCompatible`에 `validateAlternateCmyk`/`validateAlternateLab` 선행 검증 추가 (`P29-T01`~`P29-T06`).
+* `WU-P29-03` (`F-03`): `icc-transform.ts` — `resolveBpcFlag` `options == null` 안전 처리 (`P29-T07`~`P29-T08`).
+* `WU-P29-04` (`F-04`): `icc-transform.ts` — `runMagickBatch` `await getTempDir()`를 `TEMP_FILE_FAILED` `try/catch` 내부로 이동.
+* `WU-P29-05` (`F-09`): `icc-transform.ts` — `transformRgbToLabWithIccSync` 입력 검증을 임시 파일 생성 이전으로 이동 (`P29-T10`~`P29-T11`).
+* `WU-P29-06` (`F-05a`): `icc-profile.ts` — `desc` 부분 절단 Unicode/ScriptCode 헤더 차단 + 픽스처 정합화 (`P29-T12`~`P29-T14`).
+* `WU-P29-07` (`F-05b`): `icc-profile.ts` — `inspectIccProfile`/`hasIccTag`/`getIccProfileId` `Uint8Array` 가드 (`P29-T15`~`P29-T17`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 8개 테스트 파일 **8/8 files (279/279 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+

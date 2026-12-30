@@ -1133,7 +1133,7 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
     for (const [key, entry] of entries) {
       if (FORBIDDEN_SWATCH_KEYS.has(key)) continue;
       if (key === targetName || visited.has(key)) continue;
-      if (typeof entry !== 'object' || entry === null) continue;
+      if (!isPlainObjectRecord(entry)) continue;
       if (isLegacyCmykColor(entry)) continue;
       let depends = false;
       if (entry.kind === 'tint' && entry.parentName === current) {
@@ -1141,8 +1141,7 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
       } else if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
         depends = entry.components.some(
           (component) =>
-            typeof component === 'object' &&
-            component !== null &&
+            isPlainObjectRecord(component) &&
             component.type === 'spot' &&
             component.name === current,
         );
@@ -1411,10 +1410,12 @@ const isSpotEntry = (
     case 'mixed-ink':
       return (
         Array.isArray(entry.components) &&
-        entry.components.some((component) =>
-          component?.type === 'spot' &&
-          typeof component.name === 'string' &&
-          isValidMixedInkSpotComponent(set, component.name),
+        entry.components.some(
+          (component) =>
+            isPlainObjectRecord(component) &&
+            component.type === 'spot' &&
+            typeof component.name === 'string' &&
+            isValidMixedInkSpotComponent(set, component.name),
         )
       );
     case 'tint': {

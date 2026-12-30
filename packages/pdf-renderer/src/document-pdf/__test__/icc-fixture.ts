@@ -17,7 +17,7 @@ import { getIccColorSpaceChannelCount } from '@publix/imaging';
 export const makeMinimalIcc = (deviceClass: string, colorSpace: string): Buffer => {
   const isRgbMatrix = deviceClass === 'mntr' && colorSpace === 'RGB ';
   const tags: Array<{ sig: string; typeSig: string; length: number }> = [
-    { sig: 'desc', typeSig: 'desc', length: 16 },
+    { sig: 'desc', typeSig: 'desc', length: 12 },
     { sig: 'cprt', typeSig: 'text', length: 16 },
     { sig: 'wtpt', typeSig: 'XYZ ', length: 20 },
     ...(isRgbMatrix

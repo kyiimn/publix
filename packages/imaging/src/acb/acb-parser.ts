@@ -326,7 +326,7 @@ const readAcbTrailer = (state: AcbReadState): boolean => {
  * @param bytes - Complete `.acb` file bytes (max 20 MB).
  * @returns Parsed color book with preserved `rawTitle`, spacer entries, `rawCode` bytes and `isSpot`.
  * @throws {AcbError} `INVALID_INPUT`, `FILE_TOO_LARGE`, `INVALID_SIGNATURE`, `UNSUPPORTED_VERSION`,
- *   `TRUNCATED_FILE`, `UNSUPPORTED_COLOR_SPACE`, or `INVALID_TRAILER`.
+ *   `TRUNCATED_FILE`, `INVALID_BOOK_FIELD`, `UNSUPPORTED_COLOR_SPACE`, or `INVALID_TRAILER`.
  *
  * @example
  * ```ts

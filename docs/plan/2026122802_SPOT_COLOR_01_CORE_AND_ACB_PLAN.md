@@ -1222,3 +1222,29 @@ pnpm --dir packages/pdf-renderer test
   * `[Low]` `spot-color-space.ts` — `separationSignature`(3곳) 및 `assertValidAlternateModel`(1곳)의 `typeof/null/Array` 검사를 `!isPlainRecord(...)`로 통일해 `deviceNSignature`와 캐시 시그니처·런타임 검증 비대칭 해소 (`spot-color-space.test.ts`에 `Object.create`/`Date` 래퍼 `alternate` 거부 단언 추가).
   * `[Nit]` `color-swatch.ts` — `isPlainObjectRecord`를 `isLegacyCmykColor` JSDoc 위로 이동해 IDE 호버 문서 연결 복구.
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **74/74 PASS**; `@publix/core` `tsc --noEmit` **PASS**, `color-swatch.test.ts` **26/26 PASS**.
+
+---
+
+## Patch 29 검증/패치 로그 — Core · Imaging · ACB 확정 결함 (F-01 ~ F-09, 2026-12-30)
+
+* **기준 커밋**: `publix` `bf2e0555` (`packages/layout-element` 서브모듈 `9ff187e`, 변경 없음)
+* **대상**: `packages/imaging/src/pdf/spot-color-space.ts` (+ `.test.ts`), `packages/imaging/src/color/icc-transform.ts` (+ `.test.ts`), `packages/imaging/src/color/icc-profile.ts` (+ `.test.ts`), `packages/imaging/src/acb/acb-parser.ts`, `packages/core/src/lib/color-swatch-graph.ts` (+ `.test.ts`), `packages/pdf-renderer/src/document-pdf/__test__/icc-fixture.ts`
+
+### 적용 내역 (`WU-P29-01` ~ `WU-P29-11`)
+* `WU-P29-01` (`F-02`): `assertValidAlternateModel` `isPlainRecord` 적용 — Patch 28.1(`bf2e0555`)에서 선반영 완료 확인.
+* `WU-P29-02` (`F-01`, High): `spot-color-space.ts` — `serializeSignatureNumber`를 `isPlainRecord` 직후로 이동, `separationSignature`에서 비-숫자/비-유한 채널을 `serializeSignatureNumber`로 직렬화, `assertSeparationCompatible`에 `validateAlternateCmyk`/`validateAlternateLab` 선행 검증 추가 (`P29-T01`~`P29-T06`).
+* `WU-P29-03` (`F-03`): `icc-transform.ts` — `resolveBpcFlag`에서 `options == null` 안전 처리(`{ blackPointCompensation: null }`은 계속 `INVALID_INPUT`, `P29-T07`~`P29-T08`).
+* `WU-P29-04` (`F-04`): `icc-transform.ts` — `runMagickBatch`의 `await getTempDir()`를 `TEMP_FILE_FAILED` `try/catch` 내부로 이동.
+* `WU-P29-05` (`F-09`): `icc-transform.ts` — `transformRgbToLabWithIccSync`에서 `rgb`/`grayValue` 검증 및 `input` 버퍼 조립을 `mkdtempSync`/`writeFileSync` 이전으로 이동 (`P29-T10`~`P29-T11`).
+* `WU-P29-06` (`F-05a`): `icc-profile.ts` — `desc` 태그 ASCII 이후 부분 절단된 Unicode(1–7B)/ScriptCode(1–2B) 헤더 차단. 합성 픽스처 2곳(`icc-profile.test.ts` `defaultTagLength`/L688, `icc-fixture.ts` L20) `desc` 길이를 `12`로 정합화 (`P29-T12`~`P29-T14`).
+* `WU-P29-07` (`F-05b`): `icc-profile.ts` — `inspectIccProfile`, `hasIccTag`, `getIccProfileId` 진입부에 `instanceof Uint8Array`(및 `typeof tag === 'string'`) 가드 추가 (`P29-T15`~`P29-T17`).
+* `WU-P29-08` (`F-06`): `color-swatch-graph.ts` — `collectSwatchDependents`·`isSpotEntry`에 `isPlainObjectRecord` 통일 적용 (`P29-T18`~`P29-T19`).
+* `WU-P29-09` (`F-07`): `color-swatch.ts` `isLegacyCmykColor` JSDoc 정렬 — Patch 28.1(`bf2e0555`)에서 선반영 완료 확인.
+* `WU-P29-10` (`F-08`): `acb-parser.ts` — `parseAcb` JSDoc `@throws`에 `INVALID_BOOK_FIELD` 추가.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (154/154 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 8개 테스트 파일(`icc-profile`, `icc-transform`, `icc-transform-rgb-args`, `icc-transform-rgb-lab`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **8/8 files (279/279 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+* `@publix/dtp-dto`: `tsc --noEmit` **PASS**.
+* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적.

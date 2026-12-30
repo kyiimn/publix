@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -845,5 +846,50 @@ describe('blackPointCompensation propagation and cache keys', () => {
     });
     expect(rEmpty).toEqual(rDefault);
     expect(rUndef).toEqual(rDefault);
+  });
+
+  it('handles options=null safely and validates rgb/grayValue before creating temp dirs (P29-T07, T08, T10, T11)', async () => {
+    const srgb = getStandardSrgbIccProfile();
+    // P29-T07: null options on async transforms do not throw raw TypeError
+    await expect(
+      transformLabToCmykWithIcc([], ISOCOATED_ICC, null as unknown as Parameters<typeof transformLabToCmykWithIcc>[2]),
+    ).resolves.toEqual([]);
+    await expect(
+      transformCmykToLabWithIcc([], ISOCOATED_ICC, null as unknown as Parameters<typeof transformCmykToLabWithIcc>[2]),
+    ).resolves.toEqual([]);
+
+    // P29-T08: null options on sync transform do not throw raw TypeError
+    const lab = transformRgbToLabWithIccSync({ r: 255, g: 0, b: 0 }, srgb, undefined, null as unknown as undefined);
+    expect(Number.isFinite(lab.l)).toBe(true);
+
+    // P29-T10 / T11: invalid rgb/grayValue fails with INVALID_INPUT before creating temp dir even when PUBLIX_TEMP_DIR is nonexistent
+    const prevTempDir = process.env.PUBLIX_TEMP_DIR;
+    process.env.PUBLIX_TEMP_DIR = '/nonexistent-publix-temp-dir-p29';
+    try {
+      let rgbErr: unknown;
+      try {
+        transformRgbToLabWithIccSync({ r: 300, g: 0, b: 0 }, srgb);
+      } catch (err) {
+        rgbErr = err;
+      }
+      expect(rgbErr).toBeInstanceOf(IccTransformError);
+      expect((rgbErr as IccTransformError).code).toBe('INVALID_INPUT');
+
+      const grayBytes = new Uint8Array(readFileSync(GRAY_ICC));
+      let grayErr: unknown;
+      try {
+        transformRgbToLabWithIccSync({ r: 0, g: 0, b: 0 }, grayBytes, Number.NaN);
+      } catch (err) {
+        grayErr = err;
+      }
+      expect(grayErr).toBeInstanceOf(IccTransformError);
+      expect((grayErr as IccTransformError).code).toBe('INVALID_INPUT');
+    } finally {
+      if (prevTempDir === undefined) {
+        delete process.env.PUBLIX_TEMP_DIR;
+      } else {
+        process.env.PUBLIX_TEMP_DIR = prevTempDir;
+      }
+    }
   });
 });

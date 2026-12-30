@@ -48,6 +48,7 @@ const buildSyntheticIcc = (options: {
   const align4 = (n: number): number => (n + 3) & ~3;
   const defaultTagLength = (sig: string, typeSig: string): number => {
     if (typeSig === 'XYZ ') return 20;
+    if (typeSig === 'desc') return 12;
     if (typeSig === 'mft1') {
       const inCh = sig.startsWith('B2A') ? pcsCh : dataCh;
       const outCh = sig.startsWith('B2A') ? dataCh : pcsCh;
@@ -685,7 +686,7 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
       colorSpace: 'CMYK',
       pcs: 'CMYK',
       tags: [
-        { sig: 'desc', typeSig: 'desc', payloadLength: 16 },
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
@@ -1439,5 +1440,73 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     // desc scriptCount exceeding remaining bytes -> throw
     badScript[bsOff + 22 + 2] = 20; // 22 + 3 + 20 = 45 > 32
     expect(() => inspectIccProfile(badScript)).toThrow(/\(desc\) scriptCount \(20\) exceeds tag length/);
+  });
+
+  it('rejects truncated desc Unicode/ScriptCode headers and guards non-Uint8Array inputs (P29-T12..T17)', () => {
+    // P29-T12: truncated Unicode header (asciiCount=4 -> unicodeOffset=16, payloadLength=20 -> 4 trailing bytes)
+    const truncUnicode = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 20 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const tuView = new DataView(truncUnicode.buffer);
+    const tuIdx = findTagRecordIndex(truncUnicode, 'desc');
+    const tuOff = tuView.getUint32(128 + 4 + tuIdx * 12 + 4, false);
+    tuView.setUint32(tuOff + 8, 4, false);
+    expect(() => inspectIccProfile(truncUnicode)).toThrow(/truncated Unicode header/);
+
+    // P29-T13: truncated ScriptCode header (asciiCount=2, unicodeCount=0 -> scriptOffset=22, payloadLength=24 -> 2 trailing bytes)
+    const truncScript = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 24 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const tsView = new DataView(truncScript.buffer);
+    const tsIdx = findTagRecordIndex(truncScript, 'desc');
+    const tsOff = tsView.getUint32(128 + 4 + tsIdx * 12 + 4, false);
+    tsView.setUint32(tsOff + 8, 2, false);
+    tsView.setUint32(tsOff + 14 + 4, 0, false);
+    expect(() => inspectIccProfile(truncScript)).toThrow(/truncated ScriptCode header/);
+
+    // P29-T14: minimal ASCII-only desc (asciiCount=0, payloadLength=12) passes
+    const minDesc = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(minDesc)).not.toThrow();
+
+    // P29-T15: hasIccTag returns false without throwing for non-Uint8Array/non-string inputs
+    expect(hasIccTag(null as never, 'A2B1')).toBe(false);
+    expect(hasIccTag(undefined as never, 'A2B1')).toBe(false);
+    expect(hasIccTag({} as never, 'A2B1')).toBe(false);
+    expect(hasIccTag(minDesc, null as never)).toBe(false);
+    expect(hasIccTag(minDesc, 123 as never)).toBe(false);
+
+    // P29-T16: inspectIccProfile throws structured Error for non-Uint8Array
+    expect(() => inspectIccProfile(null as never)).toThrow('ICC profile input must be a Uint8Array');
+    expect(() => inspectIccProfile('abc' as never)).toThrow('ICC profile input must be a Uint8Array');
+
+    // P29-T17: getIccProfileId throws structured Error for non-Uint8Array
+    expect(() => getIccProfileId(null as never)).toThrow('ICC profile input must be a Uint8Array');
+    expect(() => getIccProfileId({} as never)).toThrow('ICC profile input must be a Uint8Array');
   });
 });

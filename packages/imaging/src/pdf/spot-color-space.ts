@@ -223,6 +223,9 @@ const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
   return proto === Object.prototype || proto === null;
 };
 
+const serializeSignatureNumber = (v: unknown): number | string =>
+  typeof v === 'number' && Number.isFinite(v) ? v : `__invalid__:${String(v)}`;
+
 /**
  * Encodes a UTF-8 string or validated UTF-8 bytes as a raw PDF name token
  * (PDF 1.7 §7.3.5) **without** the leading `/`. Printable ASCII bytes
@@ -401,13 +404,20 @@ const separationSignature = (
     if (!isPlainRecord(alt.cmyk)) {
       return `cmyk(__invalid__:${String(alt.cmyk)})`;
     }
-    return `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`;
+    const c = serializeSignatureNumber(alt.cmyk.c);
+    const m = serializeSignatureNumber(alt.cmyk.m);
+    const y = serializeSignatureNumber(alt.cmyk.y);
+    const k = serializeSignatureNumber(alt.cmyk.k);
+    return `cmyk(${c},${m},${y},${k})`;
   }
   if (alt.model === 'lab') {
     if (!isPlainRecord(alt.lab)) {
       return `lab(__invalid__:${String(alt.lab)})`;
     }
-    return `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
+    const l = serializeSignatureNumber(alt.lab.l);
+    const a = serializeSignatureNumber(alt.lab.a);
+    const b = serializeSignatureNumber(alt.lab.b);
+    return `lab(${l},${a},${b})`;
   }
   return `__unsupported_model__:${String((alt as { model?: unknown }).model)}`;
 };
@@ -607,9 +617,6 @@ const isValidLabTuple = (lab: unknown): boolean => {
     typeof rec.b === 'number' && Number.isFinite(rec.b) && rec.b >= -128 && rec.b <= 127
   );
 };
-
-const serializeSignatureNumber = (v: unknown): number | string =>
-  typeof v === 'number' && Number.isFinite(v) ? v : `__invalid__:${String(v)}`;
 
 /**
  * Canonical CMYK tuple independent of object property insertion order.
@@ -822,6 +829,11 @@ export const createPdfColorSpaceFactory = (
     validateSpotColorantName(def.spotName, 'Separation');
     validateSpotMetadata(def.solidity, def.inkType, `Separation "${def.spotName}"`);
     assertValidAlternateModel(def.alternate, `Separation "${def.spotName}"`, profile);
+    if (def.alternate.model === 'cmyk') {
+      validateAlternateCmyk(def.alternate.cmyk, `Separation "${def.spotName}"`);
+    } else {
+      validateAlternateLab(def.alternate.lab, `Separation "${def.spotName}"`);
+    }
     const signature = separationSignature(def, profile);
     const existing = separations.get(def.spotName);
     if (existing !== undefined && existing.signature !== signature) {

@@ -1275,4 +1275,31 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     };
     expect(issueCodes(mutatedReg)).toContain('system-swatch-mutation');
   });
+
+  it('uses isPlainObjectRecord in collectSwatchDependents and isSpotSwatch (P29-T18, P29-T19)', () => {
+    const spotA = makeSpotBase('SpotA');
+    const nullProtoComp = Object.assign(Object.create(null), { name: 'SpotA', type: 'spot', tint: 50 });
+    const set: CMYKColorSet = {
+      SpotA: spotA,
+      DateTint: Object.assign(new Date(), { kind: 'tint', parentName: 'SpotA', tint: 50 }) as unknown as ColorSwatchEntry,
+      DateMix: {
+        kind: 'mixed-ink',
+        components: [Object.assign(new Date(), { name: 'SpotA', type: 'spot', tint: 50 }) as never],
+      },
+      NullProtoMix: Object.assign(Object.create(null), {
+        kind: 'mixed-ink',
+        components: [nullProtoComp],
+      }) as unknown as ColorSwatchEntry,
+    };
+
+    // P29-T18: collectSwatchDependents ignores Date wrappers, keeps null-prototype mixed-ink
+    const deps = collectSwatchDependents('SpotA', set);
+    expect(deps).not.toContain('DateTint');
+    expect(deps).not.toContain('DateMix');
+    expect(deps).toContain('NullProtoMix');
+
+    // P29-T19: isSpotSwatch rejects Date component, accepts null-prototype component
+    expect(isSpotSwatch('DateMix', set)).toBe(false);
+    expect(isSpotSwatch('NullProtoMix', set)).toBe(true);
+  });
 });

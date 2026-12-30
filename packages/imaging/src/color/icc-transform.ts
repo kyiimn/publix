@@ -255,7 +255,7 @@ const resolveBpcFlag = (
   options: IccTransformOptions | undefined,
   profilePath: string,
 ): boolean => {
-  if (options === undefined || options.blackPointCompensation === undefined) {
+  if (options == null || options.blackPointCompensation === undefined) {
     return true;
   }
   if (typeof options.blackPointCompensation !== 'boolean') {
@@ -790,7 +790,15 @@ const runMagickBatch = async (
   sideProfileBytes: Uint8Array = LAB_IDENTITY_ICC_PROFILE,
   inputExtension = '.raw',
 ): Promise<Buffer> => {
-  const tempDir = await getTempDir();
+  let tempDir: string;
+  try {
+    tempDir = await getTempDir();
+  } catch (error) {
+    throw new IccTransformError(
+      `Failed to resolve temporary directory for ICC transform: ${errorMessage(error)}`,
+      { code: 'TEMP_FILE_FAILED', profilePath, cause: error },
+    );
+  }
   const id = randomUUID();
   const rawPath = path.join(tempDir, `publix-icc-${id}${inputExtension}`);
   const labProfilePath = path.join(tempDir, `publix-lab-${id}.icc`);
@@ -1735,6 +1743,47 @@ export const transformRgbToLabWithIccSync = (
   // Resolve intent and BPC before creating temp dirs or spawning ImageMagick (W4-L4).
   const { magickIntent } = resolveIntent(options, '<embedded>');
   const useBpc = resolveBpcFlag(options, '<embedded>');
+  const useGray = isGrayProfile;
+  let input: Buffer;
+  if (useGray) {
+    if (grayValue === undefined || !Number.isFinite(grayValue)) {
+      throw new IccTransformError('GRAY ICC profile requires a finite explicit grayValue', {
+        code: 'INVALID_INPUT',
+        profilePath: '<embedded>',
+      });
+    }
+    if (grayValue < 0 || grayValue > 255) {
+      throw new IccTransformError('GRAY ICC input grayValue must be in range 0–255', {
+        code: 'INVALID_INPUT',
+        profilePath: '<embedded>',
+      });
+    }
+    input = Buffer.from([Math.round(grayValue)]);
+  } else {
+    if (typeof rgb !== 'object' || rgb === null) {
+      throw new IccTransformError('RGB input must be a non-null object', {
+        code: 'INVALID_INPUT',
+        profilePath: '<embedded>',
+      });
+    }
+    if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
+      throw new IccTransformError('RGB input channels must be finite', {
+        code: 'INVALID_INPUT',
+        profilePath: '<embedded>',
+      });
+    }
+    if (rgb.r < 0 || rgb.r > 255 || rgb.g < 0 || rgb.g > 255 || rgb.b < 0 || rgb.b > 255) {
+      throw new IccTransformError('RGB input channels must be in range 0–255', {
+        code: 'INVALID_INPUT',
+        profilePath: '<embedded>',
+      });
+    }
+    input = Buffer.from([
+      Math.round(rgb.r),
+      Math.round(rgb.g),
+      Math.round(rgb.b),
+    ]);
+  }
   let dir: string;
   try {
     dir = mkdtempSync(path.join(getTempDirSync(), 'publix-spot-icc-'));
@@ -1755,47 +1804,6 @@ export const transformRgbToLabWithIccSync = (
         `Failed to write temporary ICC files: ${errorMessage(error)}`,
         { code: 'TEMP_FILE_FAILED', profilePath: '<embedded>', cause: error },
       );
-    }
-    const useGray = isGrayProfile;
-    let input: Buffer;
-    if (useGray) {
-      if (grayValue === undefined || !Number.isFinite(grayValue)) {
-        throw new IccTransformError('GRAY ICC profile requires a finite explicit grayValue', {
-          code: 'INVALID_INPUT',
-          profilePath: '<embedded>',
-        });
-      }
-      if (grayValue < 0 || grayValue > 255) {
-        throw new IccTransformError('GRAY ICC input grayValue must be in range 0–255', {
-          code: 'INVALID_INPUT',
-          profilePath: '<embedded>',
-        });
-      }
-      input = Buffer.from([Math.round(grayValue)]);
-    } else {
-      if (typeof rgb !== 'object' || rgb === null) {
-        throw new IccTransformError('RGB input must be a non-null object', {
-          code: 'INVALID_INPUT',
-          profilePath: '<embedded>',
-        });
-      }
-      if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
-        throw new IccTransformError('RGB input channels must be finite', {
-          code: 'INVALID_INPUT',
-          profilePath: '<embedded>',
-        });
-      }
-      if (rgb.r < 0 || rgb.r > 255 || rgb.g < 0 || rgb.g > 255 || rgb.b < 0 || rgb.b > 255) {
-        throw new IccTransformError('RGB input channels must be in range 0–255', {
-          code: 'INVALID_INPUT',
-          profilePath: '<embedded>',
-        });
-      }
-      input = Buffer.from([
-        Math.round(rgb.r),
-        Math.round(rgb.g),
-        Math.round(rgb.b),
-      ]);
     }
     const transportConfig = getLabTransportConfigSync('<embedded>');
     const args = [

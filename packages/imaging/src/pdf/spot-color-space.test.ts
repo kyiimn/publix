@@ -1903,4 +1903,78 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     });
     expect(() => factory.getDeviceNArray({ colorants: [nullProtoColorant] })).not.toThrow();
   });
+
+  it('prevents /Separation cache-hit bypass for string/array/non-plain CMYK and Lab alternates (P29-T01..T06)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    const validLab = { l: 50, a: 0, b: 0 };
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+
+    // P29-T01 / T02: non-plain alternate wrapper rejected on first call
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'SpotWrapDate',
+        alternate: Object.assign(new Date(), { model: 'cmyk', cmyk: validCmyk }) as never,
+      }),
+    ).toThrow(/alternate must be a non-null object/);
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [{
+          name: 'SpotWrapProto',
+          type: 'spot',
+          alternate: Object.create({ model: 'cmyk', cmyk: validCmyk }) as never,
+        }],
+      }),
+    ).toThrow(/alternate must be a non-null object/);
+
+    // P29-T03 / T04 / T06: valid Separation cached; string/array/non-plain cmyk must throw without polluting cache
+    const refCmyk = factory.getSeparationRef({
+      spotName: 'SpotCachedCmyk',
+      alternate: { model: 'cmyk', cmyk: validCmyk },
+      solidity: 0.6,
+    });
+    for (const badCmyk of [
+      { c: '0', m: '255', y: '0', k: '0' },
+      { c: [0], m: [255], y: [0], k: [0] },
+      Object.create(validCmyk),
+      Object.assign(new Date(), validCmyk),
+    ]) {
+      expect(() =>
+        factory.getSeparationRef({
+          spotName: 'SpotCachedCmyk',
+          alternate: { model: 'cmyk', cmyk: badCmyk as never },
+        }),
+      ).toThrow(Error);
+    }
+    expect(
+      factory.getSeparationRef({
+        spotName: 'SpotCachedCmyk',
+        alternate: { model: 'cmyk', cmyk: validCmyk },
+        solidity: 0.6,
+      }),
+    ).toBe(refCmyk);
+
+    // P29-T05: valid Lab cached; string/non-plain lab must throw
+    const refLab = factory.getSeparationRef({
+      spotName: 'SpotCachedLab',
+      alternate: { model: 'lab', lab: validLab },
+    });
+    for (const badLab of [
+      { l: '50', a: '0', b: '0' },
+      Object.create(validLab),
+    ]) {
+      expect(() =>
+        factory.getSeparationRef({
+          spotName: 'SpotCachedLab',
+          alternate: { model: 'lab', lab: badLab as never },
+        }),
+      ).toThrow(Error);
+    }
+    expect(
+      factory.getSeparationRef({
+        spotName: 'SpotCachedLab',
+        alternate: { model: 'lab', lab: validLab },
+      }),
+    ).toBe(refLab);
+  });
 });

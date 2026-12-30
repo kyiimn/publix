@@ -895,3 +895,10 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
   * `src/engine/color-resolver.ts`: `isPlainObjectRecord`(`Object.prototype || null`) 도입 및 `isLegacyCmykColor`/`sanitizeSwatchForSerialization`/`pickAllowedPlainObject`/`hasValidCmyk`/`mixed-ink` `comp` 적용; `mixed-ink` `components` 1–16 및 `comp.name` `isValidIdentifierString` 검증 동기화.
 * **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P28-T13` 포함) **9/9 PASS**.
+
+---
+
+## Patch 29 검증/패치 로그 (2026-12-30)
+
+* **서브모듈 상태**: Patch 29(`WU-P29-01` ~ `WU-P29-11`)는 `publix` 메인 저장소(`@publix/core`, `@publix/imaging`, `@publix/pdf-renderer`)에만 한정되므로 `packages/layout-element` (`9ff187e`) 수정·리빌드 불필요.
+* 교차 패키지 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **9/9 PASS**.
