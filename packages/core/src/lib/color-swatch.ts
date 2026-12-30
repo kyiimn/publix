@@ -390,9 +390,10 @@ export const hasOnlyAllowedLegacyKeys = (
   if (resolvedKind !== undefined) {
     return false;
   }
-  for (const key of Object.keys(record)) {
+  for (const key of Object.getOwnPropertyNames(record)) {
     if (key === 'kind') continue;
     if (!ALLOWED_LEGACY_CMYK_KEYS.has(key)) return false;
+    if (!Object.prototype.propertyIsEnumerable.call(record, key)) return false;
   }
   return true;
 };
@@ -683,9 +684,10 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     if (!Array.isArray(components)) {
       throw new RangeError('Mixed-ink swatch components must be an array');
     }
-    if (components.length === 0 || components.length > MAX_DEVICEN_CHANNELS) {
+    const componentCount = components.length;
+    if (componentCount === 0 || componentCount > MAX_DEVICEN_CHANNELS) {
       throw new RangeError(
-        `Mixed-ink swatch components must contain 1–${MAX_DEVICEN_CHANNELS} entries (got ${components.length})`,
+        `Mixed-ink swatch components must contain 1–${MAX_DEVICEN_CHANNELS} entries (got ${componentCount})`,
       );
     }
     if (groupId !== undefined && !isValidIdentifierString(groupId)) {
@@ -698,8 +700,8 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
     }
     const seenNames = new Set<string>();
     let hasSpotComponent = false;
-    const sanitizedComponents: MixedInkComponent[] = Array.from({ length: components.length }, (_, i) => {
-      if (!(i in components)) {
+    const sanitizedComponents: MixedInkComponent[] = Array.from({ length: componentCount }, (_, i) => {
+      if (!Object.prototype.hasOwnProperty.call(components, i)) {
         throw new RangeError(`Mixed-ink component at index ${i} is missing (sparse array)`);
       }
       const comp: unknown = components[i];

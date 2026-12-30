@@ -2182,4 +2182,13 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       }),
     ).toThrow(/Conflicting \/Solidities value for "Cyan"/);
   });
+
+  it('rejects non-string/Uint8Array inputs and oversized byte arrays in encodePdfSpotName (P47 / WU-P47-12)', () => {
+    expect(() => encodePdfSpotName(null as unknown as string)).toThrow(TypeError);
+    expect(() => encodePdfSpotName(123 as unknown as string)).toThrow(TypeError);
+    expect(() => encodePdfSpotName(new Uint8Array(1024 * 1024).fill(0xff))).toThrow(
+      /127-byte internal length limit/,
+    );
+    expect(() => encodePdfSpotName('a'.repeat(128))).toThrow(/127-byte internal length limit/);
+  });
 });

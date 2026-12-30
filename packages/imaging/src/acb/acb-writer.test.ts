@@ -993,4 +993,29 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       'INVALID_BOOK_FIELD',
     );
   });
+
+  it('rejects non-boolean isSpacer in resolveEntryName (P47 / WU-P47-14)', () => {
+    expect(() =>
+      serializeAcb({
+        version: 1,
+        bookId: 9048,
+        title: 'Valid',
+        prefix: '',
+        suffix: '',
+        description: '',
+        pageSize: 1,
+        pageSelectorOffset: 0,
+        colorSpace: 'RGB',
+        isSpot: true,
+        entries: [
+          {
+            name: 'Spot',
+            code: 'S1',
+            isSpacer: 1 as unknown as boolean,
+            channels: { r: 1, g: 2, b: 3 },
+          },
+        ],
+      }),
+    ).toThrow(/boolean/);
+  });
 });

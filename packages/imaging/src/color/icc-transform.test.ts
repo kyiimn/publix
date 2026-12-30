@@ -1249,4 +1249,86 @@ describe('blackPointCompensation propagation and cache keys', () => {
     const config: LabTransportConfig = { mode: 'hdri-float', chromaOffset: 0.5 };
     expect(() => encodeLabInput(sparseLab, config)).toThrow(IccTransformError);
   });
+
+  it('snapshots blackPointCompensation, planes, and rgb channels exactly once (P47 / WU-P47-06..08)', async () => {
+    let bpcReads = 0;
+    await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC, {
+      get blackPointCompensation() {
+        bpcReads += 1;
+        return bpcReads === 1 ? true : ('bad' as unknown as boolean);
+      },
+    });
+    expect(bpcReads).toBe(1);
+
+    let rPlaneReads = 0;
+    let gPlaneReads = 0;
+    let bPlaneReads = 0;
+    await transformRgbPlanesToCmykWithIcc(
+      {
+        get r() {
+          rPlaneReads += 1;
+          return new Uint8Array([128]);
+        },
+        get g() {
+          gPlaneReads += 1;
+          return new Uint8Array([64]);
+        },
+        get b() {
+          bPlaneReads += 1;
+          return new Uint8Array([32]);
+        },
+      },
+      1,
+      1,
+      ISOCOATED_ICC,
+    );
+    expect({ rPlaneReads, gPlaneReads, bPlaneReads }).toEqual({
+      rPlaneReads: 1,
+      gPlaneReads: 1,
+      bPlaneReads: 1,
+    });
+
+    let lPlaneReads = 0;
+    let aPlaneReads = 0;
+    let bLabPlaneReads = 0;
+    await transformLabPlanesToCmykWithIcc(
+      {
+        get l() {
+          lPlaneReads += 1;
+          return new Uint8Array([128]);
+        },
+        get a() {
+          aPlaneReads += 1;
+          return new Uint8Array([128]);
+        },
+        get b() {
+          bLabPlaneReads += 1;
+          return new Uint8Array([128]);
+        },
+      },
+      1,
+      1,
+      ISOCOATED_ICC,
+    );
+    expect({ lPlaneReads, aPlaneReads, bLabPlaneReads }).toEqual({
+      lPlaneReads: 1,
+      aPlaneReads: 1,
+      bLabPlaneReads: 1,
+    });
+
+    let rgbRReads = 0;
+    const lab = transformRgbToLabWithIccSync(
+      {
+        get r() {
+          rgbRReads += 1;
+          return rgbRReads === 1 ? 0 : 999;
+        },
+        g: 0,
+        b: 0,
+      },
+      getStandardSrgbIccProfile(),
+    );
+    expect(rgbRReads).toBe(1);
+    expect(Number.isFinite(lab.l)).toBe(true);
+  });
 });

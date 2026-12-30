@@ -1631,3 +1631,39 @@ pnpm --dir packages/pdf-renderer test
 * **검증 결과**:
   * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (190/190 tests) PASS**.
   * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **40/40 files (719 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 47 검증/패치 로그 — 횡적 스윕(SSOT `isCustomSpotBase`, 단일 스냅샷, 희소/비열거형 가드, UTF-16BE/ASCII 무결성, 위협 모델 명문화) (2026-12-30)
+
+* **기준**: 메인 `11179cda` (Patch 46 + 희소 배열 후속 패치 완료) / 서브모듈 `packages/layout-element` `5afb4b9` (변경 없음)
+* **작업 단위 (`WU-P47-01` ~ `WU-P47-15`)**:
+  * `WU-P47-01` (`M-04`, `L-03`): `packages/core/src/lib/color-swatch-graph.ts` — `isCustomSpotBase` 공통 헬퍼 도입으로 `validateBaseSwatch`, `validateSwatchGraph`, `isValidMixedInkSpotComponent`, `isSpotEntry`(`base`/`tint`) 5곳의 `systemRole === undefined` 판정 통일.
+  * `WU-P47-02` (`L-01`): `packages/core/src/lib/color-swatch.ts` — `mixed-ink` 분기 `components.length` 단일 스냅샷(`componentCount`) 및 `Object.prototype.hasOwnProperty.call` 전환.
+  * `WU-P47-03` (`L-02`): `packages/core/src/lib/color-swatch.ts` — `hasOnlyAllowedLegacyKeys`에서 `Object.getOwnPropertyNames` 및 `propertyIsEnumerable` 검사로 비열거형 own key/`extra` 차단.
+  * `WU-P47-04` (`L-04`): `packages/core/src/lib/color-swatch-graph.ts` — `isSpotEntry`(`base`/`mixed-ink`/`tint`) 및 `collectSwatchDependents` 단일 패스 스냅샷 + `hasOwnProperty` 전환.
+  * `WU-P47-05` (스윕 추가): `packages/core/src/lib/color-swatch-graph.ts` — `snapshotEntryRecord`(`components` 구멍 보존 인덱스 루프) 및 `validateMixedInkGroups`(`rawInkCount` 단일 스냅샷 + `Array.from` 인덱스 순회).
+  * `WU-P47-06` (`M-02`): `packages/imaging/src/color/icc-transform.ts` — `resolveBpcFlag`의 `options.blackPointCompensation` 단일 스냅샷.
+  * `WU-P47-07` (`M-01`): `packages/imaging/src/color/icc-transform.ts` — `transformRgbPlanesToCmykWithIcc` & `transformLabPlanesToCmykWithIcc` `planes` 채널 로컬 스냅샷(`planeR/G/B`, `planeL/A/B`).
+  * `WU-P47-08` (`L-05`): `packages/imaging/src/color/icc-transform.ts` — `transformRgbToLabWithIccSync` `rgb.r/g/b` 단일 스냅샷.
+  * `WU-P47-09` (스윕 추가): `packages/imaging/src/color/icc-transform.ts` — `encodeCmykInput` 희소 배열 안전 인덱스 루프 및 `snapshotAndValidateLab` JSDoc `@returns` 정정.
+  * `WU-P47-10` (`M-03`): `packages/imaging/src/color/icc-profile.ts` — `assertValidUtf16BeRange` 도입으로 `mluc` 및 v2 `desc` Unicode UTF-16BE 고립 서로게이트 차단.
+  * `WU-P47-11` (`L-06`): `packages/imaging/src/color/icc-profile.ts` — 최상위 `mluc` `maxEnd` 잔여 가비지 차단, `desc` ScriptCode 잔여 가비지 차단(실물 `WAN-IFRAnewspaper26v5.icc`의 1~3B `0x00` 패딩 허용), `desc`/`text` 7-bit ASCII(`<= 0x7f`) 엄격 검증. 합성 `mluc` 픽스처(`P32`/`P37`/`P47`) 길이·4B 정렬 정합.
+  * `WU-P47-12` (`L-07`, `L-08`): `packages/imaging/src/pdf/spot-color-space.ts` — `encodePdfSpotName` 런타임 `Uint8Array` 타입 가드(`TypeError`) 및 디코딩 전 `MAX_PDF_NAME_BYTES` 사전 차단.
+  * `WU-P47-13` (`L-09`): `packages/imaging/src/acb/acb-writer.ts` — `encodeColorCode` `rawCode` 선 복사(`rawCopy`) 후 검증으로 TOCTOU 차단.
+  * `WU-P47-14` (`L-10`): `packages/imaging/src/acb/acb-writer.ts` — `resolveEntryName` `isSpacer` boolean 타입 검증 및 `serializeAcb` `Object.prototype.hasOwnProperty.call` 전환.
+  * `WU-P47-15` (문서 마감): 아래 **위협 모델 / 비대상(Non-Goals)** 명문화 완료.
+* **검증 결과**:
+  * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (192/192 tests) PASS**.
+  * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 5개 테스트 파일(`icc-profile`, `acb-writer`, `acb-parser`, `spot-color-space`, `icc-transform`) **5/5 files (268/268 tests) PASS** (ImageMagick 7 CLI 통합 테스트 포함).
+
+### 위협 모델(Threat Model) 및 비대상(Non-Goals)
+
+* **검증 대상 (In-Scope)**:
+  * 외부 바이너리(`.acb`, `.icc`), JSON 역직렬화 데이터, 공개 API 경계의 비정상·경계값 입력
+  * `await` 경계 및 다중 참조 경로의 가변 입력 단일 패스 스냅샷/방어적 복사
+  * PDF/X-1a·PDF/X-4·ICC.1·ACB 포맷 규격 위반 차단
+* **비대상 (Non-Goals / 범위 외)**:
+  * 신뢰된 동일 프로세스 내 `Array.prototype`/`Object.prototype` 글로벌 오염 방어
+  * 의도적 악성 `Proxy` 트랩에 대한 무한 방어
+  * 멀티스레드 `SharedArrayBuffer` 적대적 동시 변조에 대한 추가 방어(현재 적용된 기본 스냅샷·복사 수준으로 종결)

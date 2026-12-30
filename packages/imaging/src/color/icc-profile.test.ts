@@ -1940,7 +1940,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         versionMajor: 4,
         versionMinor: 0,
         tags: [
-          { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
+          { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
           { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'kTRC', typeSig: 'curv' },
@@ -1958,7 +1958,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       v.setUint32(cOff + 8, 1, false);
       v.setUint32(cOff + 12, 12, false);
       v.setUint32(cOff + 16, 0x656e5553, false);
-      v.setUint32(cOff + 20, 2, false);
+      v.setUint32(cOff + 20, 4, false);
       v.setUint32(cOff + 24, 28, false);
       return buf;
     };
@@ -2193,7 +2193,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       v.setUint32(cOff + 8, 1, false);
       v.setUint32(cOff + 12, 12, false);
       v.setUint32(cOff + 16, 0x656e5553, false);
-      v.setUint32(cOff + 20, 2, false);
+      v.setUint32(cOff + 20, 4, false);
       v.setUint32(cOff + 24, 28, false);
       return buf;
     };
@@ -2224,10 +2224,14 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     ).toThrow(/overlaps record table/);
     expect(() =>
       inspectIccProfile(
-        makeV4Mluc([
-          { locale: 0x656e5553, len: 8, off: 40 },
-          { locale: 0x656e4742, len: 8, off: 40 },
-        ]),
+        makeV4Mluc(
+          [
+            { locale: 0x656e5553, len: 8, off: 40 },
+            { locale: 0x656e4742, len: 8, off: 40 },
+          ],
+          12,
+          48,
+        ),
       ),
     ).not.toThrow();
 
@@ -3028,5 +3032,82 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     const wtptOff = poDv.getUint32(128 + 4 + wtptIdx * 12 + 4, false);
     poDv.setUint32(128 + 4 + rTrcIdx * 12 + 4, wtptOff + 4, false);
     expect(hasIccTag(partialOverlap, 'rTRC')).toBe(false);
+  });
+
+  it('rejects lone UTF-16BE surrogates, non-ASCII text/desc, and unexpected mluc trailing bytes (P47 / WU-P47-10, WU-P47-11)', () => {
+    // 1. mluc with lone UTF-16BE high surrogate (0xD800) rejected; valid pair passes
+    const buildMlucIcc = (codeUnits: number[], extraTrailing = 0): Uint8Array => {
+      const strBytes = codeUnits.length * 2;
+      const rawMlucLen = 16 + 12 + strBytes + extraTrailing;
+      const mlucLen = Math.ceil(rawMlucLen / 4) * 4;
+      const buf = buildSyntheticIcc({
+        versionMajor: 4,
+        versionMinor: 2,
+        deviceClass: 'mntr',
+        colorSpace: 'RGB ',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'mluc', payloadLength: mlucLen },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'rTRC', typeSig: 'curv' },
+          { sig: 'gTRC', typeSig: 'curv' },
+          { sig: 'bTRC', typeSig: 'curv' },
+          { sig: 'rXYZ', typeSig: 'XYZ ' },
+          { sig: 'gXYZ', typeSig: 'XYZ ' },
+          { sig: 'bXYZ', typeSig: 'XYZ ' },
+        ],
+      });
+      const dv = new DataView(buf.buffer);
+      const descIdx = findTagRecordIndex(buf, 'desc');
+      const descOff = dv.getUint32(128 + 4 + descIdx * 12 + 4, false);
+      dv.setUint32(descOff + 8, 1, false); // record count
+      dv.setUint32(descOff + 12, 12, false); // record size
+      dv.setUint32(descOff + 20, strBytes, false);
+      dv.setUint32(descOff + 24, 28, false);
+      for (let i = 0; i < codeUnits.length; i += 1) {
+        dv.setUint16(descOff + 28 + i * 2, codeUnits[i]!, false);
+      }
+      if (extraTrailing > 0) {
+        buf[descOff + 28 + strBytes] = 0xaa;
+      }
+      const cprtIdx = findTagRecordIndex(buf, 'cprt');
+      const cprtOff = dv.getUint32(128 + 4 + cprtIdx * 12 + 4, false);
+      dv.setUint32(cprtOff + 8, 1, false);
+      dv.setUint32(cprtOff + 12, 12, false);
+      dv.setUint32(cprtOff + 20, 4, false);
+      dv.setUint32(cprtOff + 24, 28, false);
+      dv.setUint16(cprtOff + 28, 0x0041, false);
+      return buf;
+    };
+
+    expect(() => inspectIccProfile(buildMlucIcc([0xd800]))).toThrow(/UTF-16BE/);
+    expect(() => inspectIccProfile(buildMlucIcc([0xdc00]))).toThrow(/UTF-16BE/);
+    expect(() => inspectIccProfile(buildMlucIcc([0xd83d, 0xde00]))).not.toThrow();
+    expect(() => inspectIccProfile(buildMlucIcc([0x0041], 4))).toThrow(/unexpected trailing bytes/);
+
+    // 2. v2 text with non-ASCII byte (>0x7F) rejected
+    const badText = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 12 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+        { sig: 'bTRC', typeSig: 'curv' },
+        { sig: 'rXYZ', typeSig: 'XYZ ' },
+        { sig: 'gXYZ', typeSig: 'XYZ ' },
+        { sig: 'bXYZ', typeSig: 'XYZ ' },
+      ],
+    });
+    const btDv = new DataView(badText.buffer);
+    const cprtOff = btDv.getUint32(128 + 4 + findTagRecordIndex(badText, 'cprt') * 12 + 4, false);
+    badText[cprtOff + 8] = 0xc0;
+    badText[cprtOff + 11] = 0;
+    expect(() => inspectIccProfile(badText)).toThrow(/7-bit ASCII/);
   });
 });

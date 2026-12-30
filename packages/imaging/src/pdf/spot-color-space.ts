@@ -292,17 +292,29 @@ const serializeSignatureNumber = (v: unknown): number | string =>
 export const encodePdfSpotName = (name: string | Uint8Array): string => {
   let bytes: Uint8Array;
   if (typeof name === 'string') {
+    if (name.length > MAX_PDF_NAME_BYTES) {
+      throw new Error(
+        `PDF Name exceeds ISO 32000-1 §7.3.5 / Annex C.2 ${MAX_PDF_NAME_BYTES}-byte internal length limit (got >${MAX_PDF_NAME_BYTES} bytes)`,
+      );
+    }
     if (hasLoneUtf16Surrogate(name)) {
       throw new Error('PDF Name string must not contain lone UTF-16 surrogates (ISO 15930-7 §6.6)');
     }
     bytes = Buffer.from(name, 'utf8');
-  } else {
+  } else if (name instanceof Uint8Array) {
+    if (name.byteLength > MAX_PDF_NAME_BYTES) {
+      throw new Error(
+        `PDF Name exceeds ISO 32000-1 §7.3.5 / Annex C.2 ${MAX_PDF_NAME_BYTES}-byte internal length limit (got ${name.byteLength} bytes)`,
+      );
+    }
     try {
       UTF8_FATAL_DECODER.decode(name);
     } catch {
       throw new Error('PDF Name bytes must be a valid UTF-8 sequence (ISO 15930-7 §6.6 / RFC 3629)');
     }
     bytes = name;
+  } else {
+    throw new TypeError('PDF Name must be a string or Uint8Array');
   }
   if (bytes.length > MAX_PDF_NAME_BYTES) {
     throw new Error(

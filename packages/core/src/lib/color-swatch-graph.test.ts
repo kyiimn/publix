@@ -1746,4 +1746,58 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
       expect(isSpotSwatch(bad, baseSwatches)).toBe(false);
     }
   });
+
+  it('unifies isCustomSpotBase and snapshots spotName/kind once (P47 / WU-P47-01, WU-P47-04)', () => {
+    // WU-P47-01: mutated [Black] with systemRole:'black' and colorType:'spot' must not pollute seenSpotPlates
+    const swatches: CMYKColorSet = {
+      '[Black]': {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 0, y: 0, k: 255 },
+        systemRole: 'black',
+        spotName: 'BrandRed',
+      },
+      BrandRed: makeSpotBase('BrandRed'),
+    };
+    const issues = validateSwatchGraph(swatches);
+    expect(issues.some((i) => i.swatchName === '[Black]' && i.code === 'system-swatch-mutation')).toBe(true);
+    expect(issues.some((i) => i.swatchName === '[Black]' && i.code === 'reserved-spot-name')).toBe(false);
+    expect(issues.some((i) => i.swatchName === 'BrandRed' && i.code === 'duplicate-spot-plate-name')).toBe(false);
+
+    // WU-P47-04: single getter read on base.spotName and tint.kind
+    let spotNameReads = 0;
+    const spotBase: Record<string, unknown> = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 100, y: 100, k: 0 },
+    };
+    Object.defineProperty(spotBase, 'spotName', {
+      enumerable: true,
+      get() {
+        spotNameReads += 1;
+        return spotNameReads === 1 ? 'PANTONE 185 C' : 'Bad/Name';
+      },
+    });
+    expect(isSpotSwatch('SpotGetter', { SpotGetter: spotBase as unknown as BaseColorSwatch })).toBe(true);
+    expect(spotNameReads).toBe(1);
+
+    let tintKindReads = 0;
+    const tintObj: Record<string, unknown> = { parentName: 'BrandRed', tint: 50 };
+    Object.defineProperty(tintObj, 'kind', {
+      enumerable: true,
+      get() {
+        tintKindReads += 1;
+        return 'tint';
+      },
+    });
+    expect(
+      collectSwatchDependents('BrandRed', {
+        BrandRed: makeSpotBase('BrandRed'),
+        TintGetter: tintObj as unknown as TintColorSwatch,
+      }),
+    ).toEqual(['TintGetter']);
+    expect(tintKindReads).toBe(1);
+  });
 });

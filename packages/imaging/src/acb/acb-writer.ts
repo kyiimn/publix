@@ -175,9 +175,10 @@ const encodeColorCode = (entry: AcbColorEntry): Uint8Array => {
         `Raw color code must be a Uint8Array of ${ACB_CODE_BYTES} bytes`,
       );
     }
-    if (typeof code === 'string' && normalizeAsciiCodeBytes(rawCode) === code) {
-      assertValidRawCodeBytes(rawCode);
-      return new Uint8Array(rawCode);
+    const rawCopy = new Uint8Array(rawCode);
+    if (typeof code === 'string' && normalizeAsciiCodeBytes(rawCopy) === code) {
+      assertValidRawCodeBytes(rawCopy);
+      return rawCopy;
     }
   }
   if (typeof code !== 'string') {
@@ -279,6 +280,9 @@ const resolveEntryName = (entry: { name: unknown; isSpacer?: boolean }): string 
   const name = assertStringField(entry.name, 'entry.name');
   assertValidUtf16String(name, 'entry.name');
   const isSpacer = entry.isSpacer;
+  if (isSpacer !== undefined && typeof isSpacer !== 'boolean') {
+    throw new AcbError('INVALID_BOOK_FIELD', 'entry.isSpacer must be a boolean when specified');
+  }
   if (isSpacer === true && name.length > 0) {
     throw new AcbError(
       'INVALID_BOOK_FIELD',
@@ -548,7 +552,7 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
   }
   const preparedEntries: Array<{ name: string; codeBytes: Uint8Array; channelBytes: Uint8Array }> = [];
   for (let i = 0; i < colorCount; i++) {
-    if (!(i in entries)) {
+    if (!Object.prototype.hasOwnProperty.call(entries, i)) {
       throw new AcbError('INVALID_BOOK_FIELD', `entries[${i}] must be a defined color entry object`);
     }
     const rawEntry: unknown = entries[i];

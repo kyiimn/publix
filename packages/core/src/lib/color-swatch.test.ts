@@ -1100,4 +1100,46 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       ],
     });
   });
+
+  it('snapshots mixed-ink components.length once and rejects non-enumerable legacy keys (P47 / WU-P47-02, WU-P47-03)', () => {
+    // WU-P47-02: Proxy components.length read once
+    let lengthReads = 0;
+    const baseComps = [{ name: 'SpotA', type: 'spot' as const, tint: 50 }];
+    const proxyComps = new Proxy(baseComps, {
+      get(target, prop, receiver) {
+        if (prop === 'length') {
+          lengthReads += 1;
+          return lengthReads === 1 ? 1 : 17;
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    expect(
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: proxyComps,
+      }),
+    ).toEqual({
+      kind: 'mixed-ink',
+      components: [{ name: 'SpotA', type: 'spot', tint: 50 }],
+    });
+    expect(lengthReads).toBe(1);
+
+    // WU-P47-03: non-enumerable c,m,y,k or non-enumerable extra rejected
+    const nonEnumCmyk: Record<string, unknown> = {};
+    for (const ch of ['c', 'm', 'y', 'k']) {
+      Object.defineProperty(nonEnumCmyk, ch, { value: 0, enumerable: false });
+    }
+    expect(isLegacyCmykColor(nonEnumCmyk as unknown as ColorSwatchEntry)).toBe(false);
+    expect(() => sanitizeSwatchForSerialization(nonEnumCmyk as unknown as ColorSwatchEntry)).toThrow(
+      RangeError,
+    );
+
+    const extraNonEnum: Record<string, unknown> = { c: 0, m: 0, y: 0, k: 0 };
+    Object.defineProperty(extraNonEnum, 'extra', { value: 1, enumerable: false });
+    expect(isLegacyCmykColor(extraNonEnum as unknown as ColorSwatchEntry)).toBe(false);
+    expect(() => sanitizeSwatchForSerialization(extraNonEnum as unknown as ColorSwatchEntry)).toThrow(
+      RangeError,
+    );
+  });
 });

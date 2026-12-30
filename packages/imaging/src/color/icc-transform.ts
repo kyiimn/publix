@@ -298,16 +298,20 @@ const resolveBpcFlag = (
   profilePath: string,
 ): boolean => {
   assertValidOptionsObject(options, profilePath);
-  if (options == null || options.blackPointCompensation === undefined) {
+  if (options == null) {
     return true;
   }
-  if (typeof options.blackPointCompensation !== 'boolean') {
+  const bpc: unknown = options.blackPointCompensation;
+  if (bpc === undefined) {
+    return true;
+  }
+  if (typeof bpc !== 'boolean') {
     throw new IccTransformError(
-      `Invalid blackPointCompensation option: expected boolean, got ${typeof options.blackPointCompensation} (${String(options.blackPointCompensation)})`,
+      `Invalid blackPointCompensation option: expected boolean, got ${typeof bpc} (${String(bpc)})`,
       { code: 'INVALID_INPUT', profilePath },
     );
   }
-  return options.blackPointCompensation;
+  return bpc;
 };
 
 /**
@@ -499,7 +503,7 @@ const toMagickIccArg = (profilePath: string): string =>
  * @param value - Lab color to validate.
  * @param index - Input array index for diagnostics.
  * @param profilePath - ICC profile path for diagnostics.
- * @returns This function does not return a value.
+ * @returns Immutable snapshot with `-0` normalized to `+0`.
  * @throws {IccTransformError} When a channel is `NaN` or infinite.
  */
 const snapshotAndValidateLab = (value: LabColor, index: number, profilePath: string): LabColor => {
@@ -651,18 +655,23 @@ export const encodeLabInput = (
  */
 const encodeCmykInput = (cmyks: readonly CMYKColor[]): Uint8Array => {
   const buffer = new Uint8Array(cmyks.length * CMYK_CHANNELS * BYTES_PER_QUANTUM);
-  cmyks.forEach((cmyk, index) => {
+  for (let index = 0; index < cmyks.length; index += 1) {
+    const snapshot = snapshotAndValidateCmyk(
+      cmyks[index] as CMYKColor,
+      index,
+      '<encodeCmykInput>',
+    );
     const offset = index * CMYK_CHANNELS * BYTES_PER_QUANTUM;
-    const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
-    channels.forEach((channel, channelIndex) => {
+    const channels = [snapshot.c, snapshot.m, snapshot.y, snapshot.k];
+    for (let channelIndex = 0; channelIndex < CMYK_CHANNELS; channelIndex += 1) {
       const quantum = clamp(
-        Math.round(clamp(channel, 0, 255) * CMYK_BYTE_TO_QUANTUM_SCALE),
+        Math.round(clamp(channels[channelIndex]!, 0, 255) * CMYK_BYTE_TO_QUANTUM_SCALE),
         0,
         QUANTUM_MAX,
       );
       writeUint16BE(buffer, offset + channelIndex * BYTES_PER_QUANTUM, quantum);
-    });
-  });
+    }
+  }
   return buffer;
 };
 
@@ -1525,8 +1534,11 @@ export const transformRgbPlanesToCmykWithIcc = async (
       profilePath: iccProfilePath,
     });
   }
+  const planeR = planes.r;
+  const planeG = planes.g;
+  const planeB = planes.b;
   const is16Bit = validateImagePlanes(
-    { first: planes.r, second: planes.g, third: planes.b },
+    { first: planeR, second: planeG, third: planeB },
     width,
     height,
     'RGB',
@@ -1612,9 +1624,9 @@ export const transformRgbPlanesToCmykWithIcc = async (
     for (let i = 0; i < chunkCount; i += 1) {
       const srcIdx = startPixel + i;
       const offset = i * 3 * BYTES_PER_QUANTUM;
-      const r = planes.r[srcIdx] as number;
-      const g = planes.g[srcIdx] as number;
-      const b = planes.b[srcIdx] as number;
+      const r = planeR[srcIdx] as number;
+      const g = planeG[srcIdx] as number;
+      const b = planeB[srcIdx] as number;
       writeUint16BE(rawInput, offset, is16Bit ? r : clamp(r, 0, 255) * 257);
       writeUint16BE(rawInput, offset + 2, is16Bit ? g : clamp(g, 0, 255) * 257);
       writeUint16BE(rawInput, offset + 4, is16Bit ? b : clamp(b, 0, 255) * 257);
@@ -1704,8 +1716,11 @@ export const transformLabPlanesToCmykWithIcc = async (
       profilePath: iccProfilePath,
     });
   }
+  const planeL = planes.l;
+  const planeA = planes.a;
+  const planeB = planes.b;
   const is16Bit = validateImagePlanes(
-    { first: planes.l, second: planes.a, third: planes.b },
+    { first: planeL, second: planeA, third: planeB },
     width,
     height,
     'Lab',
@@ -1747,9 +1762,9 @@ export const transformLabPlanesToCmykWithIcc = async (
     const view = new DataView(rawInput.buffer);
     for (let i = 0; i < chunkCount; i += 1) {
       const srcIdx = startPixel + i;
-      const lv = planes.l[srcIdx] as number;
-      const av = planes.a[srcIdx] as number;
-      const bv = planes.b[srcIdx] as number;
+      const lv = planeL[srcIdx] as number;
+      const av = planeA[srcIdx] as number;
+      const bv = planeB[srcIdx] as number;
       const lab: LabColor = is16Bit
         ? { l: (lv / 65535) * 100, a: (av - 32768) / 256, b: (bv - 32768) / 256 }
         : { l: (lv / 255) * 100, a: av - 128, b: bv - 128 };
@@ -1852,23 +1867,22 @@ export const transformRgbToLabWithIccSync = (
         profilePath: '<embedded>',
       });
     }
-    if (!Number.isFinite(rgb.r) || !Number.isFinite(rgb.g) || !Number.isFinite(rgb.b)) {
+    const r = rgb.r;
+    const g = rgb.g;
+    const b = rgb.b;
+    if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
       throw new IccTransformError('RGB input channels must be finite', {
         code: 'INVALID_INPUT',
         profilePath: '<embedded>',
       });
     }
-    if (rgb.r < 0 || rgb.r > 255 || rgb.g < 0 || rgb.g > 255 || rgb.b < 0 || rgb.b > 255) {
+    if (r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255) {
       throw new IccTransformError('RGB input channels must be in range 0–255', {
         code: 'INVALID_INPUT',
         profilePath: '<embedded>',
       });
     }
-    input = Buffer.from([
-      Math.round(rgb.r),
-      Math.round(rgb.g),
-      Math.round(rgb.b),
-    ]);
+    input = Buffer.from([Math.round(r), Math.round(g), Math.round(b)]);
   }
   const transportConfig = getLabTransportConfigSync('<embedded>');
   let dir: string;

@@ -305,6 +305,46 @@ const isAllowedVersion = (
  * Validates an ICC `multiLocalizedUnicodeType` (`mluc`) element per ISO 15076-1 §10.13
  * and returns its maximum referenced byte offset (relative to `baseOffset`).
  */
+const assertValidUtf16BeRange = (
+  view: DataView,
+  startOffset: number,
+  byteLength: number,
+  label: string,
+): void => {
+  const unitCount = byteLength / 2;
+  for (let i = 0; i < unitCount; i += 1) {
+    const code = view.getUint16(startOffset + i * 2, false);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < unitCount ? view.getUint16(startOffset + (i + 1) * 2, false) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+      } else {
+        throw new Error(
+          `${label} contains an unpaired high UTF-16BE surrogate (0x${code.toString(16)})`,
+        );
+      }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      throw new Error(
+        `${label} contains an unpaired low UTF-16BE surrogate (0x${code.toString(16)})`,
+      );
+    }
+  }
+};
+
+const assertValidAsciiRange = (
+  bytes: Uint8Array,
+  startOffset: number,
+  endOffset: number,
+  label: string,
+): void => {
+  for (let i = startOffset; i < endOffset; i += 1) {
+    const value = bytes[i] ?? 0;
+    if (value > 0x7f) {
+      throw new Error(`${label} must contain only 7-bit ASCII bytes (got 0x${value.toString(16)})`);
+    }
+  }
+};
+
 const validateMlucElement = (
   view: DataView,
   baseOffset: number,
@@ -367,6 +407,7 @@ const validateMlucElement = (
       );
     }
     if (strLen > 0) {
+      assertValidUtf16BeRange(view, baseOffset + strOffset, strLen, `${label} (mluc) record ${r}`);
       const end = strOffset + strLen;
       if (end > maxEnd) maxEnd = end;
       const key = `${strOffset}:${end}`;
@@ -790,6 +831,12 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (desc) ASCII string must be NUL-terminated (ICC.1:2001-12 §6.5.17)`,
         );
       }
+      assertValidAsciiRange(
+        bytes,
+        tag.offset + ICC_DESC_MIN_BYTES,
+        tag.offset + unicodeOffset - 1,
+        `ICC profile tag ${tagName} (desc) ASCII string`,
+      );
       const isZeroAlignmentPad = (startOffset: number): boolean => {
         const trailing = tag.length - startOffset;
         return (
@@ -814,6 +861,14 @@ export const inspectIccProfile = (
             `ICC profile tag ${tagName} (desc) unicodeCount (${unicodeCount}) exceeds tag length ${tag.length}`,
           );
         }
+        if (unicodeCount > 0) {
+          assertValidUtf16BeRange(
+            view,
+            tag.offset + unicodeOffset + 8,
+            unicodeCount * 2,
+            `ICC profile tag ${tagName} (desc) Unicode`,
+          );
+        }
         if (tag.length > scriptOffset && !isZeroAlignmentPad(scriptOffset)) {
           if (tag.length < scriptOffset + 3) {
             throw new Error(
@@ -831,6 +886,22 @@ export const inspectIccProfile = (
               `ICC profile tag ${tagName} (desc) scriptCount (${scriptCount}) exceeds tag length ${tag.length}`,
             );
           }
+          const scriptEnd = Math.min(tag.length, scriptOffset + 3 + 67);
+          const scriptTrailing = tag.length - scriptEnd;
+          if (scriptTrailing > 0) {
+            // Real-world v2 encoders (e.g. WAN-IFRAnewspaper26v5.icc) occasionally include
+            // 1–3 trailing NUL padding bytes even when tag.length is not a multiple of 4.
+            const isSmallZeroPad =
+              scriptTrailing < 4 &&
+              bytes
+                .subarray(tag.offset + scriptEnd, tag.offset + tag.length)
+                .every((b) => b === 0);
+            if (!isSmallZeroPad) {
+              throw new Error(
+                `ICC profile tag ${tagName} (desc) contains ${scriptTrailing} unexpected trailing bytes`,
+              );
+            }
+          }
         }
       }
     } else if (typeSig === 'text') {
@@ -844,6 +915,12 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (text) ASCII string must be NUL-terminated (ISO 15076-1 §10.20)`,
         );
       }
+      assertValidAsciiRange(
+        bytes,
+        tag.offset + 8,
+        tag.offset + tag.length - 1,
+        `ICC profile tag ${tagName} (text) ASCII string`,
+      );
     } else if (typeSig === 'ncl2') {
       const count = view.getUint32(tag.offset + 12, false);
       const numDeviceCoords = view.getUint32(tag.offset + 16, false);
@@ -860,7 +937,19 @@ export const inspectIccProfile = (
         );
       }
     } else if (typeSig === 'mluc') {
-      validateMlucElement(view, tag.offset, tag.length, `ICC profile tag ${tagName}`);
+      const maxEnd = validateMlucElement(view, tag.offset, tag.length, `ICC profile tag ${tagName}`);
+      const trailing = tag.length - maxEnd;
+      if (trailing > 0) {
+        const isPad =
+          trailing < 4 &&
+          tag.length % 4 === 0 &&
+          bytes.subarray(tag.offset + maxEnd, tag.offset + tag.length).every((b) => b === 0);
+        if (!isPad) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) contains ${trailing} unexpected trailing bytes`,
+          );
+        }
+      }
     } else if (typeSig === 'mft1') {
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;

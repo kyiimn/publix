@@ -83,13 +83,23 @@ const snapshotEntryRecord = (
     if (key === 'cmyk' || key === 'lab' || key === 'bookRef') {
       out[key] = snapshotPlainObject(value);
     } else if (key === 'components' && Array.isArray(value)) {
-      out[key] = value.map((item) => snapshotPlainObject(item));
+      const len = value.length;
+      const cloned = new Array<unknown>(len);
+      for (let i = 0; i < len; i += 1) {
+        if (Object.prototype.hasOwnProperty.call(value, i)) {
+          cloned[i] = snapshotPlainObject(value[i]);
+        }
+      }
+      out[key] = cloned;
     } else {
       out[key] = value;
     }
   }
   return out;
 };
+
+const isCustomSpotBase = (entry: BaseColorSwatch): boolean =>
+  entry.colorType === 'spot' && entry.systemRole === undefined;
 
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'kind',
@@ -532,7 +542,7 @@ const validateBaseSwatch = (
     );
   }
 
-  if (entry.colorType === 'spot' && entry.systemRole !== 'registration') {
+  if (isCustomSpotBase(entry)) {
     const rawSpotName = entry.spotName !== undefined ? entry.spotName : swatchName;
     if (typeof rawSpotName !== 'string' || rawSpotName.trim().length === 0) {
       pushIssue(
@@ -1046,7 +1056,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
       case 'base': {
         const baseEntry = entryRecord as unknown as BaseColorSwatch;
         validateBaseSwatch(swatchName, baseEntry, issues);
-        if (baseEntry.colorType === 'spot' && baseEntry.systemRole !== 'registration') {
+        if (isCustomSpotBase(baseEntry)) {
           const effectiveSpotName = baseEntry.spotName !== undefined ? baseEntry.spotName : swatchName;
           if (typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName)) {
             const normalizedSpotPlate = normalizeSpotPlateKey(effectiveSpotName);
@@ -1112,32 +1122,49 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
   const visited = new Set<string>();
   const queue: string[] = [targetName];
   const entries = Object.entries(set);
+  const snapshotted: Array<{
+    key: string;
+    parentName?: unknown;
+    spotComponents?: ReadonlySet<string>;
+  }> = [];
+
+  for (const [key, entry] of entries) {
+    if (FORBIDDEN_SWATCH_KEYS.has(key) || key === targetName) continue;
+    if (!isPlainObjectRecord(entry)) continue;
+    const kind = 'kind' in entry ? entry.kind : undefined;
+    if (kind === undefined) continue;
+    const entryRecord = entry as Record<string, unknown>;
+    if (kind === 'tint') {
+      snapshotted.push({ key, parentName: entryRecord.parentName });
+    } else if (kind === 'mixed-ink' && Array.isArray(entryRecord.components)) {
+      const comps = entryRecord.components;
+      const compCount = comps.length;
+      const spotNames = new Set<string>();
+      for (let i = 0; i < compCount; i += 1) {
+        if (!Object.prototype.hasOwnProperty.call(comps, i)) continue;
+        const c: unknown = comps[i];
+        if (isPlainObjectRecord(c) && c.type === 'spot' && typeof c.name === 'string') {
+          spotNames.add(c.name);
+        }
+      }
+      snapshotted.push({ key, spotComponents: spotNames });
+    }
+  }
 
   while (queue.length > 0) {
     const current = queue.shift() as string;
-    for (const [key, entry] of entries) {
-      if (FORBIDDEN_SWATCH_KEYS.has(key)) continue;
-      if (key === targetName || visited.has(key)) continue;
-      if (!isPlainObjectRecord(entry)) continue;
-      if (isLegacyCmykColor(entry)) continue;
-      let depends = false;
-      if (entry.kind === 'tint' && entry.parentName === current) {
-        depends = true;
-      } else if (entry.kind === 'mixed-ink' && Array.isArray(entry.components)) {
-        depends = entry.components.some(
-          (component) =>
-            isPlainObjectRecord(component) &&
-            component.type === 'spot' &&
-            component.name === current,
-        );
-      }
+    for (const item of snapshotted) {
+      if (visited.has(item.key)) continue;
+      const depends =
+        item.parentName === current ||
+        (item.spotComponents !== undefined && item.spotComponents.has(current));
       if (depends) {
-        visited.add(key);
-        queue.push(key);
+        visited.add(item.key);
+        queue.push(item.key);
       }
     }
   }
-  return entries.filter(([key]) => visited.has(key)).map(([key]) => key);
+  return snapshotted.filter(({ key }) => visited.has(key)).map(({ key }) => key);
 };
 
 /**
@@ -1163,7 +1190,7 @@ export const isValidMixedInkSpotComponent = (
   ) {
     return false;
   }
-  if (entry.colorType !== 'spot' || entry.systemRole !== undefined) {
+  if (!isCustomSpotBase(entry)) {
     return false;
   }
   const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : componentName;
@@ -1262,11 +1289,20 @@ export const validateMixedInkGroups = (
     }
 
     const rawInks = group.inks;
-    if (!Array.isArray(rawInks) || rawInks.length === 0) {
+    if (!Array.isArray(rawInks)) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group must have at least one ink');
       continue;
     }
-    const inks = rawInks.map((item) => snapshotPlainObject(item));
+    const rawInkCount = rawInks.length;
+    if (rawInkCount === 0) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group must have at least one ink');
+      continue;
+    }
+    const inks: unknown[] = Array.from({ length: rawInkCount }, (_, i) =>
+      Object.prototype.hasOwnProperty.call(rawInks, i)
+        ? snapshotPlainObject(rawInks[i])
+        : undefined,
+    );
     if (inks.length > MAX_DEVICEN_CHANNELS) {
       pushIssue(
         issues,
@@ -1445,31 +1481,32 @@ const isSpotEntry = (
   switch (kind) {
     case 'base': {
       const baseEntry = entry as unknown as BaseColorSwatch;
-      const effectiveSpotName = baseEntry.spotName !== undefined ? baseEntry.spotName : swatchName;
+      const rawSpotName = baseEntry.spotName;
+      const effectiveSpotName = rawSpotName !== undefined ? rawSpotName : swatchName;
       return (
-        baseEntry.colorType === 'spot' &&
-        baseEntry.systemRole === undefined &&
+        isCustomSpotBase(baseEntry) &&
         typeof effectiveSpotName === 'string' &&
         isValidSpotPlateName(effectiveSpotName)
       );
     }
     case 'mixed-ink': {
       const mixedEntry = entry as unknown as MixedInkColorSwatch;
-      if (
-        !Array.isArray(mixedEntry.components) ||
-        mixedEntry.components.length < 1 ||
-        mixedEntry.components.length > MAX_DEVICEN_CHANNELS
-      ) {
+      const rawComponents = mixedEntry.components;
+      if (!Array.isArray(rawComponents)) {
+        return false;
+      }
+      const componentCount = rawComponents.length;
+      if (componentCount < 1 || componentCount > MAX_DEVICEN_CHANNELS) {
         return false;
       }
       const seenNames = new Set<string>();
       const seenSpotNames = new Set<string>();
       let hasSpot = false;
-      for (let i = 0; i < mixedEntry.components.length; i += 1) {
-        if (!(i in mixedEntry.components)) {
+      for (let i = 0; i < componentCount; i += 1) {
+        if (!Object.prototype.hasOwnProperty.call(rawComponents, i)) {
           return false;
         }
-        const component = mixedEntry.components[i];
+        const component = rawComponents[i];
         if (!isPlainObjectRecord(component)) {
           return false;
         }
@@ -1489,7 +1526,8 @@ const isSpotEntry = (
             return false;
           }
           const target = getOwnSwatch(set, name) as BaseColorSwatch;
-          const effectiveSpotName = target.spotName !== undefined ? target.spotName : name;
+          const targetSpotName = target.spotName;
+          const effectiveSpotName = targetSpotName !== undefined ? targetSpotName : name;
           const normalizedSpotKey = normalizeSpotPlateKey(effectiveSpotName);
           if (seenSpotNames.has(normalizedSpotKey)) {
             return false;
@@ -1521,10 +1559,10 @@ const isSpotEntry = (
       ) {
         return false;
       }
-      const effectiveSpotName = parent.spotName !== undefined ? parent.spotName : parentName;
+      const parentSpotName = parent.spotName;
+      const effectiveSpotName = parentSpotName !== undefined ? parentSpotName : parentName;
       return (
-        parent.colorType === 'spot' &&
-        parent.systemRole === undefined &&
+        isCustomSpotBase(parent) &&
         typeof effectiveSpotName === 'string' &&
         isValidSpotPlateName(effectiveSpotName)
       );
