@@ -1211,3 +1211,14 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 * `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
 * 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `isPlainObjectRecord` 단일 정의(`color-swatch.ts:331`) 확인.
+
+---
+
+## Patch 28.1 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `5d93995d` (`packages/layout-element` 서브모듈 `9ff187e`, 변경 없음)
+* **수정 파일**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/pdf/spot-color-space.test.ts`, `packages/core/src/lib/color-swatch.ts`
+* **적용 내역**:
+  * `[Low]` `spot-color-space.ts` — `separationSignature`(3곳) 및 `assertValidAlternateModel`(1곳)의 `typeof/null/Array` 검사를 `!isPlainRecord(...)`로 통일해 `deviceNSignature`와 캐시 시그니처·런타임 검증 비대칭 해소 (`spot-color-space.test.ts`에 `Object.create`/`Date` 래퍼 `alternate` 거부 단언 추가).
+  * `[Nit]` `color-swatch.ts` — `isPlainObjectRecord`를 `isLegacyCmykColor` JSDoc 위로 이동해 IDE 호버 문서 연결 복구.
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **74/74 PASS**; `@publix/core` `tsc --noEmit` **PASS**, `color-swatch.test.ts` **26/26 PASS**.

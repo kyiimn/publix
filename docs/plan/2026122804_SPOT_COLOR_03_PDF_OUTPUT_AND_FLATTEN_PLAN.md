@@ -1273,3 +1273,11 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (264/264 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 
+---
+
+## Patch 28.1 검증/패치 로그 (2026-12-30)
+
+* **수정 파일**: `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/pdf/spot-color-space.test.ts`
+* **적용 내역**: `separationSignature`(3곳) 및 `assertValidAlternateModel`(1곳)에 `!isPlainRecord(...)` 통일 적용해 `deviceNSignature`와 비-plain `alternate` 처리 일관화 (`Object.create`/`Date` 래퍼 `alternate` 거부 단언 추가).
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **74/74 PASS**.
+

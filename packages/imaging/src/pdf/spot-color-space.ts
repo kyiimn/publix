@@ -394,17 +394,17 @@ const separationSignature = (
   _profile: PdfSpotProfile = 'pdfx4',
 ): string => {
   const alt = def.alternate;
-  if (typeof alt !== 'object' || alt === null || Array.isArray(alt)) {
+  if (!isPlainRecord(alt)) {
     return `__invalid_alternate__:${String(alt)}`;
   }
   if (alt.model === 'cmyk') {
-    if (typeof alt.cmyk !== 'object' || alt.cmyk === null || Array.isArray(alt.cmyk)) {
+    if (!isPlainRecord(alt.cmyk)) {
       return `cmyk(__invalid__:${String(alt.cmyk)})`;
     }
     return `cmyk(${alt.cmyk.c},${alt.cmyk.m},${alt.cmyk.y},${alt.cmyk.k})`;
   }
   if (alt.model === 'lab') {
-    if (typeof alt.lab !== 'object' || alt.lab === null || Array.isArray(alt.lab)) {
+    if (!isPlainRecord(alt.lab)) {
       return `lab(__invalid__:${String(alt.lab)})`;
     }
     return `lab(${alt.lab.l},${alt.lab.a},${alt.lab.b})`;
@@ -417,7 +417,7 @@ const assertValidAlternateModel = (
   context: string,
   profile?: PdfSpotProfile,
 ): void => {
-  if (typeof alt !== 'object' || alt === null || Array.isArray(alt)) {
+  if (!isPlainRecord(alt)) {
     throw new Error(`${context} alternate must be a non-null object`);
   }
   const model = (alt as { model?: unknown }).model;

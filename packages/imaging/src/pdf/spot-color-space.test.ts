@@ -1877,6 +1877,21 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
         alternate: { model: 'lab', lab: Object.create({ l: 50, a: 10, b: 20 }) as never },
       }),
     ).toThrow(/Lab alternate must be a non-null object/);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'SpotNonPlainAltWrapper',
+        alternate: Object.create({ model: 'cmyk', cmyk: { c: 0, m: 100, y: 0, k: 0 } }) as never,
+      }),
+    ).toThrow(/alternate must be a non-null object/);
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [{
+          name: 'SpotNonPlainAltDate',
+          type: 'spot',
+          alternate: Object.assign(new Date(), { model: 'cmyk', cmyk: { c: 0, m: 100, y: 0, k: 0 } }) as never,
+        }],
+      }),
+    ).toThrow(/alternate must be a non-null object/);
 
     const nullProtoColorant = Object.assign(Object.create(null), {
       name: 'SpotNullProto',

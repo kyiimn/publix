@@ -310,6 +310,19 @@ const ALLOWED_BASE_SWATCH_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Returns `true` when `value` is a non-null plain object whose prototype is
+ * `Object.prototype` or `null` (rejects arrays, `Date`, `Map`, `Set`,
+ * `RegExp`, and custom-prototype instances).
+ */
+export const isPlainObjectRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
+
+/**
  * Type guard distinguishing a legacy plain CMYK entry (`{ c, m, y, k }`)
  * from the discriminated swatch objects introduced for spot colors.
  *
@@ -323,19 +336,6 @@ const ALLOWED_BASE_SWATCH_KEYS: ReadonlySet<string> = new Set([
  * isLegacyCmykColor({ kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 0, y: 0, k: 0 } }); // false
  * ```
  */
-/**
- * Returns `true` when `value` is a non-null plain object whose prototype is
- * `Object.prototype` or `null` (rejects arrays, `Date`, `Map`, `Set`,
- * `RegExp`, and custom-prototype instances).
- */
-export const isPlainObjectRecord = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const proto: unknown = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
-
 export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor => {
   if (!isPlainObjectRecord(entry)) {
     return false;
