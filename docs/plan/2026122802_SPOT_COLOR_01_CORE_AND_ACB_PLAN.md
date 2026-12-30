@@ -1546,3 +1546,27 @@ pnpm --dir packages/pdf-renderer test
   * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (181/181 tests) PASS**.
   * `packages/layout-element`: `tsc --noEmit` **PASS**.
   * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (701 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 42 검증/패치 로그 — 드리프트·정규화 SSOT · DOM 페인트 정합성 · `pseq`/`mluc` · `getTempDirSync` · PDF 경로 가드 (2026-12-30)
+
+* **기준**: 메인 `04adac1e` / 서브모듈 `packages/layout-element` `dbc360c`
+* **작업 단위 (`WU-P42-01` ~ `WU-P42-15`, 확정 결함 15건: High 1 · Medium 7 · Low 7)**
+  * `WU-P42-01` (`LAYOUT-B1`, High): `book-sync.ts` `planDocumentSyncEvents` — `planInkManager` 5번째 인자 `colorsOutcome.next` 전달(`detectBookSyncDrift` ↔ `synchronizeBookDocument` 대칭 확보).
+  * `WU-P42-02` (`LAYOUT-B2`, Medium): `ink-alias.ts` `isValidCustomSpotAliasSwatch` — 초입에 `if (!isValidInkManagerKey(name)) return false;` 추가(`P38-T04` 슬래시 키 `"Brand/Red"` 유지).
+  * `WU-P42-03` (`LAYOUT-B3`, `LAYOUT-B5`, Medium/Low): `color-references.ts` `isNonSpotInkTarget`에 `isPlainObjectRecord(doc.colors)` 및 `normalized.systemRole !== undefined` 검사 통일, `doc.colors` 순회부에 `isPlainObjectRecord(entry)` 가드 통일.
+  * `WU-P42-04` (`LAYOUT-B4`, Medium): `document-normalize.ts` `normalizeInkManager`에 `normalizedColors` 전달해 문서 `colors` 명시 비별색(`process`/`tint`/`mixed-ink`/`systemRole`)으로의 `aliasTo` 제거(외부 배치 별색 보존).
+  * `WU-P42-05` (`LAYOUT-B6`, Medium): `text-frame.element.ts` — 상위 `textStyle.color`가 존재할 때 하위 `foldedInherit`의 `colorTint`/`colorOverprint` 상속 차단.
+  * `WU-P42-06` (`LAYOUT-B7`, Low): `frame.element.ts` `data` setter — `backgroundColor`/`borderColor`와 `tint`/`overprint` 조건부 교체 계약 일치.
+  * `WU-P42-07` (`LAYOUT-B8`, Low): `frame.element.ts`, `td.element.ts` — `getCSSColor` 반환이 `'transparent'`일 때 opacity hex 결합(`transparentFF`) 방지 및 타원 배경 판정 통일.
+  * `WU-P42-08` (`ICC-B1`, `ICC-B2`, Medium/Low): `packages/imaging/src/color/icc-profile.ts` — `pseq` 엔트리 간 비-제로 2B 패딩 거부(`cursor = unpadded`), 비-`link` `count === 0` 잔여 바이트 거부, `nextKind === 'end'` 비-제로 패딩 거부, 루프 종료 후 `cursor !== end` 거부.
+  * `WU-P42-09` (`ICC-B3`, Low): `icc-profile.ts` `validateMlucElement` — `strLen === 0` 빈 레코드의 `strOffset = 0` 오거부 해소(`if (strLen > 0 && strOffset < recordsEnd)`), `P37-T08` 픽스처 `len: 2, off: 0`으로 교정.
+  * `WU-P42-10` (`ICC-B4`, Low): `packages/imaging/src/color/icc-transform.ts` `getTempDirSync` — `mkdirSync(resolved, { recursive: true, mode: 0o700 })` 보장.
+  * `WU-P42-11` (`PDF-B1`, Medium): `packages/imaging/src/pdf/svg-to-pdf-ops.ts` — `case 'A'`에서 `curX`/`curY` 갱신 및 `lastWasCubic`/`lastWasQuad` 초기화.
+  * `WU-P42-12` (`PDF-B2`, Medium): `packages/imaging/src/pdf/ellipse-path.ts` — `x, y, width, height` 유한성 가드 추가.
+  * `WU-P42-13` (`PDF-B3`, Low): `packages/imaging/src/pdf/rounded-rect-path.ts` — 좌표/치수 유한성, 음수/비유한 반지름 클램핑 및 인접 변 비례 축소 가드 추가(두 경로 함수 모두 반영).
+* **검증 결과 (`WU-P42-14` ~ `WU-P42-15`)**:
+  * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (182/182 tests) PASS**.
+  * `packages/layout-element`: `tsc --noEmit` **PASS**.
+  * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **40/40 files (707 passed, 1 skipped, 0 failed) PASS**.

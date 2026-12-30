@@ -54,7 +54,10 @@ import {
   isValidCustomSpotAliasSwatch as layoutIsValidCustomSpotAliasSwatch,
   isValidInkManagerKey as layoutIsValidInkManagerKey,
 } from '@layout-engine/ink-alias.js';
-import { synchronizeBookDocument as layoutSynchronizeBookDocument } from '@layout-engine/book-sync.js';
+import {
+  detectBookSyncDrift as layoutDetectBookSyncDrift,
+  synchronizeBookDocument as layoutSynchronizeBookDocument,
+} from '@layout-engine/book-sync.js';
 
 const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
   ({
@@ -1225,5 +1228,110 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     });
     const normDate = layoutNormalizeDocumentData({ colors: fakeColors });
     expect(normDate.colors).toBeUndefined();
+  });
+
+  it('enforces Patch 42 drift parity, alias key validation, non-spot target guards, and normalizeInkManager', () => {
+    // LAYOUT-B1: detectBookSyncDrift agrees with synchronizeBookDocument on custom process aliasTo
+    const sourceDoc = {
+      pages: [],
+      colors: {
+        SpotA: makeSpot('SpotA'),
+        MyProcess: { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 0 } },
+      },
+      inkManager: {
+        inks: {
+          MyProcess: { printingOrder: 5 },
+          SpotA: { aliasTo: 'MyProcess' },
+        },
+      },
+    };
+    const synced = layoutSynchronizeBookDocument(sourceDoc, { pages: [], colors: {} }, 'doc-1', { colors: true });
+    expect(synced.document.inkManager?.inks?.SpotA?.aliasTo).toBeUndefined();
+    const drift = layoutDetectBookSyncDrift(
+      { documents: [{ id: 'src' }, { id: 'doc-1' }], styleSourceDocumentId: 'src' },
+      new Map<string, unknown>([
+        ['src', sourceDoc],
+        ['doc-1', synced.document],
+      ]),
+      { colors: true },
+    );
+    expect(drift.driftedDocumentIds).toEqual([]);
+
+    // LAYOUT-B2: isValidCustomSpotAliasSwatch validates swatch key name itself
+    expect(layoutIsValidCustomSpotAliasSwatch('  Spot  ', makeSpot('BrandRed'))).toBe(false);
+    expect(layoutIsValidCustomSpotAliasSwatch('Spot\n1', makeSpot('BrandRed'))).toBe(false);
+    expect(layoutIsValidCustomSpotAliasSwatch('Spot#1', makeSpot('BrandRed'))).toBe(false);
+    expect(layoutIsValidCustomSpotAliasSwatch('Spot\ud800', makeSpot('BrandRed'))).toBe(false);
+    expect(layoutIsValidCustomSpotAliasSwatch('A'.repeat(128), makeSpot('BrandRed'))).toBe(false);
+    expect(layoutIsValidCustomSpotAliasSwatch('Brand/Red', makeSpot('BrandRed'))).toBe(true);
+
+    // LAYOUT-B3 & LAYOUT-B5: replaceColorInDocumentData removes inkManager override for systemRole target
+    // and tolerates Date-backed doc.colors
+    const regReplaced = layoutReplaceColorInDocumentData(
+      {
+        pages: [],
+        colors: {
+          SpotA: makeSpot('SpotA'),
+          RegTarget: makeSpot('RegTarget', { systemRole: 'registration' }),
+        },
+        inkManager: {
+          inks: {
+            SpotA: { printingOrder: 5 },
+          },
+        },
+      },
+      'SpotA',
+      'RegTarget',
+    ) as { inkManager?: { inks?: Record<string, unknown> } };
+    expect(regReplaced.inkManager?.inks?.RegTarget).toBeUndefined();
+    const dateSwatch = Object.assign(new Date(), { kind: 'tint', parentName: 'Valid', tint: 50 });
+    expect(
+      layoutFindUnusedSwatches({
+        pages: [],
+        colors: {
+          Valid: makeSpot('Valid'),
+          DateSwatch: dateSwatch,
+        },
+      }),
+    ).toContain('Valid');
+    layoutReplaceColorInDocumentData(
+      {
+        pages: [],
+        colors: {
+          Valid: makeSpot('Valid'),
+          Other: makeSpot('Other'),
+          DateSwatch: dateSwatch,
+        },
+      },
+      'Valid',
+      'Other',
+    );
+    expect(dateSwatch.parentName).toBe('Valid');
+
+    // LAYOUT-B4: normalizeDocumentData strips aliasTo pointing to process/tint/systemRole defined in colors
+    // while keeping external placed spot aliasTo
+    const normDoc = layoutNormalizeDocumentData({
+      colors: {
+        SpotA: makeSpot('SpotA'),
+        SpotB: makeSpot('SpotB'),
+        SpotC: makeSpot('SpotC'),
+        SpotD: makeSpot('SpotD'),
+        MyProcess: { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 10, m: 20, y: 30, k: 0 } },
+        TintA: { kind: 'tint', parentName: 'SpotA', tint: 50 },
+        RegFake: makeSpot('RegFake', { systemRole: 'registration' }),
+      },
+      inkManager: {
+        inks: {
+          SpotA: { aliasTo: 'MyProcess' },
+          SpotB: { aliasTo: 'TintA' },
+          SpotC: { aliasTo: 'RegFake' },
+          SpotD: { aliasTo: 'ExternalSpot' },
+        },
+      },
+    });
+    expect(normDoc.inkManager?.inks?.SpotA?.aliasTo).toBeUndefined();
+    expect(normDoc.inkManager?.inks?.SpotB?.aliasTo).toBeUndefined();
+    expect(normDoc.inkManager?.inks?.SpotC?.aliasTo).toBeUndefined();
+    expect(normDoc.inkManager?.inks?.SpotD?.aliasTo).toBe('ExternalSpot');
   });
 });

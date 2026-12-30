@@ -107,8 +107,36 @@ export const buildRoundedRectPdfPathOps = (
   height: number,
   radiiPt: PdfCornerRadiiPt,
 ): PDFOperator[] => {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return [];
+  }
+  const sanitizeRadius = (r: number): number =>
+    Number.isFinite(r) && r > 0 ? r : 0;
+  let tl = sanitizeRadius(radiiPt.tl);
+  let tr = sanitizeRadius(radiiPt.tr);
+  let br = sanitizeRadius(radiiPt.br);
+  let bl = sanitizeRadius(radiiPt.bl);
+  const scaleFactor = Math.min(
+    1,
+    tl + tr > 0 ? width / (tl + tr) : 1,
+    bl + br > 0 ? width / (bl + br) : 1,
+    tl + bl > 0 ? height / (tl + bl) : 1,
+    tr + br > 0 ? height / (tr + br) : 1,
+  );
+  if (scaleFactor < 1) {
+    tl *= scaleFactor;
+    tr *= scaleFactor;
+    br *= scaleFactor;
+    bl *= scaleFactor;
+  }
   const k = 1 - BEZIER_ARC_KAPPA;
-  const { tl, tr, br, bl } = radiiPt;
   const right = x + width;
   const top = y + height;
 
@@ -224,8 +252,36 @@ export const buildRoundedRectEdgePathOps = (
   radiiPt: PdfCornerRadiiPt,
   edge: 'top' | 'right' | 'bottom' | 'left',
 ): PDFOperator[] => {
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return [];
+  }
+  const sanitizeRadius = (r: number): number =>
+    Number.isFinite(r) && r > 0 ? r : 0;
+  let tl = sanitizeRadius(radiiPt.tl);
+  let tr = sanitizeRadius(radiiPt.tr);
+  let br = sanitizeRadius(radiiPt.br);
+  let bl = sanitizeRadius(radiiPt.bl);
+  const scaleFactor = Math.min(
+    1,
+    tl + tr > 0 ? width / (tl + tr) : 1,
+    bl + br > 0 ? width / (bl + br) : 1,
+    tl + bl > 0 ? height / (tl + bl) : 1,
+    tr + br > 0 ? height / (tr + br) : 1,
+  );
+  if (scaleFactor < 1) {
+    tl *= scaleFactor;
+    tr *= scaleFactor;
+    br *= scaleFactor;
+    bl *= scaleFactor;
+  }
   const k = 1 - BEZIER_ARC_KAPPA;
-  const { tl, tr, br, bl } = radiiPt;
   const right = x + width;
   const top = y + height;
 

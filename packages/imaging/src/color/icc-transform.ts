@@ -11,7 +11,7 @@
 
 import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { promises as fs, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { promises as fs, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { cmykPercentToByte, createLogger, getTempDir, quietUnlinkAsync } from '@publix/core';
@@ -411,7 +411,9 @@ const buildLabCacheKey = (
 const getTempDirSync = (): string => {
   const env = process.env['PUBLIX_TEMP_DIR'];
   if (env !== undefined && env.length > 0) {
-    return path.resolve(env);
+    const resolved = path.resolve(env);
+    mkdirSync(resolved, { recursive: true, mode: 0o700 });
+    return resolved;
   }
   return tmpdir();
 };

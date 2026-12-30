@@ -61,4 +61,11 @@ describe('buildEllipsePdfPathOps', () => {
     expect(buildEllipsePdfPathOps(0, 0, 0, 50)).toEqual([]);
     expect(buildEllipsePdfPathOps(0, 0, 100, 0)).toEqual([]);
   });
+
+  it('비유한 좌표/치수 입력 시 빈 배열을 반환한다 (P42 / PDF-B2)', () => {
+    expect(buildEllipsePdfPathOps(Number.NaN, 0, 100, 50)).toEqual([]);
+    expect(buildEllipsePdfPathOps(0, Number.POSITIVE_INFINITY, 100, 50)).toEqual([]);
+    expect(buildEllipsePdfPathOps(0, 0, Number.NaN, 50)).toEqual([]);
+    expect(buildEllipsePdfPathOps(0, 0, 100, Number.POSITIVE_INFINITY)).toEqual([]);
+  });
 });

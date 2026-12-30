@@ -1120,4 +1120,19 @@ describe('blackPointCompensation propagation and cache keys', () => {
       vi.resetModules();
     }
   });
+
+  it('creates missing PUBLIX_TEMP_DIR in getTempDirSync during sync ICC transform (P42 / ICC-B4)', async () => {
+    const prevEnv = process.env['PUBLIX_TEMP_DIR'];
+    const baseDir = await mkdtemp(join(tmpdir(), 'publix-p42-'));
+    const missingSubdir = join(baseDir, 'nested', 'missing-temp');
+    process.env['PUBLIX_TEMP_DIR'] = missingSubdir;
+    try {
+      const lab = transformRgbToLabWithIccSync({ r: 128, g: 64, b: 32 }, getStandardSrgbIccProfile());
+      expect(Number.isFinite(lab.l)).toBe(true);
+    } finally {
+      if (prevEnv === undefined) delete process.env['PUBLIX_TEMP_DIR'];
+      else process.env['PUBLIX_TEMP_DIR'] = prevEnv;
+      await rm(baseDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -340,7 +340,7 @@ const validateMlucElement = (
         `${label} (mluc) record ${r} string offset ${strOffset} must be 2-byte aligned (UTF-16BE, ISO 15076-1 §10.13)`,
       );
     }
-    if (strOffset < recordsEnd) {
+    if (strLen > 0 && strOffset < recordsEnd) {
       throw new Error(
         `${label} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
       );
@@ -881,6 +881,11 @@ const validatePseqTag = (
         'ICC DeviceLink profile tag pseq must contain at least one profile description (ISO 15076-1 §8.7)',
       );
     }
+    if (length !== ICC_PSEQ_MIN_BYTES) {
+      throw new Error(
+        `ICC profile tag pseq with count 0 has trailing bytes (${length} != ${ICC_PSEQ_MIN_BYTES})`,
+      );
+    }
     return;
   }
   if (count > Math.floor((length - ICC_PSEQ_MIN_BYTES) / 20)) {
@@ -907,7 +912,16 @@ const validatePseqTag = (
       if (padded === unpadded) {
         cursor = unpadded;
       } else if (nextKind === 'end') {
-        cursor = Math.min(padded, end);
+        if (padded <= end) {
+          for (let p = unpadded; p < padded; p += 1) {
+            if (bytes[p] !== 0) {
+              throw new Error(`ICC profile tag pseq ${label} (mluc) has non-zero trailing padding byte`);
+            }
+          }
+          cursor = padded;
+        } else {
+          cursor = unpadded;
+        }
       } else if (nextKind === 'mluc') {
         if (unpadded + 4 <= end && readSignature(bytes, unpadded) === 'mluc') {
           cursor = unpadded;
@@ -932,7 +946,7 @@ const validatePseqTag = (
         ) {
           cursor = padded;
         } else {
-          cursor = padded;
+          cursor = unpadded;
         }
       }
       return;
@@ -971,6 +985,11 @@ const validatePseqTag = (
     cursor += 20;
     readEmbeddedTextDesc(`entry ${i} deviceMfgDesc`, 'mluc');
     readEmbeddedTextDesc(`entry ${i} deviceModelDesc`, i + 1 < count ? 'entry' : 'end');
+  }
+  if (cursor !== end) {
+    throw new Error(
+      `ICC profile tag pseq has ${end - cursor} unexpected trailing bytes (ISO 15076-1 §10.17)`,
+    );
   }
 };
 

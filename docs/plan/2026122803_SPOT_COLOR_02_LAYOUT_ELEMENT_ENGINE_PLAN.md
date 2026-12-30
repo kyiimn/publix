@@ -1023,3 +1023,18 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P41-08` (`NORM-A1`, Low): `src/engine/document-normalize.ts` `normalizeColorSet`을 `isPlainObjectRecord(raw)` 및 `isPlainObjectRecord(entry)`로 강화.
   * `WU-P41-09` (`LAYOUT-A1`, Low): `src/engine/paragraph-print.ts` — 도달 불가 `inheritsFillForOutline` 분기 제거. (**정정**: 패치 40 `LAYOUT-01`에서 추가한 분기는 `resolveTextRunPaint(..., "outline", ...)`가 이미 fill color/tint/overprint를 상속 반환하므로 dead code였음을 정직하게 기록.)
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`BOOK-A1`, `REF-A1`, `INK-A1`, `NORM-A1` 포함) **20/20 PASS**.
+
+---
+
+## Patch 42 검증/패치 로그 — 드리프트·Alias 키·`color-references`·`normalizeInkManager` 및 DOM 색상/투명 정합성 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `dbc360c`
+* **수정 내용**:
+  * `WU-P42-01` (`LAYOUT-B1`, High): `src/engine/book-sync.ts` `planDocumentSyncEvents`에 `colorsOutcome.next` 5번째 인자 전달(`detectBookSyncDrift`와 `synchronizeBookDocument` 대칭).
+  * `WU-P42-02` (`LAYOUT-B2`, Medium): `src/engine/ink-alias.ts` `isValidCustomSpotAliasSwatch` 초입에 `if (!isValidInkManagerKey(name)) return false;` 추가(`P38-T04` 슬래시 키 유지).
+  * `WU-P42-03` (`LAYOUT-B3`, `LAYOUT-B5`, Medium/Low): `src/engine/color-references.ts` `isNonSpotInkTarget`에 `isPlainObjectRecord(doc.colors)` 및 `normalized.systemRole !== undefined` 검사 추가, `doc.colors` 순회부에 `isPlainObjectRecord(entry)` 가드 통일.
+  * `WU-P42-04` (`LAYOUT-B4`, Medium): `src/engine/document-normalize.ts` `normalizeInkManager`에 `normalizedColors` 전달해 문서 `colors` 명시 비별색 타깃 `aliasTo` 제거(외부 배치 별색 보존).
+  * `WU-P42-05` (`LAYOUT-B6`, Medium): `src/components/layout/text-frame.element.ts` — 상위 `textStyle.color` 지정 시 하위 `foldedInherit` `colorTint`/`colorOverprint` 상속 차단.
+  * `WU-P42-06` (`LAYOUT-B7`, Low): `src/components/layout/frame.element.ts` `data` setter — 색상·틴트·오버프린트 조건부 갱신 계약 일치.
+  * `WU-P42-07` (`LAYOUT-B8`, Low): `src/components/layout/frame.element.ts`, `src/components/layout/td.element.ts` — `'transparent'` 반환 시 opacity hex 결합 방지 및 타원 배경 판정 통일.
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`LAYOUT-B1`~`B5` 포함) **21/21 PASS**.

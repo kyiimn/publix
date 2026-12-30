@@ -208,6 +208,19 @@ export function transformSvgPathToPdfOps(
         break;
       }
 
+      case 'A':
+        // Arc rendering is skipped, but track endpoint and reset smooth-curve
+        // reflection state so subsequent S/T/Q commands remain accurate.
+        curX = cmd.x;
+        curY = cmd.y;
+        prevCubicCtrlX = curX;
+        prevCubicCtrlY = curY;
+        prevQuadCtrlX = curX;
+        prevQuadCtrlY = curY;
+        lastWasCubic = false;
+        lastWasQuad = false;
+        break;
+
       case 'Z':
         operators.push(closePath());
         // SVG spec: closepath는 현재 점을 서브패스 시작점으로 되돌린다 —

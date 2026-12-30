@@ -1470,3 +1470,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
   * `WU-P41-04` (`ICC-A1`, `ICC-A2`, Medium/Low): `packages/imaging/src/color/icc-profile.ts` — 공용 `validateMlucElement` 추출(최상위 `desc`/`cprt` 및 `pseq` 내장 `mluc` 공유) 및 v4 `pseq` 2B/4B 정렬 호환 커서 전진.
   * `WU-P41-05` (`ICC-A3`, `ICC-A4`, Low/Low): `packages/imaging/src/color/icc-profile.ts` — v2 `pseq` `desc` `scriptCount <= 67` 및 `deviceClass === 'link'` `pseq count === 0` 거부(비-`link` 선택 태그는 유지).
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `vitest run` **39/39 files (701 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 42 검증/패치 로그 — ICC `pseq`/`mluc` · `getTempDirSync` · PDF `svg`/`ellipse`/`rounded-rect` 경로 가드 (2026-12-30)
+
+* **기준**: 메인 `04adac1e`
+* **수정 내용**:
+  * `WU-P42-08` (`ICC-B1`, `ICC-B2`, Medium/Low): `packages/imaging/src/color/icc-profile.ts` — `pseq` 엔트리 간 비-제로 2B 패딩 거부, 비-`link` `count === 0` 잔여 바이트 거부, `nextKind === 'end'` 비-제로 패딩 거부, 루프 종료 후 `cursor !== end` 거부.
+  * `WU-P42-09` (`ICC-B3`, Low): `icc-profile.ts` `validateMlucElement` — `strLen === 0` 빈 레코드 `strOffset = 0` 허용(`if (strLen > 0 && strOffset < recordsEnd)`), `P37-T08` 픽스처 `len: 2, off: 0` 교정.
+  * `WU-P42-10` (`ICC-B4`, Low): `packages/imaging/src/color/icc-transform.ts` `getTempDirSync` — `mkdirSync(resolved, { recursive: true, mode: 0o700 })` 보장.
+  * `WU-P42-11` (`PDF-B1`, Medium): `packages/imaging/src/pdf/svg-to-pdf-ops.ts` — `case 'A'`에서 `curX`/`curY` 갱신 및 `lastWasCubic`/`lastWasQuad` 초기화.
+  * `WU-P42-12` (`PDF-B2`, Medium): `packages/imaging/src/pdf/ellipse-path.ts` — `x, y, width, height` 유한성 가드 추가.
+  * `WU-P42-13` (`PDF-B3`, Low): `packages/imaging/src/pdf/rounded-rect-path.ts` — 좌표/치수 유한성, 음수/비유한 반지름 클램핑 및 인접 변 비례 축소 가드 추가(두 경로 함수 모두 반영).
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `vitest run` **40/40 files (707 passed, 1 skipped, 0 failed) PASS**.

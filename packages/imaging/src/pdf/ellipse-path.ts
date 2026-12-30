@@ -64,7 +64,16 @@ export const buildEllipsePdfPathOps = (
   width: number,
   height: number,
 ): PDFOperator[] => {
-  if (width <= 0 || height <= 0) return [];
+  if (
+    !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return [];
+  }
 
   const k = BEZIER_ARC_KAPPA;
   const cx = x + width / 2;

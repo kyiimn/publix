@@ -146,4 +146,21 @@ describe('parseSvgPathCommands — 실패 수렴 계약', () => {
     expect(parseSvgPathCommands('m 10 10')).not.toBeNull();
     expect(parseSvgPathCommands('M 10 10 Q 4 4 5 5')!.length).toBe(2);
   });
+
+  it('A 명령 후 후속 S/Q 곡선이 A의 종점과 초기화된 반사 상태를 사용한다 (P42 / PDF-B1)', () => {
+    const afterCubicArc = serialize('M 0 0 C 0 10 10 10 10 0 A 5 5 0 0 1 30 0 S 40 10 50 0');
+    const c1 = afterCubicArc[2]!.split(' ').map(Number);
+    // Reflection reset: first control point must equal A endpoint (30, 0), not reflected previous cubic
+    expect(c1[0]).toBe(30);
+    expect(c1[1]).toBe(0);
+    expect(c1[4]).toBe(50);
+    expect(c1[5]).toBe(0);
+
+    const afterArcQuad = serialize('M 0 0 A 5 5 0 0 1 20 0 Q 25 10 30 0');
+    const q = afterArcQuad[1]!.split(' ').map(Number);
+    // Cubic elevation from (20, 0) with Q control (25, 10) -> cpx1 = 20 + 2/3*(5) = 23.3333
+    expect(q[0]).toBeCloseTo(20 + (2 / 3) * 5, 3);
+    expect(q[4]).toBe(30);
+    expect(q[5]).toBe(0);
+  });
 });

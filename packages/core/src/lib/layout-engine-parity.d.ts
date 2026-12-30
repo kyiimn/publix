@@ -89,4 +89,9 @@ declare module '@layout-engine/book-sync.js' {
     targetDocumentId: string,
     options?: Record<string, unknown>,
   ): { document: { inkManager?: { inks?: Record<string, { aliasTo?: string }> } } };
+  export function detectBookSyncDrift(
+    book: { documents: Array<{ id: string }>; styleSourceDocumentId?: string | null },
+    docsById: ReadonlyMap<string, unknown>,
+    options?: Record<string, unknown>,
+  ): { driftedDocumentIds: readonly string[] };
 }

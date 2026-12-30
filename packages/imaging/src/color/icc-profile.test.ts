@@ -2190,7 +2190,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       ),
     ).toThrow(/partially overlap/);
     expect(() =>
-      inspectIccProfile(makeV4Mluc([{ locale: 0x656e5553, len: 0, off: 0 }])),
+      inspectIccProfile(makeV4Mluc([{ locale: 0x656e5553, len: 2, off: 0 }])),
     ).toThrow(/overlaps record table/);
     expect(() =>
       inspectIccProfile(
@@ -2737,5 +2737,116 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       ],
     });
     expect(() => inspectIccProfile(emptyPrtr)).not.toThrow();
+  });
+
+  it('rejects non-zero pseq padding, trailing bytes, and allows empty mluc strOffset=0 (Patch 42)', () => {
+    const writeV4Mluc = (buf: Uint8Array, sig: 'desc' | 'cprt'): void => {
+      const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+      const idx = findTagRecordIndex(buf, sig);
+      const off = dv.getUint32(128 + 4 + idx * 12 + 4, false);
+      dv.setUint32(off + 8, 1, false);
+      dv.setUint32(off + 12, 12, false);
+      dv.setUint32(off + 16, 0x656e5553, false);
+      dv.setUint32(off + 20, 2, false);
+      dv.setUint32(off + 24, 28, false);
+    };
+    const makeV4PseqLink = (pseqPayloadLength: number): { buf: Uint8Array; off: number; dv: DataView } => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'link',
+        colorSpace: 'CMYK',
+        pcs: 'CMYK',
+        versionMajor: 4,
+        versionMinor: 0,
+        tags: [
+          { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'A2B0', typeSig: 'mft1' },
+          { sig: 'pseq', typeSig: 'pseq', payloadLength: pseqPayloadLength },
+        ],
+      });
+      writeV4Mluc(buf, 'desc');
+      writeV4Mluc(buf, 'cprt');
+      const dv = new DataView(buf.buffer);
+      const off = dv.getUint32(128 + 4 + findTagRecordIndex(buf, 'pseq') * 12 + 4, false);
+      return { buf, off, dv };
+    };
+    const writeSimpleMluc = (buf: Uint8Array, dv: DataView, absOff: number): void => {
+      writeAscii(buf, absOff, 'mluc');
+      dv.setUint32(absOff + 8, 1, false);
+      dv.setUint32(absOff + 12, 12, false);
+      dv.setUint32(absOff + 16, 0x656e5553, false);
+      dv.setUint32(absOff + 20, 2, false);
+      dv.setUint32(absOff + 24, 28, false);
+    };
+
+    // ICC-B1: non-zero 2B pad between entries rejected
+    const badEntryPad = makeV4PseqLink(12 + (20 + 30 + 32) + (20 + 30 + 30));
+    badEntryPad.dv.setUint32(badEntryPad.off + 8, 2, false);
+    writeSimpleMluc(badEntryPad.buf, badEntryPad.dv, badEntryPad.off + 32);
+    writeSimpleMluc(badEntryPad.buf, badEntryPad.dv, badEntryPad.off + 62);
+    badEntryPad.buf[badEntryPad.off + 92] = 0xde;
+    badEntryPad.buf[badEntryPad.off + 93] = 0xad;
+    writeSimpleMluc(badEntryPad.buf, badEntryPad.dv, badEntryPad.off + 114);
+    writeSimpleMluc(badEntryPad.buf, badEntryPad.dv, badEntryPad.off + 144);
+    expect(() => inspectIccProfile(badEntryPad.buf)).toThrow();
+
+    // ICC-B2: non-zero trailing pad at end rejected
+    const badEndPad = makeV4PseqLink(12 + 20 + 32 + 32);
+    badEndPad.dv.setUint32(badEndPad.off + 8, 1, false);
+    writeSimpleMluc(badEndPad.buf, badEndPad.dv, badEndPad.off + 32);
+    writeSimpleMluc(badEndPad.buf, badEndPad.dv, badEndPad.off + 64);
+    badEndPad.buf[badEndPad.off + 94] = 0x01;
+    expect(() => inspectIccProfile(badEndPad.buf)).toThrow(/non-zero trailing padding/);
+
+    // ICC-B2: non-link count=0 with trailing bytes rejected
+    const trailingZero = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 16 },
+      ],
+    });
+    expect(() => inspectIccProfile(trailingZero)).toThrow(/trailing bytes/);
+
+    // ICC-B2: trailing garbage bytes after valid v4 pseq entry rejected
+    const trailingGarbage = makeV4PseqLink(12 + 20 + 32 + 32 + 8);
+    trailingGarbage.dv.setUint32(trailingGarbage.off + 8, 1, false);
+    writeSimpleMluc(trailingGarbage.buf, trailingGarbage.dv, trailingGarbage.off + 32);
+    writeSimpleMluc(trailingGarbage.buf, trailingGarbage.dv, trailingGarbage.off + 64);
+    expect(() => inspectIccProfile(trailingGarbage.buf)).toThrow(/unexpected trailing bytes/);
+
+    // ICC-B3: mluc empty record { strLen: 0, strOffset: 0 } allowed, strOffset > maxLength rejected
+    const emptyStrOk = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      versionMajor: 4,
+      versionMinor: 0,
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 28 },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    writeV4Mluc(emptyStrOk, 'cprt');
+    const esDv = new DataView(emptyStrOk.buffer);
+    const esOff = esDv.getUint32(128 + 4 + findTagRecordIndex(emptyStrOk, 'desc') * 12 + 4, false);
+    esDv.setUint32(esOff + 8, 1, false);
+    esDv.setUint32(esOff + 12, 12, false);
+    esDv.setUint32(esOff + 16, 0x656e5553, false);
+    esDv.setUint32(esOff + 20, 0, false); // strLen = 0
+    esDv.setUint32(esOff + 24, 0, false); // strOffset = 0
+    expect(() => inspectIccProfile(emptyStrOk)).not.toThrow();
+
+    const badEmptyOff = new Uint8Array(emptyStrOk);
+    new DataView(badEmptyOff.buffer).setUint32(esOff + 24, 999, false);
+    expect(() => inspectIccProfile(badEmptyOff)).toThrow(/exceeds tag length/);
   });
 });
