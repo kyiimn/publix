@@ -18,7 +18,7 @@ import {
   getResolvedOverprintMode,
   type PdfColorTargetSpace,
 } from './pdf-units.js';
-import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry, PdfSpotProfile } from './spot-color-space.js';
 import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 /**
@@ -68,6 +68,8 @@ export type DrawTextDecorationsConfig = {
   opacity?: number;
   /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
   colorRegistry?: PdfColorSpaceRegistry;
+  /** 대상 PDF/X 프로파일. `'pdfx1a'` 지정 시 `opacity < 1` 투명도 출력을 거부한다. */
+  profile?: PdfSpotProfile;
 };
 
 /**
@@ -154,12 +156,14 @@ export const drawTextDecorations = (
     });
     if (fillColorOps === null) continue;
 
+    const effectiveProfile = config.profile ?? config.colorRegistry?.profile;
     const gsOp = buildOverprintGraphicsStateOperator(page, {
       fillOpacity: config.opacity,
       strokeOpacity: 1,
       fillOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
       explicitKnockout: isResolvedExplicitKnockout(resolved),
+      ...(effectiveProfile !== undefined && { profile: effectiveProfile }),
     });
 
     page.pushOperators(

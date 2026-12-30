@@ -18,7 +18,7 @@ import {
   getResolvedOverprintMode,
   type PdfColorTargetSpace,
 } from './pdf-units.js';
-import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry, PdfSpotProfile } from './spot-color-space.js';
 import { buildRoundedRectPdfPathOps, swapTopBottomRadii, cornerRadiiMmToPt, type PdfCornerRadiiPt, type CornerRadiiMm } from './rounded-rect-path.js';
 import { buildEllipsePdfPathOps } from './ellipse-path.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
@@ -70,6 +70,8 @@ export type DrawBackgroundConfig = {
   resolvedColor?: ResolvedPdfColor;
   /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
   colorRegistry?: PdfColorSpaceRegistry;
+  /** 대상 PDF/X 프로파일. `'pdfx1a'` 지정 시 `opacity < 1` 투명도 출력을 거부한다. */
+  profile?: PdfSpotProfile;
 };
 
 /**
@@ -86,7 +88,8 @@ export type DrawBackgroundConfig = {
 const buildFillOpacityOperator = (
   page: PDFPage,
   opacity: number | undefined,
-): PDFOperator | null => buildOpacityGraphicsStateOperator(page, opacity, 1);
+  profile?: PdfSpotProfile,
+): PDFOperator | null => buildOpacityGraphicsStateOperator(page, opacity, 1, profile);
 
 /**
  * PDF 페이지에 반투명 배경색 사각형을 그린다.
@@ -141,6 +144,7 @@ export const drawBackground = (
   const hasRadius =
     radiiPt.tl > 0 || radiiPt.tr > 0 || radiiPt.br > 0 || radiiPt.bl > 0;
 
+  const effectiveProfile = config.profile ?? config.colorRegistry?.profile;
   // 기존 경로(byte-identical)는 순수 CMYK + 오버프린트 없음 + 불투명일 때만.
   const isLegacy =
     (config.resolvedColor === undefined
@@ -166,6 +170,7 @@ export const drawBackground = (
       fillOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
       explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
+      ...(effectiveProfile !== undefined && { profile: effectiveProfile }),
     });
 
     const pathX = rotated ? 0 : x;
@@ -211,7 +216,7 @@ export const drawBackground = (
     // 타원 채움 경로 — 회전 로컬 프레임은 둥근 경로와 동일하게
     // translate → rotate(−θ) → scale(1, −1) 후 로컬 (0,0)에서 그린다.
     // 타원은 180° 대칭이라 swapTopBottomRadii 불필요.
-    const fillOpacity = buildFillOpacityOperator(page, config.opacity);
+    const fillOpacity = buildFillOpacityOperator(page, config.opacity, effectiveProfile);
     page.pushOperators(
       pushGraphicsState(),
       ...(rotated
@@ -271,7 +276,7 @@ export const drawBackground = (
   }
 
   // 둥근 모서리 채움 경로 (Cubic Bézier).
-  const fillOpacity = buildFillOpacityOperator(page, config.opacity);
+  const fillOpacity = buildFillOpacityOperator(page, config.opacity, effectiveProfile);
   const pathRadii = rotated ? swapTopBottomRadii(radiiPt) : radiiPt;
   const pathX = rotated ? 0 : x;
   const pathY = rotated ? 0 : y;

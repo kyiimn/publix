@@ -40,6 +40,14 @@ import {
   rgbToHex as layoutRgbToHex,
 } from '@layout-engine/color-conversion.js';
 import { normalizeDocumentData as layoutNormalizeDocumentData } from '@layout-engine/document-normalize.js';
+import {
+  collectSwatchInternalReferences as layoutCollectSwatchInternalReferences,
+  findUnusedSwatches as layoutFindUnusedSwatches,
+  mergeColorsInDocumentData as layoutMergeColorsInDocumentData,
+  normalizeColorSetEntries as layoutNormalizeColorSetEntries,
+  renameColorInDocumentData as layoutRenameColorInDocumentData,
+  replaceColorInDocumentData as layoutReplaceColorInDocumentData,
+} from '@layout-engine/color-references.js';
 
 const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
   ({
@@ -846,5 +854,144 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     });
     expect(filteredProductDoc.mixedInkGroups?.map((g) => g.id)).toEqual(['ok-after-filter']);
     expect(filteredProductDoc.mixedInkGroups?.[0]?.inks).toHaveLength(1);
+  });
+
+  it('maintains Patch 38 safety and integrity for document-normalize and color-references (P38-T01..T07)', () => {
+    const makeSpot = (spotName: string): BaseColorSwatch => ({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName,
+    });
+
+    // P38-T01: inkManager.inks === null does not throw
+    expect(() =>
+      layoutNormalizeDocumentData({ pages: [], inkManager: { inks: null } }),
+    ).not.toThrow();
+
+    // P38-T02: corrupt swatches do not throw RangeError in color-references helpers
+    const corruptDoc = {
+      pages: [],
+      colors: {
+        SpotA: makeSpot('SpotA'),
+        SpotB: makeSpot('SpotB'),
+        Bogus: { kind: 'bogus' },
+        OutOfRange: { c: 999, m: 0, y: 0, k: 0 },
+      },
+    };
+    expect(() => layoutFindUnusedSwatches(corruptDoc)).not.toThrow();
+    expect(() => layoutCollectSwatchInternalReferences(corruptDoc.colors)).not.toThrow();
+    expect(() => layoutNormalizeColorSetEntries(corruptDoc.colors)).not.toThrow();
+    expect(() => layoutRenameColorInDocumentData(corruptDoc, 'SpotA', 'SpotRenamed')).not.toThrow();
+    expect(() => layoutReplaceColorInDocumentData(corruptDoc, 'SpotA', 'SpotB')).not.toThrow();
+    expect(() => layoutMergeColorsInDocumentData(corruptDoc, ['SpotA'], 'SpotB')).not.toThrow();
+
+    // P38-T03: mixedInkGroups deduped after spot replace/merge, and non-base target removed
+    const grpDoc = {
+      pages: [],
+      colors: {
+        SpotA: makeSpot('SpotA'),
+        SpotB: makeSpot('SpotB'),
+        SpotC: makeSpot('SpotC'),
+        TintOfC: { kind: 'tint', parentName: 'SpotC', tint: 50 },
+      },
+      mixedInkGroups: [
+        {
+          id: 'g1',
+          name: 'G1',
+          inks: [
+            { name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 },
+            { name: 'SpotB', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 },
+          ],
+        },
+      ],
+    };
+    const replacedGrp = layoutReplaceColorInDocumentData(grpDoc, 'SpotA', 'SpotB') as {
+      mixedInkGroups?: Array<{ inks: Array<{ name: string; type: string }> }>;
+    };
+    expect(replacedGrp.mixedInkGroups?.[0]?.inks).toHaveLength(1);
+    expect(replacedGrp.mixedInkGroups?.[0]?.inks[0]?.name).toBe('SpotB');
+
+    const mergedGrp = layoutMergeColorsInDocumentData(grpDoc, ['SpotA'], 'SpotB') as {
+      mixedInkGroups?: Array<{ inks: Array<{ name: string; type: string }> }>;
+    };
+    expect(mergedGrp.mixedInkGroups?.[0]?.inks).toHaveLength(1);
+
+    const tintReplacedGrp = layoutReplaceColorInDocumentData(grpDoc, 'SpotA', 'TintOfC') as {
+      mixedInkGroups?: Array<{ inks: Array<{ name: string; type: string }> }>;
+    };
+    expect(tintReplacedGrp.mixedInkGroups?.[0]?.inks.every((i) => i.name !== 'TintOfC')).toBe(true);
+
+    // P38-T04: swatch key with '/' but valid spotName survives normalizeMixedInkGroups
+    const slashDoc = layoutNormalizeDocumentData({
+      colors: { 'Brand/Red': makeSpot('BrandRed') },
+      mixedInkGroups: [
+        {
+          id: 'slash',
+          name: 'Slash',
+          inks: [{ name: 'Brand/Red', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+      ],
+    });
+    expect(slashDoc.mixedInkGroups).toHaveLength(1);
+
+    // P38-T05: MixedInk removes invalid tint component after replacement and merges NFC duplicates
+    const mixDoc = {
+      pages: [],
+      colors: {
+        SpotA: makeSpot('SpotA'),
+        SpotC: makeSpot('SpotC'),
+        SpotNfc: makeSpot('SpotCaf\u00e9'),
+        SpotNfd: makeSpot('SpotCafe\u0301'),
+        TintOfC: { kind: 'tint', parentName: 'SpotC', tint: 50 },
+        Mix1: {
+          kind: 'mixed-ink',
+          components: [
+            { name: 'SpotA', type: 'spot', tint: 40 },
+            { name: 'SpotC', type: 'spot', tint: 60 },
+          ],
+        },
+        MixNfc: {
+          kind: 'mixed-ink',
+          components: [
+            { name: 'SpotNfc', type: 'spot', tint: 50 },
+            { name: 'SpotNfd', type: 'spot', tint: 50 },
+          ],
+        },
+      },
+    };
+    const mixAfterTint = layoutReplaceColorInDocumentData(mixDoc, 'SpotA', 'TintOfC') as {
+      colors: Record<string, { components?: Array<{ name: string; type: string }> }>;
+    };
+    expect(mixAfterTint.colors.Mix1?.components).toEqual([{ name: 'SpotC', type: 'spot', tint: 60 }]);
+
+    const mixAfterNfc = layoutReplaceColorInDocumentData(mixDoc, 'SpotNfd', 'SpotNfc') as {
+      colors: Record<string, { components?: Array<{ name: string; type: string; tint: number }> }>;
+    };
+    expect(mixAfterNfc.colors.MixNfc?.components).toHaveLength(1);
+    expect(mixAfterNfc.colors.MixNfc?.components?.[0]?.tint).toBeCloseTo(75, 6);
+
+    // P38-T06: case-insensitive protected names rejected in renameColorInDocumentData
+    expect(() => layoutRenameColorInDocumentData(grpDoc, 'SpotA', 'all')).toThrow();
+    expect(() => layoutRenameColorInDocumentData(grpDoc, 'SpotA', 'cyan')).toThrow();
+
+    // P38-T07: default and lone surrogate rejected in normalizeMixedInkGroups
+    const idNormDoc = layoutNormalizeDocumentData({
+      colors: { SpotA: makeSpot('SpotA') },
+      mixedInkGroups: [
+        {
+          id: 'default',
+          name: 'Valid',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+        {
+          id: 'valid',
+          name: 'bad\ud800',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+      ],
+    });
+    expect(idNormDoc.mixedInkGroups).toBeUndefined();
   });
 });

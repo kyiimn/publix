@@ -1418,3 +1418,16 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (688 passed, 1 skipped, 0 failed)**.
 
+---
+
+## Patch 38 검증/패치 로그 — ICC CLUT 채널/달력 · `srgbIccProfile` 전달 · PDF/X-1a 프로파일 전파 (WU-P38-07~11, 2026-12-30)
+
+* `WU-P38-07` (`ACBIC-01`): `icc-profile.ts` — `mAB `/`mBA ` `clutOffset === 0 && inCh !== outCh` 거부(`P38-T08`; 하위 섹션 검증 뒤 배치해 구체 오류 우선).
+* `WU-P38-08` (`ACBIC-02`): `icc-profile.ts` — 헤더 `dateTimeNumber` `dtYear >= 1` 및 월별 일수(윤년 포함) 검증(`P38-T09`).
+* `WU-P38-09` (`IMG-01`): `spot-raster-to-pdf.ts` — 비태그 RGB 스팟 래스터에 `pdfx4.srgbIccProfile` 전달 복원(`P38-T10`).
+* `WU-P38-10` (`PDF-01`): `spot-color-space.ts` `PdfColorSpaceRegistry.profile` 노출, `opacity-gs.ts` `buildOpacityGraphicsStateOperator` `profile` 인자 추가.
+* `WU-P38-11` (`PDF-01`): `draw-*.ts` 7개 헬퍼(`background`/`border`/`column-rules`/`diagonal`/`line`/`table-border`/`text-decoration`)에 `profile?: PdfSpotProfile` 및 `effectiveProfile = config.profile ?? config.colorRegistry?.profile` 전파(`P38-T11`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (692 passed, 1 skipped, 0 failed)**.
+

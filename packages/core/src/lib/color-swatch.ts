@@ -396,7 +396,7 @@ export const hasOnlyAllowedLegacyKeys = (
   return true;
 };
 
-const isValidIdentifierString = (value: unknown): value is string =>
+export const isValidIdentifierString = (value: unknown): value is string =>
   typeof value === 'string' &&
   value.trim().length > 0 &&
   value === value.trim() &&

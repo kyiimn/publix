@@ -485,7 +485,7 @@ const convertBasePlanesToCmyk = async (
             'Untagged RGB PSD/TIFF with spot channels has no embedded ICC profile; embed an RGB ICC profile or explicitly enable assumeSrgbForUntaggedRgb (ISO 15930-7:2010 / ISO 15930-1:2001)',
           );
         }
-        sourceIccProfile = undefined;
+        sourceIccProfile = pdfx4.srgbIccProfile;
       }
       const cmyk = await transformRgbPlanesToCmykWithIcc(
         { r, g, b },

@@ -250,4 +250,11 @@ describe('buildOverprintGraphicsStateOperator', () => {
     buildOverprintGraphicsStateOperator(p2, { fillOverprint: true });
     expect(readExtGStates(p2)).toEqual([{ op: true }]);
   });
+
+  it('rejects opacity < 1 under pdfx1a in buildOpacityGraphicsStateOperator (P38-T11)', async () => {
+    const page = await makePage();
+    expect(() => buildOpacityGraphicsStateOperator(page, 0.5, 0.5, 'pdfx1a')).toThrow(RangeError);
+    expect(() => buildOpacityGraphicsStateOperator(page, 1, 1, 'pdfx1a')).not.toThrow();
+    expect(() => buildOpacityGraphicsStateOperator(page, 0.5, 0.5, 'pdfx4')).not.toThrow();
+  });
 });

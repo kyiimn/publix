@@ -27,7 +27,7 @@ import {
   getResolvedOverprintMode,
   type PdfColorTargetSpace,
 } from './pdf-units.js';
-import type { ResolvedPdfColor, PdfColorSpaceRegistry } from './spot-color-space.js';
+import type { ResolvedPdfColor, PdfColorSpaceRegistry, PdfSpotProfile } from './spot-color-space.js';
 import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 
 export type PdfLineStrokeStyle = 'solid' | 'dotted' | 'dashed' | 'dash-dot' | 'double';
@@ -71,6 +71,8 @@ export type DrawLineConfig = {
   resolvedColor?: ResolvedPdfColor;
   /** 별색/DeviceN 색상 공간 등록을 위한 페이지 로컬 레지스트리. */
   colorRegistry?: PdfColorSpaceRegistry;
+  /** 대상 PDF/X 프로파일. `'pdfx1a'` 지정 시 `opacity < 1` 투명도 출력을 거부한다. */
+  profile?: PdfSpotProfile;
 };
 
 type ArrowPrimitivePt =
@@ -285,6 +287,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
   });
   if (fillColorOps === null || strokeColorOps === null) return;
 
+  const effectiveProfile = config.profile ?? config.colorRegistry?.profile;
   const gsOp = buildOverprintGraphicsStateOperator(page, {
     fillOpacity: config.opacity,
     strokeOpacity: config.opacity,
@@ -292,6 +295,7 @@ export const drawLine = (page: PDFPage, config: DrawLineConfig): void => {
     strokeOverprint: isResolvedOverprint(resolved),
     overprintMode: getResolvedOverprintMode(resolved),
     explicitKnockout: resolved.kind !== 'paper' && resolved.overprint === false,
+    ...(effectiveProfile !== undefined && { profile: effectiveProfile }),
   });
 
   const startPrim = computeArrowheadPt(startArrow, strokeWidth, arrowScale, 0, cyPt, -1);

@@ -346,25 +346,44 @@ export const inspectIccProfile = (
     throw new Error(`ICC profile PCS "${pcs}" is invalid (expected XYZ or Lab)`);
   }
 
+  const dtYear = view.getUint16(ICC_DATETIME_OFFSET, false);
   const dtMonth = view.getUint16(ICC_DATETIME_OFFSET + 2, false);
   const dtDay = view.getUint16(ICC_DATETIME_OFFSET + 4, false);
   const dtHour = view.getUint16(ICC_DATETIME_OFFSET + 6, false);
   const dtMinute = view.getUint16(ICC_DATETIME_OFFSET + 8, false);
   const dtSecond = view.getUint16(ICC_DATETIME_OFFSET + 10, false);
   const isAllZeroDateTime =
-    view.getUint16(ICC_DATETIME_OFFSET, false) === 0 &&
+    dtYear === 0 &&
     dtMonth === 0 &&
     dtDay === 0 &&
     dtHour === 0 &&
     dtMinute === 0 &&
     dtSecond === 0;
-  if (
-    !isAllZeroDateTime &&
-    (dtMonth < 1 || dtMonth > 12 || dtDay < 1 || dtDay > 31 || dtHour > 23 || dtMinute > 59 || dtSecond > 59)
-  ) {
-    throw new Error(
-      `ICC profile header date/time is invalid (${dtMonth}/${dtDay} ${dtHour}:${dtMinute}:${dtSecond}, ISO 15076-1 §7.2.7)`,
-    );
+  if (!isAllZeroDateTime) {
+    const isLeapYear =
+      (dtYear % 4 === 0 && dtYear % 100 !== 0) || dtYear % 400 === 0;
+    const daysInMonth =
+      dtMonth === 2
+        ? isLeapYear
+          ? 29
+          : 28
+        : dtMonth === 4 || dtMonth === 6 || dtMonth === 9 || dtMonth === 11
+          ? 30
+          : 31;
+    if (
+      dtYear < 1 ||
+      dtMonth < 1 ||
+      dtMonth > 12 ||
+      dtDay < 1 ||
+      dtDay > daysInMonth ||
+      dtHour > 23 ||
+      dtMinute > 59 ||
+      dtSecond > 59
+    ) {
+      throw new Error(
+        `ICC profile header date/time is invalid (${dtYear}-${dtMonth}-${dtDay} ${dtHour}:${dtMinute}:${dtSecond}, ISO 15076-1 §7.2.7)`,
+      );
+    }
   }
   const flags = view.getUint32(ICC_FLAGS_OFFSET, false);
   if ((flags & ICC_RESERVED_FLAGS_MASK) !== 0) {
@@ -610,6 +629,11 @@ export const inspectIccProfile = (
             );
           }
         }
+      }
+      if (clutOffset === 0 && inCh !== outCh) {
+        throw new Error(
+          `ICC profile tag ${tagName} (${typeSig}) requires equal input/output channels when CLUT is absent (got ${inCh} -> ${outCh}, ISO 15076-1 §10.10/§10.11)`,
+        );
       }
     } else if (typeSig === 'desc') {
       const asciiCount = view.getUint32(tag.offset + 8, false);

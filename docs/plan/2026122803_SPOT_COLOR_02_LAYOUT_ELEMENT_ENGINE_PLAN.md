@@ -976,3 +976,13 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/document-normalize.ts`: `normalizeSpotPlateKey`(NFC)·`isPlainObjectRecord` 재사용(`P37-T02`), `MIXED_INK_RAMP_EPSILON = 1e-9`·`MAX_MIXED_INK_GROUP_COMBINATIONS = 4096`·헤더 공백/금지키 차단(`P37-T03`), `normalizeInkManager` 키/`aliasTo` 위생 강화(프로세스 잉크 `aliasTo` 허용 유지, `P37-T04`).
   * `src/engine/color-conversion.ts`: `hexToRgb` 비문자열 가드(`P37-T06`), `rgbToHex` 클램프·반올림·`-0`/`NaN`/`Infinity`·비객체 방어(`P37-T07`).
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P37-T02`~`P37-T07` 포함) **16/16 PASS**.
+
+---
+
+## Patch 38 검증/패치 로그 — SSOT 헬퍼 노출 · `document-normalize` 가드 · `color-references` 비예외화/정리 (WU-P38-02~06, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `isValidIdentifierString`, `isReservedSpotColorantName`, `tryNormalizeSwatchEntry` export.
+  * `src/engine/document-normalize.ts`: `normalizeInkManager` `isPlainObjectRecord` 가드(`inks: null` 크래시 방지, `P38-T01`), `ink.name` 잘못된 `normalizeSpotColorantName` 체크 제거(`P38-T04`), `id`/`name`/`ink.name` `isValidIdentifierString` 통일(`P38-T07`).
+  * `src/engine/color-references.ts`: `isProtectedSwatchName` 대소문자 무시 `isReservedSpotColorantName` 적용(`P38-T06`), `normalizeSwatchEntry` 7곳을 `tryNormalizeSwatchEntry`로 전환(`P38-T02`), `mergeMixedComponents` `(type, NFC plate)` 키 분리 및 무효 spot 성분 필터링(`P38-T05`), `cleanupMixedInkGroupsAfterReplacement` 무조건 실행 및 중복/무효 spot 제거(`P38-T03`).
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P38-T01`~`P38-T07` 포함) **17/17 PASS**.

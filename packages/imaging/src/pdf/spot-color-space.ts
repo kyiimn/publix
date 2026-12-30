@@ -124,6 +124,8 @@ export type PdfColorSpaceFactory = {
 /** Page-local colour-space registry that attaches spaces to `/Resources`. */
 export type PdfColorSpaceRegistry = {
   readonly page: PDFPage;
+  /** Effective PDF/X profile configured on this registry (`'pdfx4'` by default). */
+  readonly profile?: PdfSpotProfile;
   /** Registers (or reuses) a `/Separation` colour space and returns its resource key. */
   registerSeparation(def: PdfSeparationDefinition): PDFName;
   /** Registers (or reuses) a `/DeviceN` colour space and returns its resource key. */
@@ -1399,5 +1401,5 @@ export const createPdfColorSpaceRegistry = (
       alternate: { model: 'cmyk', cmyk: REGISTRATION_CMYK },
     });
 
-  return { page, registerSeparation, registerDeviceN, registerRegistration };
+  return { page, profile: registryProfile, registerSeparation, registerDeviceN, registerRegistration };
 };

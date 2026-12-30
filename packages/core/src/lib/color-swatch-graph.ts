@@ -25,6 +25,7 @@ import {
   isPlainObjectRecord,
   isReservedSpotNameInsensitive,
   isValidBookRefText,
+  isValidIdentifierString,
   isValidSpotPlateName,
   type BaseColorSwatch,
   type CMYKColorSet,
@@ -716,18 +717,12 @@ const validateMixedInkSwatch = (
       `Mixed ink swatch "${swatchName}" description must be a string`,
     );
   }
-  if (
-    entry.groupId !== undefined &&
-    (typeof entry.groupId !== 'string' ||
-      entry.groupId.trim().length === 0 ||
-      entry.groupId !== entry.groupId.trim() ||
-      FORBIDDEN_SWATCH_KEYS.has(entry.groupId))
-  ) {
+  if (entry.groupId !== undefined && !isValidIdentifierString(entry.groupId)) {
     pushIssue(
       issues,
       'invalid-swatch-entry',
       swatchName,
-      `Mixed ink swatch "${swatchName}" groupId must be a valid non-empty, unpadded, non-forbidden string`,
+      `Mixed ink swatch "${swatchName}" groupId must be a valid non-empty, unpadded, non-forbidden identifier without lone UTF-16 surrogates`,
     );
   }
   const components = Array.isArray(entry.components) ? entry.components : [];
@@ -1241,6 +1236,8 @@ export const validateMixedInkGroups = (
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group id must not be empty or padded');
     } else if (FORBIDDEN_SWATCH_KEYS.has(groupId)) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Forbidden mixed ink group id "${groupId}"`);
+    } else if (!isValidIdentifierString(groupId)) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Invalid mixed ink group id "${groupId}"`);
     } else if (seenIds.has(groupId)) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Duplicate mixed ink group id "${groupId}"`);
     } else {
@@ -1251,6 +1248,8 @@ export const validateMixedInkGroups = (
       pushIssue(issues, 'invalid-mixed-ink-group', groupId, 'Mixed ink group name must not be empty or padded');
     } else if (FORBIDDEN_SWATCH_KEYS.has(groupName)) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupId, `Forbidden mixed ink group name "${groupName}"`);
+    } else if (!isValidIdentifierString(groupName)) {
+      pushIssue(issues, 'invalid-mixed-ink-group', groupId, `Invalid mixed ink group name "${groupName}"`);
     }
 
     const rawInks = group.inks;

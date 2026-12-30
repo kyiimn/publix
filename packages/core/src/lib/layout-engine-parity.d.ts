@@ -59,3 +59,12 @@ declare module '@layout-engine/document-normalize.js' {
     inkManager?: { inks?: Record<string, { aliasTo?: string }> };
   };
 }
+
+declare module '@layout-engine/color-references.js' {
+  export function findUnusedSwatches(doc: unknown): string[];
+  export function collectSwatchInternalReferences(set: unknown): Set<string>;
+  export function normalizeColorSetEntries(set: unknown): Record<string, unknown>;
+  export function renameColorInDocumentData(doc: unknown, oldName: string, newName: string): unknown;
+  export function replaceColorInDocumentData(doc: unknown, oldName: string, newName: string): unknown;
+  export function mergeColorsInDocumentData(doc: unknown, sourceNames: string[], targetName: string): unknown;
+}

@@ -1455,3 +1455,28 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (176/176 tests) PASS**.
 * `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (688 passed, 1 skipped, 0 failed)**.
+
+---
+
+## Patch 38 검증/패치 로그 — 5대 구조 축 통합 (CORE-01~07, ACBIC-01~02, IMG-01, PDF-01, 2026-12-30)
+
+* **기준 커밋**: `publix` `bab6be6c` (`packages/layout-element` 서브모듈 `2fd6e58`)
+* **대상**: `packages/core/src/lib/{color-swatch,color-swatch-graph,color-swatch-graph.test,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/layout-element/src/engine/{color-resolver,document-normalize,color-references}.ts`, `packages/imaging/src/color/{icc-profile,icc-profile.test}.ts`, `packages/imaging/src/image/{spot-raster-to-pdf,spot-raster-to-pdf.test}.ts`, `packages/imaging/src/pdf/{spot-color-space,opacity-gs,draw-*,overprint-gs.test,spot-color-draw.test}.ts`
+
+### 적용 내역 (`WU-P38-01` ~ `WU-P38-14`)
+* `WU-P38-01` (`CORE-07`): `color-swatch.ts` `isValidIdentifierString` export 및 `color-swatch-graph.ts` `groupId`/`MixedInkGroupDef.id`/`name` 검증 통일(`'default'`·단독 서로게이트 거부, `P38-T07`).
+* `WU-P38-02` (`CORE-02`, `CORE-06`, `CORE-07`): `layout-element` `color-resolver.ts` — `isValidIdentifierString`, `isReservedSpotColorantName`, `tryNormalizeSwatchEntry` export.
+* `WU-P38-03` (`CORE-01`, `CORE-04`, `CORE-07`): `document-normalize.ts` — `normalizeInkManager` `isPlainObjectRecord` 가드(`inks: null` 크래시 방지, `P38-T01`), `ink.name` 잘못된 `normalizeSpotColorantName` 체크 제거(`'Brand/Red'` 키 + 유효 `spotName` 허용, `P38-T04`), `id`/`name`/`ink.name` `isValidIdentifierString` 통일(`P38-T07`).
+* `WU-P38-04` (`CORE-02`, `CORE-06`): `color-references.ts` — `isProtectedSwatchName`에 대소문자 무시 `isReservedSpotColorantName` 적용(`P38-T06`), `normalizeSwatchEntry` 7곳을 비예외 `tryNormalizeSwatchEntry`로 전환(`P38-T02`).
+* `WU-P38-05` (`CORE-05`): `color-references.ts` — `resolveMixedSpotPlateKey` 및 `mergeMixedComponents` `(type, NFC plate)` 키 분리, 무효 spot 성분 필터링(`P38-T05`).
+* `WU-P38-06` (`CORE-03`): `color-references.ts` — `cleanupMixedInkGroupsAfterReplacement` 무조건 실행 및 중복/무효 spot 제거(`P38-T03`).
+* `WU-P38-07` (`ACBIC-01`): `icc-profile.ts` — `mAB `/`mBA ` `clutOffset === 0 && inCh !== outCh` 거부(`P38-T08`; 기존 `badB2A` `A2B0` `mft1` 및 `sharedCurve` `CLUT`+`aCurve` 정합화).
+* `WU-P38-08` (`ACBIC-02`): `icc-profile.ts` — 헤더 `dateTimeNumber` `dtYear >= 1` 및 월별 일수(윤년 포함) 검증(`P38-T09`, all-zero 허용 유지).
+* `WU-P38-09` (`IMG-01`): `spot-raster-to-pdf.ts` — 비태그 RGB 스팟 래스터에 `pdfx4.srgbIccProfile` 전달 복원(`P38-T10`).
+* `WU-P38-10` (`PDF-01`): `spot-color-space.ts` `PdfColorSpaceRegistry.profile` 노출, `opacity-gs.ts` `buildOpacityGraphicsStateOperator` 4번째 인자 `profile` 추가.
+* `WU-P38-11` (`PDF-01`): `draw-background`, `draw-border`, `draw-column-rules`, `draw-diagonal`, `draw-line`, `draw-table-border`, `draw-text-decoration` 7개 헬퍼에 `profile?: PdfSpotProfile` 및 `effectiveProfile = config.profile ?? config.colorRegistry?.profile` 전파(`P38-T11`).
+
+### 검증 결과 (`WU-P38-14`)
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (178/178 tests) PASS**.
+* `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (692 passed, 1 skipped, 0 failed)**.

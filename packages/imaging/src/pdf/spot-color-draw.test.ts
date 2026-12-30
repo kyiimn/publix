@@ -947,4 +947,126 @@ describe('cmyk with overprint=false emits explicit knockout ExtGState (WU-10-12)
       expect(specOps, pair.name).toContain(legacyColorOp);
     }
   });
+
+  it('rejects opacity < 1 under pdfx1a directly and via PdfColorSpaceRegistry.profile across all 7 draw helpers (P38-T11)', async () => {
+    const spot: ResolvedPdfColor = {
+      kind: 'separation',
+      spotName: 'PANTONE 185 C',
+      tint: 1,
+      alternate: { model: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } },
+    };
+    const cases: Array<{
+      name: string;
+      run: (
+        page: PDFPage,
+        opts: {
+          profile?: 'pdfx1a' | 'pdfx4';
+          registry?: ReturnType<typeof createPdfColorSpaceRegistry>;
+          opacity: number;
+        },
+      ) => void;
+    }> = [
+      {
+        name: 'background',
+        run: (page, opts) =>
+          drawBackground(page, {
+            color: BLACK,
+            rect: { x: 10, y: 20, width: 30, height: 15 },
+            opacity: opts.opacity,
+            resolvedColor: spot,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+      {
+        name: 'border',
+        run: (page, opts) =>
+          drawBorder(page, {
+            color: BLACK,
+            style: 'solid',
+            width: { top: 1, right: 1, bottom: 1, left: 1 },
+            rect: { x: 10, y: 20, width: 30, height: 15 },
+            opacity: opts.opacity,
+            resolvedColor: spot,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+      {
+        name: 'column-rules',
+        run: (page, opts) =>
+          drawColumnRules(page, {
+            rules: [{ x: 10, y1: 20, y2: 40, width: 0.5, color: BLACK, style: 'solid', resolvedColor: spot }],
+            opacity: opts.opacity,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+      {
+        name: 'diagonals',
+        run: (page, opts) =>
+          drawDiagonals(page, {
+            diagonals: [{ direction: 'tl-br', x1: 0, y1: 0, x2: 10, y2: 10, width: 0.5, color: BLACK, resolvedColor: spot }],
+            opacity: opts.opacity,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+      {
+        name: 'line',
+        run: (page, opts) =>
+          drawLine(page, {
+            rect: { x: 10, y: 20, width: 30, height: 0 },
+            color: BLACK,
+            strokeWidth: 1,
+            strokeStyle: 'solid',
+            lineCap: 'butt',
+            startArrow: 'none',
+            endArrow: 'none',
+            arrowScale: 1,
+            opacity: opts.opacity,
+            resolvedColor: spot,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+      {
+        name: 'table-border',
+        run: (page, opts) =>
+          drawTableBorderEdges(page, {
+            rowCount: 3,
+            colCount: 3,
+            edges: [{ direction: 'horizontal', x: 10, y: 20, length: 30, width: 1, color: BLACK, style: 'solid', lineIndex: 1, resolvedColor: spot }],
+            opacity: opts.opacity,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+      {
+        name: 'text-decoration',
+        run: (page, opts) =>
+          drawTextDecorations(page, {
+            decorations: [{ kind: 'underline', x: 10, y: 20, width: 30, height: 0.2, color: BLACK, resolvedColor: spot }],
+            opacity: opts.opacity,
+            ...(opts.registry !== undefined && { colorRegistry: opts.registry }),
+            ...(opts.profile !== undefined && { profile: opts.profile }),
+          }),
+      },
+    ];
+
+    for (const c of cases) {
+      const p1 = await makePage();
+      const reg4 = createPdfColorSpaceRegistry(p1, { profile: 'pdfx4' });
+      expect(() => c.run(p1, { registry: reg4, profile: 'pdfx1a', opacity: 0.5 }), `${c.name} direct`).toThrow(RangeError);
+      const p2 = await makePage();
+      const reg1a = createPdfColorSpaceRegistry(p2, { profile: 'pdfx1a' });
+      expect(() => c.run(p2, { registry: reg1a, opacity: 0.5 }), `${c.name} registry`).toThrow(RangeError);
+      const p3 = await makePage();
+      const reg1aOk = createPdfColorSpaceRegistry(p3, { profile: 'pdfx1a' });
+      expect(() => c.run(p3, { registry: reg1aOk, opacity: 1 }), `${c.name} opaque`).not.toThrow();
+      const p4 = await makePage();
+      const reg4Ok = createPdfColorSpaceRegistry(p4, { profile: 'pdfx4' });
+      expect(() => c.run(p4, { registry: reg4Ok, opacity: 0.5 }), `${c.name} pdfx4`).not.toThrow();
+    }
+  });
 });

@@ -1604,4 +1604,47 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(initialReads).toBe(1);
     expect(issues.some((i) => i.message.includes('exceeds 100%'))).toBe(true);
   });
+
+  it('rejects default/surrogate groupId and MixedInkGroupDef id/name, and accepts Brand/Red swatch key with valid spotName (P38-T04, P38-T07)', () => {
+    const swatches: CMYKColorSet = {
+      'Brand/Red': makeSpotBase('BrandRed'),
+      BadMix: {
+        kind: 'mixed-ink',
+        groupId: 'default',
+        components: [{ name: 'Brand/Red', type: 'spot', tint: 50 }],
+      },
+      SurrogateMix: {
+        kind: 'mixed-ink',
+        groupId: 'bad\ud800',
+        components: [{ name: 'Brand/Red', type: 'spot', tint: 50 }],
+      },
+    };
+    const graphIssues = validateSwatchGraph(swatches);
+    expect(graphIssues.some((i) => i.swatchName === 'BadMix' && i.code === 'invalid-swatch-entry')).toBe(true);
+    expect(graphIssues.some((i) => i.swatchName === 'SurrogateMix' && i.code === 'invalid-swatch-entry')).toBe(true);
+
+    const groupIssues = validateMixedInkGroups(
+      [
+        {
+          id: 'default',
+          name: 'Valid Name',
+          inks: [{ name: 'Brand/Red', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+        {
+          id: 'valid-id',
+          name: 'bad\ud800',
+          inks: [{ name: 'Brand/Red', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+        {
+          id: 'slash-key-ok',
+          name: 'Slash Key OK',
+          inks: [{ name: 'Brand/Red', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+      ],
+      swatches,
+    );
+    expect(groupIssues.some((i) => i.message.includes('Invalid mixed ink group id "default"'))).toBe(true);
+    expect(groupIssues.some((i) => i.message.includes('Invalid mixed ink group name'))).toBe(true);
+    expect(groupIssues.some((i) => i.swatchName === 'Slash Key OK')).toBe(false);
+  });
 });

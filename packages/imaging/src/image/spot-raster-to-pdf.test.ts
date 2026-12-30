@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   PDFArray,
   PDFDict,
@@ -17,6 +17,7 @@ import {
   type PDFObject,
 } from 'pdf-lib';
 import { getIccProfileId } from '../color/icc-profile.js';
+import * as iccTransform from '../color/icc-transform.js';
 import { getStandardSrgbIccProfile } from '../icc/index.js';
 import { encodePdfSpotName } from '../pdf/spot-color-space.js';
 import { evaluateDuotoneCurve, type ParsedSpotRaster } from './psd-tiff-spot-parser.js';
@@ -1254,5 +1255,48 @@ describe('convertSpotRasterToPdfToFile — legacy fallback', () => {
       await expect(PDFDocument.load(bytes1a, { updateMetadata: false })).resolves.toBeDefined();
       await expect(PDFDocument.load(bytes4, { updateMetadata: false })).resolves.toBeDefined();
     });
+  });
+
+  it('forwards pdfx4.srgbIccProfile bytes for untagged RGB + spot PSD when assumeSrgbForUntaggedRgb is true (P38-T10)', async () => {
+    const customRgbProfile = new Uint8Array(getStandardSrgbIccProfile());
+    const spotIrb = [
+      ...irbBlock(0x0435, displayInfoV2([{ colorSpace: 2, c: cmykToComponents(PANTONE_185_CMYK), opacity: 100, kind: 2 }])),
+      ...irbBlock(0x0415, unicodeNames(['PANTONE 185 C'])),
+    ];
+    const psd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 8,
+      colorMode: 3,
+      irbBlocks: spotIrb,
+      compression: 0,
+      imageData: [255, 0, 0, 0],
+    });
+    const spy = vi.spyOn(iccTransform, 'transformRgbPlanesToCmykWithIcc').mockResolvedValue({
+      c: new Uint8Array([0]),
+      m: new Uint8Array([255]),
+      y: new Uint8Array([255]),
+      k: new Uint8Array([0]),
+    });
+    try {
+      const wrote = await convertSpotRasterToPdfToFile(psd, join(testOutDir, 'rgb-custom-srgb.pdf'), {
+        dpi: 72,
+        pdfx4: {
+          outputIntentProfileId: ICC_ID,
+          outputIntentIccProfile: ICC_BYTES,
+          spotColorPolicy: 'preserve',
+          profile: 'pdfx4',
+          assumeSrgbForUntaggedRgb: true,
+          srgbIccProfile: customRgbProfile,
+        },
+      });
+      expect(wrote).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      const passedOpts = spy.mock.calls[0]?.[4] as { sourceIccProfile?: Uint8Array } | undefined;
+      expect(passedOpts?.sourceIccProfile).toBe(customRgbProfile);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

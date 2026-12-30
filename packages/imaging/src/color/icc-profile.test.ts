@@ -262,7 +262,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
         { sig: 'wtpt', typeSig: 'XYZ ' },
-        { sig: 'A2B0', typeSig: 'mAB ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
         { sig: 'B2A0', typeSig: 'mAB ' },
       ],
     });
@@ -1246,7 +1246,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
           { sig: 'cprt', typeSig: 'text' },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'A2B0', typeSig: 'mAB ', ...(a2bLen !== undefined ? { payloadLength: a2bLen } : {}) },
-          { sig: 'B2A0', typeSig: 'mBA ' },
+          { sig: 'B2A0', typeSig: 'mft2' },
         ],
       });
 
@@ -1383,7 +1383,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
           { sig: 'cprt', typeSig: 'text' },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'A2B0', typeSig: 'mAB ', ...(a2bLen !== undefined ? { payloadLength: a2bLen } : {}) },
-          { sig: 'B2A0', typeSig: 'mBA ' },
+          { sig: 'B2A0', typeSig: 'mft2' },
         ],
       });
 
@@ -1404,14 +1404,19 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     expect(() => inspectIccProfile(clutOnly)).toThrow(/clutOffset and aCurveOffset must both be set or both be 0/);
 
     // P26.2-T01: identical shared curve offset between bCurve [32, 68) and mCurve [32, 68) is valid (ISO 15076-1 §10.10)
-    const sharedCurve = buildMab(140);
+    const sharedCurve = buildMab(232);
     const scView = new DataView(sharedCurve.buffer);
     const scIdx = findTagRecordIndex(sharedCurve, 'A2B0');
     const scOff = scView.getUint32(128 + 4 + scIdx * 12 + 4, false);
-    scView.setUint32(scOff + 12, 32, false);
+    scView.setUint32(scOff + 12, 32, false); // bCurve [32, 68)
     for (let ch = 0; ch < 3; ch += 1) writeAscii(sharedCurve, scOff + 32 + ch * 12, 'curv');
-    scView.setUint32(scOff + 20, 32, false);
-    scView.setUint32(scOff + 16, 68, false);
+    scView.setUint32(scOff + 20, 32, false); // mCurve [32, 68) shared identically with bCurve
+    scView.setUint32(scOff + 16, 68, false); // matrix [68, 116)
+    scView.setUint32(scOff + 24, 116, false); // clut [116, 184) (20B header + 2^4 * 3 = 48B)
+    for (let ch = 0; ch < 4; ch += 1) sharedCurve[scOff + 116 + ch] = 2;
+    sharedCurve[scOff + 116 + 16] = 1; // 8-bit CLUT precision
+    scView.setUint32(scOff + 28, 184, false); // aCurve [184, 232)
+    for (let ch = 0; ch < 4; ch += 1) writeAscii(sharedCurve, scOff + 184 + ch * 12, 'curv');
     expect(() => inspectIccProfile(sharedCurve)).not.toThrow();
 
     // P26.2-T02a: curve overlapping matrix (bCurve [32, 68) and matrix [60, 108)) -> throw
@@ -2094,5 +2099,62 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     };
     expect(() => inspectIccProfile(makeDescLen(4, 19))).toThrow(/truncated Unicode header/);
     expect(() => inspectIccProfile(makeDescLen(5, 20))).not.toThrow();
+  });
+
+  it('validates mAB/mBA channel equality when CLUT is absent and calendar dateTimeNumber (P38-T08, P38-T09)', () => {
+    // P38-T08: mAB/mBA with clutOffset=0 and inCh !== outCh rejected
+    const badMabNoClut = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      versionMajor: 4,
+      versionMinor: 0,
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mAB ', payloadLength: 32 + 3 * 12 },
+        { sig: 'B2A0', typeSig: 'mBA ', payloadLength: 32 + 3 * 12 },
+      ],
+    });
+    const bmView = new DataView(badMabNoClut.buffer);
+    for (const sig of ['desc', 'cprt']) {
+      const idx = findTagRecordIndex(badMabNoClut, sig);
+      const off = bmView.getUint32(128 + 4 + idx * 12 + 4, false);
+      bmView.setUint32(off + 8, 1, false);
+      bmView.setUint32(off + 12, 12, false);
+      bmView.setUint32(off + 16, 0x656e5553, false);
+      bmView.setUint32(off + 20, 2, false);
+      bmView.setUint32(off + 24, 28, false);
+    }
+    const a2bIdx = findTagRecordIndex(badMabNoClut, 'A2B0');
+    const a2bOff = bmView.getUint32(128 + 4 + a2bIdx * 12 + 4, false);
+    bmView.setUint32(a2bOff + 12, 32, false); // bCurveOffset = 32
+    bmView.setUint32(a2bOff + 24, 0, false); // clutOffset = 0
+    bmView.setUint32(a2bOff + 28, 0, false); // aCurveOffset = 0
+    expect(() => inspectIccProfile(badMabNoClut)).toThrow(/equal input\/output channels/);
+
+    // P38-T09: calendar date/time validation (leap year & 0-year)
+    const makeWithDate = (dt: readonly [number, number, number, number, number, number]): Uint8Array => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+        ],
+      });
+      const v = new DataView(buf.buffer);
+      dt.forEach((val, idx) => v.setUint16(24 + idx * 2, val, false));
+      return buf;
+    };
+    expect(() => inspectIccProfile(makeWithDate([2026, 2, 30, 12, 0, 0]))).toThrow(/date\/time is invalid/);
+    expect(() => inspectIccProfile(makeWithDate([2025, 2, 29, 0, 0, 0]))).toThrow(/date\/time is invalid/);
+    expect(() => inspectIccProfile(makeWithDate([0, 5, 10, 0, 0, 0]))).toThrow(/date\/time is invalid/);
+    expect(() => inspectIccProfile(makeWithDate([2024, 2, 29, 0, 0, 0]))).not.toThrow();
+    expect(() => inspectIccProfile(makeWithDate([0, 0, 0, 0, 0, 0]))).not.toThrow();
   });
 });

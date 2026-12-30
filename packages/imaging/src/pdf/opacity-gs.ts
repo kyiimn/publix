@@ -1,5 +1,6 @@
 import type { PDFOperator, PDFPage } from 'pdf-lib';
 import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
+import type { PdfSpotProfile } from './spot-color-space.js';
 
 /**
  * 채움/선 투명도(`alpha < 1`)를 위한 PDF `ExtGState`(`gs`) 오퍼레이터를 생성한다.
@@ -13,15 +14,18 @@ import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
  * @param page - 대상 PDF 페이지
  * @param fillAlpha - 채움 불투명도 (0~1)
  * @param strokeAlpha - 선 불투명도 (0~1, 기본값 = `fillAlpha`)
+ * @param profile - 대상 PDF/X 프로파일 (`'pdfx1a'` 시 투명도 `< 1` 또는 비유한 값 거부)
  * @returns `gs` 오퍼레이터 또는 `null`
- * @throws This function does not throw.
+ * @throws {RangeError} When `profile` is `'pdfx1a'` and `fillAlpha`/`strokeAlpha` is `< 1` or non-finite.
  */
 export const buildOpacityGraphicsStateOperator = (
   page: PDFPage,
   fillAlpha: number | undefined,
   strokeAlpha: number | undefined = fillAlpha,
+  profile?: PdfSpotProfile,
 ): PDFOperator | null =>
   buildOverprintGraphicsStateOperator(page, {
     fillOpacity: fillAlpha,
     strokeOpacity: strokeAlpha,
+    ...(profile !== undefined ? { profile } : {}),
   });
