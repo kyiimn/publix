@@ -240,4 +240,14 @@ describe('buildOverprintGraphicsStateOperator', () => {
       buildOverprintGraphicsStateOperator(page, { profile: 'pdfx4', fillOpacity: Number.NaN }),
     ).toBeNull();
   });
+
+  it('emits symmetric /OP false when fillOverprint is true and strokeOverprint is false (P37-T17)', async () => {
+    const p1 = await makePage();
+    buildOverprintGraphicsStateOperator(p1, { fillOverprint: true, strokeOverprint: false });
+    expect(readExtGStates(p1)).toEqual([{ op: true, OP: false }]);
+
+    const p2 = await makePage();
+    buildOverprintGraphicsStateOperator(p2, { fillOverprint: true });
+    expect(readExtGStates(p2)).toEqual([{ op: true }]);
+  });
 });

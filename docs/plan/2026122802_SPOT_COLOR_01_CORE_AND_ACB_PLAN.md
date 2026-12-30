@@ -1424,3 +1424,34 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (174/174 tests) PASS**.
 * `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (683 passed, 1 skipped, 0 failed)**.
+
+---
+
+## Patch 37 검증/패치 로그 — 구조적 7대 원인 근본 개선 (H-01~H-02, M-01~M-08, L-01~L-08, 2026-12-30)
+
+* **기준 커밋**: `publix` `78b84489` (`packages/layout-element` 서브모듈 `a374b63`)
+* **대상**: `packages/core/src/lib/{color-swatch-graph,color-swatch-graph.test,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/layout-element/src/engine/{document-normalize,color-resolver,color-conversion}.ts`, `packages/imaging/src/color/{icc-profile,icc-profile.test}.ts`, `packages/imaging/src/acb/{acb-types,acb-parser,acb-writer,acb-parser.test,acb-writer.test}.ts`, `packages/imaging/src/image/{psd-tiff-spot-parser,psd-tiff-spot-parser.test}.ts`, `packages/imaging/src/pdf/{draw-text-decoration,spot-color-draw.test,overprint-gs,overprint-gs.test}.ts`
+
+### 적용 내역 (`WU-P37-01` ~ `WU-P37-18`)
+* `WU-P37-01` (`H-01`): `color-swatch-graph.ts` — `validateMixedInkGroups`에서 `groups`(`Array.from`), `group`, `group.inks`, `ink` 필드 일괄 스냅샷(단일 조회, `P37-T01`).
+* `WU-P37-02` (`H-02`): `layout-element` `document-normalize.ts` — `color-resolver.ts`의 `normalizeSpotPlateKey`(NFC) 및 `isPlainObjectRecord` 재사용으로 중복 제거(`P37-T02`).
+* `WU-P37-03` (`M-02`, `M-03`): `document-normalize.ts` — `MIXED_INK_RAMP_EPSILON = 1e-9`, `MAX_MIXED_INK_GROUP_COMBINATIONS = 4096`, `id`/`name` 앞뒤 공백·금지키·`isPlainObjectRecord` 패리티(`P37-T03`).
+* `WU-P37-04` (`L-01`): `document-normalize.ts` — `normalizeInkManager` 키/`aliasTo` 공백·`'default'`·제어문자·구분자 검증(프로세스 잉크 `aliasTo` 허용 유지, `P37-T04`).
+* `WU-P37-05` (`M-01`): `color-resolver.ts` — `_resolvesToNone`을 빈/무효 `mixed-ink`(및 그 `tint`)까지 확장해 `'transparent'` 반환(`P37-T05`; `P36-T04` 기대치 현행 계약으로 갱신).
+* `WU-P37-06` (`L-02`): `color-resolver.ts` `isSpot` 및 `color-conversion.ts` `hexToRgb` 비문자열 런타임 가드(`P37-T06`).
+* `WU-P37-07` (`L-03`): `color-conversion.ts` `rgbToHex` 채널 클램프·반올림·`-0`/`NaN`/`Infinity`·비객체 방어(`P37-T07`).
+* `WU-P37-08` (`M-04`): `icc-profile.ts` — `mluc` 검증 강화(`recordCount >= 1`, `recordSize === 12`, 중복 로캘·문자열 부분 겹침·`strOffset < recordsEnd`, `P37-T08`).
+* `WU-P37-09` (`M-05`): `icc-profile.ts` — 헤더 `dateTime`(§7.2.7, all-zero 허용) 및 예약 플래그 비트 2~15(`0x0000fffc`, §7.2.11) 검증(`P37-T09`).
+* `WU-P37-10` (`M-06`): `icc-profile.ts` — ICC v2(`major === 2`) `desc`/`cprt`에서 v4 전용 `mluc` 차단(`P37-T10`; 기존 합성 `mluc` 테스트 픽스처 5건 v4로 정정).
+* `WU-P37-11` (`L-04`): `icc-profile.ts` — ICC v2 `desc` `isZeroAlignmentPad`에 `tag.length % 4 === 0` 경계 조건 추가(`P37-T11`).
+* `WU-P37-12` (`L-05`): `acb-types.ts` `assertValidUtf16String` 도입 및 `acb-parser.ts`/`acb-writer.ts` 단독 서로게이트 차단(`P37-T12`).
+* `WU-P37-13` (`L-06`): `acb-writer.ts` `serializeAcb(book, { allowNonStandardPageSelector?: boolean })` 추가(파서 라운드트립 대칭, `P37-T13`).
+* `WU-P37-14` (`M-07`): `psd-tiff-spot-parser.ts` — 공용 `validatePsdHeaderFields` 추출 및 `parsePsdSpotRasterBytes`·`readPsdMetadata` 통합(`P37-T14`).
+* `WU-P37-15` (`M-08`): `psd-tiff-spot-parser.ts` — 공용 `validateTiffHeaderFields` 추출 및 `parseTiffSpotRasterBytes`·`readTiffMetadata` 통합(`P37-T15`).
+* `WU-P37-16` (`L-07`): `draw-text-decoration.ts` — fill 전용 `strokeOpacity: 1` 통일(`P37-T16`; `spot-color-draw.test.ts` 기대치 `{ ca: 0.5 }`로 정정).
+* `WU-P37-17` (`L-08`): `overprint-gs.ts` — `fillOverprint === true && strokeOverprint === false` 시 `/OP false` 대칭 방출(`P37-T17`).
+
+### 검증 결과 (`WU-P37-18`)
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (176/176 tests) PASS**.
+* `packages/layout-element`: `tsc --noEmit` **PASS** (서브모듈 `dist/` 미빌드).
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (688 passed, 1 skipped, 0 failed)**.

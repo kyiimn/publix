@@ -1402,3 +1402,19 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (683 passed, 1 skipped, 0 failed)**.
 
+---
+
+## Patch 37 검증/패치 로그 — ICC `mluc`/헤더/v2 · PSD/TIFF 공용 헤더 검증 · PDF `/ca`·`/OP` 대칭 (WU-P37-08~11, WU-P37-14~17, 2026-12-30)
+
+* `WU-P37-08` (`M-04`): `icc-profile.ts` — `mluc` `recordCount >= 1`, `recordSize === 12`, 중복 로캘·문자열 부분 겹침·`strOffset < recordsEnd` 검증(`P37-T08`).
+* `WU-P37-09` (`M-05`): `icc-profile.ts` — 헤더 `dateTime`(§7.2.7, all-zero 허용) 및 예약 플래그 비트 2~15(`0x0000fffc`, §7.2.11) 검증(`P37-T09`).
+* `WU-P37-10` (`M-06`): `icc-profile.ts` — ICC v2 `desc`/`cprt`의 v4 전용 `mluc` 차단(`P37-T10`).
+* `WU-P37-11` (`L-04`): `icc-profile.ts` — ICC v2 `desc` `isZeroAlignmentPad`에 `tag.length % 4 === 0` 조건 추가(`P37-T11`).
+* `WU-P37-14` (`M-07`): `psd-tiff-spot-parser.ts` — 공용 `validatePsdHeaderFields` 추출 및 `parsePsdSpotRasterBytes`·`readPsdMetadata` 통합(`P37-T14`).
+* `WU-P37-15` (`M-08`): `psd-tiff-spot-parser.ts` — 공용 `validateTiffHeaderFields` 추출 및 `parseTiffSpotRasterBytes`·`readTiffMetadata` 통합(`P37-T15`).
+* `WU-P37-16` (`L-07`): `draw-text-decoration.ts` — fill 전용 `strokeOpacity: 1` 통일(`P37-T16`).
+* `WU-P37-17` (`L-08`): `overprint-gs.ts` — `fillOverprint === true && strokeOverprint === false` 시 `/OP false` 대칭 방출(`P37-T17`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (688 passed, 1 skipped, 0 failed)**.
+

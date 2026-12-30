@@ -2028,4 +2028,105 @@ describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
     );
     expect(await readSpotRasterMetadata(truncLayerPsd)).toBeNull();
   });
+
+  it('shares PSD and TIFF header validation between full parsers and metadata readers (P37-T14, P37-T15)', async () => {
+    // P37-T14: PSD depth=32, colorMode=7 (Multichannel), channel count < colorChannels
+    const badDepthPsd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 32,
+      colorMode: 1,
+      compression: 0,
+      imageData: [],
+    });
+    await expect(readSpotRasterMetadata(badDepthPsd, { strict: true })).rejects.toThrow(
+      /Unsupported PSD depth 32/,
+    );
+    expect(await readSpotRasterMetadata(badDepthPsd)).toBeNull();
+
+    const badModePsd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 7,
+      compression: 0,
+      imageData: [],
+    });
+    await expect(readSpotRasterMetadata(badModePsd, { strict: true })).rejects.toThrow(
+      /Unsupported PSD colour mode 7/,
+    );
+    expect(await readSpotRasterMetadata(badModePsd)).toBeNull();
+
+    const badChPsd = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 2,
+      depth: 8,
+      colorMode: 4,
+      compression: 0,
+      imageData: [],
+    });
+    await expect(readSpotRasterMetadata(badChPsd, { strict: true })).rejects.toThrow(
+      /PSD channel count 2 < colour channels 4/,
+    );
+    expect(await readSpotRasterMetadata(badChPsd)).toBeNull();
+
+    // P37-T15: TIFF PlanarConfiguration=3, Predictor=3, BitsPerSample=32, SEPARATED samples<4
+    const makeTiffMeta = (entries: Array<{ tag: number; type: number; values: number[] }>): Uint8Array =>
+      buildTiff(
+        false,
+        [
+          { tag: 256, type: 3, values: [1] },
+          { tag: 257, type: 3, values: [1] },
+          { tag: 259, type: 3, values: [1] },
+          { tag: 278, type: 3, values: [1] },
+          ...entries,
+        ],
+        [0],
+      );
+
+    const badPlanarTiff = makeTiffMeta([
+      { tag: 258, type: 3, values: [8] },
+      { tag: 262, type: 3, values: [1] },
+      { tag: 277, type: 3, values: [1] },
+      { tag: 284, type: 3, values: [3] },
+    ]);
+    await expect(readSpotRasterMetadata(badPlanarTiff, { strict: true })).rejects.toThrow(
+      /Unsupported TIFF PlanarConfiguration 3/,
+    );
+    expect(await readSpotRasterMetadata(badPlanarTiff)).toBeNull();
+
+    const badPredTiff = makeTiffMeta([
+      { tag: 258, type: 3, values: [8] },
+      { tag: 262, type: 3, values: [1] },
+      { tag: 277, type: 3, values: [1] },
+      { tag: 317, type: 3, values: [3] },
+    ]);
+    await expect(readSpotRasterMetadata(badPredTiff, { strict: true })).rejects.toThrow(
+      /Unsupported TIFF Predictor 3/,
+    );
+    expect(await readSpotRasterMetadata(badPredTiff)).toBeNull();
+
+    const badBpcTiff = makeTiffMeta([
+      { tag: 258, type: 3, values: [32] },
+      { tag: 262, type: 3, values: [1] },
+      { tag: 277, type: 3, values: [1] },
+    ]);
+    await expect(readSpotRasterMetadata(badBpcTiff, { strict: true })).rejects.toThrow(
+      /Unsupported TIFF bits-per-sample 32/,
+    );
+    expect(await readSpotRasterMetadata(badBpcTiff)).toBeNull();
+
+    const badSamplesTiff = makeTiffMeta([
+      { tag: 258, type: 3, values: [8, 8] },
+      { tag: 262, type: 3, values: [5] },
+      { tag: 277, type: 3, values: [2] },
+    ]);
+    await expect(readSpotRasterMetadata(badSamplesTiff, { strict: true })).rejects.toThrow(
+      /TIFF samples-per-pixel 2 < process channels 4/,
+    );
+    expect(await readSpotRasterMetadata(badSamplesTiff)).toBeNull();
+  });
 });

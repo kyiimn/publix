@@ -34,9 +34,12 @@ import {
 import {
   applyTintToRgb as layoutApplyTintToRgb,
   blendSubtractiveInksToRgb as layoutBlendSubtractiveInksToRgb,
+  hexToRgb as layoutHexToRgb,
   labD50ToSrgb as layoutLabD50ToSrgb,
   opacityToHex as layoutOpacityToHex,
+  rgbToHex as layoutRgbToHex,
 } from '@layout-engine/color-conversion.js';
+import { normalizeDocumentData as layoutNormalizeDocumentData } from '@layout-engine/document-normalize.js';
 
 const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
   ({
@@ -621,7 +624,7 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     badMixResolver.init(invalidTypeSet);
     expect(badMixResolver.isSpot('BadMix')).toBe(false);
     expect(badMixResolver.getPrintColorSpec('BadMix')).toEqual({ kind: 'none' });
-    expect(badMixResolver.getCSSColor('BadMix')).toBe('#FFFFFF');
+    expect(badMixResolver.getCSSColor('BadMix')).toBe('transparent');
 
     // P36-T05: null/out-of-range Lab falls back safely and strips extra keys
     const labSet: CMYKColorSet = {
@@ -705,5 +708,111 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(isSpotSwatch('ArrMix', arrCompSet)).toBe(false);
     expect(arrResolver.isSpot('ArrMix')).toBe(false);
     expect(arrResolver.getPrintColorSpec('ArrMix')).toEqual({ kind: 'none' });
+  });
+
+  it('maintains Patch 37 parity for document-normalize NFC/epsilon/forbidden/alias, empty mixed-ink transparency, and conversion guards (P37-T02..T07)', () => {
+    const makeSpot = (spotName: string): BaseColorSwatch => ({
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 255, y: 255, k: 0 },
+      spotName,
+    });
+
+    // P37-T02: NFC vs NFD spot plate duplicate rejected in normalizeMixedInkGroups
+    const nfcDoc = layoutNormalizeDocumentData({
+      colors: {
+        SpotA: makeSpot('SpotCaf\u00e9'),
+        SpotB: makeSpot('SpotCafe\u0301'),
+      },
+      mixedInkGroups: [
+        {
+          id: 'g1',
+          name: 'NFC Group',
+          inks: [
+            { name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 },
+            { name: 'SpotB', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 },
+          ],
+        },
+      ],
+    });
+    expect(nfcDoc.mixedInkGroups?.[0]?.inks).toHaveLength(1);
+
+    // P37-T03: MIXED_INK_RAMP_EPSILON tolerance + padded/forbidden group header rejection
+    const epsDoc = layoutNormalizeDocumentData({
+      colors: { SpotA: makeSpot('SpotA') },
+      mixedInkGroups: [
+        {
+          id: 'eps',
+          name: 'EpsGroup',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 33.3, repeat: 2, incrementPct: 33.3500000001 }],
+        },
+        {
+          id: 'constructor',
+          name: 'BadId',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+        {
+          id: 'padded',
+          name: '  padded  ',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+        {
+          id: 'proto',
+          name: '__proto__',
+          inks: [{ name: 'SpotA', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 }],
+        },
+      ],
+    });
+    expect(epsDoc.mixedInkGroups?.map((g) => g.id)).toEqual(['eps']);
+
+    // P37-T04: inkManager aliasTo rejects padded, delimiters, control chars, and 'default'
+    const inkDoc = layoutNormalizeDocumentData({
+      inkManager: {
+        inks: {
+          Spot1: { aliasTo: '  SpotB  ' },
+          Spot2: { aliasTo: 'Spot/D' },
+          Spot3: { aliasTo: 'Spot#1' },
+          Spot4: { aliasTo: 'Spot\nA' },
+          Spot5: { aliasTo: 'default' },
+          Spot6: { aliasTo: 'PANTONE 185 C' },
+          Spot7: { aliasTo: 'Cyan' },
+        },
+      },
+    });
+    expect(inkDoc.inkManager?.inks?.Spot1?.aliasTo).toBeUndefined();
+    expect(inkDoc.inkManager?.inks?.Spot2?.aliasTo).toBeUndefined();
+    expect(inkDoc.inkManager?.inks?.Spot3?.aliasTo).toBeUndefined();
+    expect(inkDoc.inkManager?.inks?.Spot4?.aliasTo).toBeUndefined();
+    expect(inkDoc.inkManager?.inks?.Spot5?.aliasTo).toBeUndefined();
+    expect(inkDoc.inkManager?.inks?.Spot6?.aliasTo).toBe('PANTONE 185 C');
+    expect(inkDoc.inkManager?.inks?.Spot7?.aliasTo).toBe('Cyan');
+
+    // P37-T05: empty/dangling mixed-ink and tint thereof return 'transparent'
+    const mixNoneSet: CMYKColorSet = {
+      EmptyMix: { kind: 'mixed-ink', components: [] },
+      DanglingMix: {
+        kind: 'mixed-ink',
+        components: [{ name: 'Missing', type: 'spot', tint: 50 }],
+      },
+      TintOfEmptyMix: { kind: 'tint', parentName: 'EmptyMix', tint: 50 },
+    };
+    const mixNoneResolver = new ColorResolver();
+    mixNoneResolver.init(mixNoneSet);
+    expect(mixNoneResolver.getCSSColor('EmptyMix')).toBe('transparent');
+    expect(mixNoneResolver.getCSSColor('DanglingMix')).toBe('transparent');
+    expect(mixNoneResolver.getCSSColor('TintOfEmptyMix')).toBe('transparent');
+    expect(mixNoneResolver.getPrintColorSpec('EmptyMix')).toEqual({ kind: 'none' });
+    expect(mixNoneResolver.getPrintColorSpec('DanglingMix')).toEqual({ kind: 'none' });
+    expect(mixNoneResolver.getPrintColorSpec('TintOfEmptyMix')).toEqual({ kind: 'none' });
+
+    // P37-T06: non-string guards on isSpot and hexToRgb
+    expect(mixNoneResolver.isSpot(null as unknown as string)).toBe(false);
+    expect(layoutHexToRgb(null)).toBeNull();
+    expect(layoutHexToRgb(123)).toBeNull();
+
+    // P37-T07: rgbToHex clamping, rounding, -0/NaN/Infinity normalization
+    expect(layoutRgbToHex({ r: 256, g: -1, b: 12.5 })).toBe('#FF000D');
+    expect(layoutRgbToHex({ r: Number.NaN, g: Number.POSITIVE_INFINITY, b: -0 })).toBe('#000000');
   });
 });

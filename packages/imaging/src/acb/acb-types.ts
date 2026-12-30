@@ -254,3 +254,43 @@ export const assertValidRawCodeBytes = (rawCode: Uint8Array): void => {
     }
   }
 };
+
+/**
+ * Rejects lone UTF-16 surrogates (`U+D800..U+DFFF` not forming a valid pair).
+ *
+ * @param text - String to validate.
+ * @param fieldName - Descriptive label used in error messages.
+ * @returns This function does not return a value.
+ * @throws {AcbError} `INVALID_BOOK_FIELD` when a lone high or low surrogate is present.
+ */
+export const assertValidUtf16String = (text: string, fieldName: string): void => {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        i += 1;
+        continue;
+      }
+      throw new AcbError(
+        'INVALID_BOOK_FIELD',
+        `${fieldName} contains a lone UTF-16 high surrogate at index ${i}`,
+      );
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) {
+      throw new AcbError(
+        'INVALID_BOOK_FIELD',
+        `${fieldName} contains a lone UTF-16 low surrogate at index ${i}`,
+      );
+    }
+  }
+};
+
+/** Options controlling non-standard `.acb` header validation in `serializeAcb`. */
+export interface SerializeAcbOptions {
+  /**
+   * When `true`, allow non-standard `pageSize === 0` / `pageSelectorOffset`
+   * combinations matching `parseAcb(..., { allowNonStandardPageSelector: true })`.
+   */
+  allowNonStandardPageSelector?: boolean;
+}

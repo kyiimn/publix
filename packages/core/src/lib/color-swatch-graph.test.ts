@@ -1576,4 +1576,32 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(isSpotSwatch('SpotA', { SpotA: spotEntry })).toBe(true);
     expect(kindReads).toBe(1);
   });
+
+  it('snapshots group, group.inks, and ink fields once inside validateMixedInkGroups (P37-T01)', () => {
+    const swatches: CMYKColorSet = {
+      SpotA: makeSpotBase('Pantone 185 C'),
+    };
+    let initialReads = 0;
+    let inksReads = 0;
+    const ink = { name: 'SpotA', type: 'spot', repeat: 1, incrementPct: 50 } as Record<string, unknown>;
+    Object.defineProperty(ink, 'initialPct', {
+      enumerable: true,
+      get() {
+        initialReads += 1;
+        return initialReads <= 2 ? 60 : 0;
+      },
+    });
+    const group = { id: 'g1', name: 'Group 1' } as Record<string, unknown>;
+    Object.defineProperty(group, 'inks', {
+      enumerable: true,
+      get() {
+        inksReads += 1;
+        return inksReads === 1 ? [ink] : [];
+      },
+    });
+    const issues = validateMixedInkGroups([group as unknown as MixedInkGroupDef], swatches);
+    expect(inksReads).toBe(1);
+    expect(initialReads).toBe(1);
+    expect(issues.some((i) => i.message.includes('exceeds 100%'))).toBe(true);
+  });
 });

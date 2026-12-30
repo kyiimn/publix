@@ -966,3 +966,13 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/color-conversion.ts`:
     * `WU-P36-08` (`L-02`): `labD50ToSrgb` `@throws {RangeError}` JSDoc 동기화.
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P36-T04`~`P36-T07` 포함) **15/15 PASS**.
+
+---
+
+## Patch 37 검증/패치 로그 — `document-normalize` SSOT 통합 · 빈 `mixed-ink` 투명도 · 공개 경계 가드 (WU-P37-02~07, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `isPlainObjectRecord`·`normalizeSpotPlateKey` export, `_resolvesToNone`에 빈/무효 `mixed-ink` 판정 추가(`P37-T05`), `isSpot` 비문자열 가드(`P37-T06`).
+  * `src/engine/document-normalize.ts`: `normalizeSpotPlateKey`(NFC)·`isPlainObjectRecord` 재사용(`P37-T02`), `MIXED_INK_RAMP_EPSILON = 1e-9`·`MAX_MIXED_INK_GROUP_COMBINATIONS = 4096`·헤더 공백/금지키 차단(`P37-T03`), `normalizeInkManager` 키/`aliasTo` 위생 강화(프로세스 잉크 `aliasTo` 허용 유지, `P37-T04`).
+  * `src/engine/color-conversion.ts`: `hexToRgb` 비문자열 가드(`P37-T06`), `rgbToHex` 클램프·반올림·`-0`/`NaN`/`Infinity`·비객체 방어(`P37-T07`).
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`P37-T02`~`P37-T07` 포함) **16/16 PASS**.

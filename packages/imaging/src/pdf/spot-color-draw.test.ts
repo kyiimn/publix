@@ -724,13 +724,13 @@ describe('drawTextDecorations — spot/overprint/opacity', () => {
     expect(readPageOps(page)).toEqual([]);
   });
 
-  it('opacity < 1 on plain cmyk uses shared ExtGState ca/CA', async () => {
+  it('opacity < 1 on plain cmyk uses fill-only ExtGState /ca (P37-T16)', async () => {
     const page = await makePage();
     drawTextDecorations(page, { decorations: [deco()], opacity: 0.5 });
     const text = readPageOps(page).join('\n');
     expect(text).toContain('gs');
     expect(text).toContain('0 0 0 1 k');
-    expect(readExtGStates(page)).toContainEqual({ ca: 0.5, CA: 0.5 });
+    expect(readExtGStates(page)).toEqual([{ ca: 0.5 }]);
   });
 
   it('legacy plain cmyk opaque emits old colour and no gs', async () => {

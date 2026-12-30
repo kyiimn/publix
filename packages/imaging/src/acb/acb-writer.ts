@@ -16,11 +16,13 @@ import {
   ACB_VERSION,
   AcbError,
   assertValidRawCodeBytes,
+  assertValidUtf16String,
   type AcbColorBook,
   type AcbColorEntry,
   type AcbCmykColorEntry,
   type AcbLabColorEntry,
   type AcbRgbColorEntry,
+  type SerializeAcbOptions,
 } from './acb-types.js';
 
 const UINT16_MAX = 0xffff;
@@ -123,6 +125,7 @@ const writeUint32 = (state: AcbWriteState, value: number): void => {
  * @throws This function does not throw.
  */
 const writeUnicodeString = (state: AcbWriteState, text: string): void => {
+  assertValidUtf16String(text, 'Unicode string');
   writeUint32(state, text.length);
   for (let index = 0; index < text.length; index++) {
     const codeUnit = text.charCodeAt(index);
@@ -505,7 +508,8 @@ const writeLabEntry = (
  * });
  * ```
  */
-export const serializeAcb = (book: AcbColorBook): Uint8Array => {
+export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions): Uint8Array => {
+  const allowNonStandardPageSelector = options?.allowNonStandardPageSelector === true;
   if (typeof book !== 'object' || book === null) {
     throw new AcbError('INVALID_BOOK_FIELD', 'ACB color book must be a non-null object');
   }
@@ -533,10 +537,13 @@ export const serializeAcb = (book: AcbColorBook): Uint8Array => {
     throw new AcbError('INVALID_BOOK_FIELD', 'entries must be an array');
   }
   const colorCount = assertUint16Field(book.entries.length, 'colorCount');
-  if (pageSize === 0 && colorCount > 0) {
+  if (!allowNonStandardPageSelector && pageSize === 0 && colorCount > 0) {
     throw new AcbError('INVALID_BOOK_FIELD', 'pageSize must be > 0 when entries is non-empty');
   }
-  if ((pageSize > 0 && pageSelectorOffset >= pageSize) || (pageSize === 0 && pageSelectorOffset > 0)) {
+  if (
+    !allowNonStandardPageSelector &&
+    ((pageSize > 0 && pageSelectorOffset >= pageSize) || (pageSize === 0 && pageSelectorOffset > 0))
+  ) {
     throw new AcbError(
       'INVALID_BOOK_FIELD',
       `pageSelectorOffset (${pageSelectorOffset}) is invalid for pageSize (${pageSize})`,

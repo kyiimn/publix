@@ -438,13 +438,15 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       deviceClass: 'link',
       colorSpace: 'CMYK',
       pcs: 'CMYK',
+      versionMajor: 4,
+      versionMinor: 0,
       tags: [
         { sig: 'desc', typeSig: 'mluc', payloadLength: 12 },
-        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 16 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
-    expect(() => inspectIccProfile(truncatedMlucDesc)).toThrow(/desc.*mluc.*truncated/);
+    expect(() => inspectIccProfile(truncatedMlucDesc)).toThrow(/desc.*truncated/);
 
     const truncatedMft1 = buildSyntheticIcc({
       deviceClass: 'link',
@@ -635,8 +637,8 @@ describe('inspectIccProfile — 버전 엣지 케이스', () => {
         versionMajor: 4,
         versionMinor: minor,
         tags: [
-          { sig: 'desc', typeSig: 'mluc', payloadLength: 16 },
-          { sig: 'cprt', typeSig: 'mluc', payloadLength: 16 },
+          { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'kTRC', typeSig: 'curv' },
         ],
@@ -645,7 +647,11 @@ describe('inspectIccProfile — 버전 엣지 케이스', () => {
       for (const sig of ['desc', 'cprt']) {
         const idx = findTagRecordIndex(buf, sig);
         const off = v.getUint32(128 + 4 + idx * 12 + 4, false);
+        v.setUint32(off + 8, 1, false); // recordCount = 1
         v.setUint32(off + 12, 12, false); // recordSize = 12 per ISO 15076-1 §10.13
+        v.setUint32(off + 16, 0x656e5553, false); // 'enUS'
+        v.setUint32(off + 20, 2, false); // strLen = 2
+        v.setUint32(off + 24, 28, false); // strOffset = 28
       }
       return buf;
     };
@@ -1076,9 +1082,11 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       deviceClass: 'prtr',
       colorSpace: 'CMYK',
       pcs: 'Lab ',
+      versionMajor: 4,
+      versionMinor: 0,
       tags: [
         { sig: 'desc', typeSig: 'mluc', payloadLength: 24 },
-        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'A2B0', typeSig: 'mft2' },
         { sig: 'B2A0', typeSig: 'mft2' },
@@ -1096,9 +1104,11 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       deviceClass: 'prtr',
       colorSpace: 'CMYK',
       pcs: 'Lab ',
+      versionMajor: 4,
+      versionMinor: 0,
       tags: [
         { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
-        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'A2B0', typeSig: 'mft2' },
         { sig: 'B2A0', typeSig: 'mft2' },
@@ -1617,9 +1627,11 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       deviceClass: 'mntr',
       colorSpace: 'GRAY',
       pcs: 'XYZ ',
+      versionMajor: 4,
+      versionMinor: 0,
       tags: [
         { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
-        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'kTRC', typeSig: 'curv' },
       ],
@@ -1727,9 +1739,11 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         deviceClass: 'mntr',
         colorSpace: 'GRAY',
         pcs: 'XYZ ',
+        versionMajor: 4,
+        versionMinor: 0,
         tags: [
           { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
-          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
           { sig: 'wtpt', typeSig: 'XYZ ' },
           { sig: 'kTRC', typeSig: 'curv' },
         ],
@@ -1741,6 +1755,13 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       v.setUint32(off + 12, 12, false);
       v.setUint32(off + 16 + 4, 4, false);
       v.setUint32(off + 16 + 8, strOffset, false);
+      const cIdx = findTagRecordIndex(buf, 'cprt');
+      const cOff = v.getUint32(128 + 4 + cIdx * 12 + 4, false);
+      v.setUint32(cOff + 8, 1, false);
+      v.setUint32(cOff + 12, 12, false);
+      v.setUint32(cOff + 16, 0x656e5553, false);
+      v.setUint32(cOff + 20, 2, false);
+      v.setUint32(cOff + 24, 28, false);
       return buf;
     };
     expect(() => inspectIccProfile(makeMluc(29))).toThrow(/2-byte aligned/);
@@ -1887,7 +1908,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       versionMajor: 4,
       versionMinor: 0,
       tags: [
-        { sig: 'desc', typeSig: 'mluc', payloadLength: 16 },
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
         { sig: 'wtpt', typeSig: 'XYZ ' },
         { sig: 'kTRC', typeSig: 'curv' },
@@ -1896,7 +1917,11 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     const v4cView = new DataView(v4BadCprt.buffer);
     const v4cDescIdx = findTagRecordIndex(v4BadCprt, 'desc');
     const v4cDescOff = v4cView.getUint32(128 + 4 + v4cDescIdx * 12 + 4, false);
+    v4cView.setUint32(v4cDescOff + 8, 1, false);
     v4cView.setUint32(v4cDescOff + 12, 12, false);
+    v4cView.setUint32(v4cDescOff + 16, 0x656e5553, false);
+    v4cView.setUint32(v4cDescOff + 20, 2, false);
+    v4cView.setUint32(v4cDescOff + 24, 28, false);
     expect(() => inspectIccProfile(v4BadCprt)).toThrow(/invalid type signature/);
 
     // P36-T11: wtpt length must be exactly 20 bytes
@@ -1933,5 +1958,141 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
 
     descPad[padDescOff + 14] = 0x01;
     expect(() => inspectIccProfile(descPad)).toThrow(/truncated Unicode header/);
+  });
+
+  it('validates mluc structure, header date/time & reserved flags, v2 mluc rejection, and desc 4-byte alignment (P37-T08..T11)', () => {
+    const makeV4Mluc = (
+      records: Array<{ locale: number; len: number; off: number }>,
+      recordSize = 12,
+      payloadLength = 64,
+    ): Uint8Array => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        versionMajor: 4,
+        versionMinor: 0,
+        tags: [
+          { sig: 'desc', typeSig: 'mluc', payloadLength },
+          { sig: 'cprt', typeSig: 'mluc', payloadLength: 32 },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+        ],
+      });
+      const v = new DataView(buf.buffer);
+      const dIdx = findTagRecordIndex(buf, 'desc');
+      const dOff = v.getUint32(128 + 4 + dIdx * 12 + 4, false);
+      v.setUint32(dOff + 8, records.length, false);
+      v.setUint32(dOff + 12, recordSize, false);
+      records.forEach((rec, i) => {
+        const rOff = dOff + 16 + i * recordSize;
+        v.setUint32(rOff, rec.locale, false);
+        v.setUint32(rOff + 4, rec.len, false);
+        v.setUint32(rOff + 8, rec.off, false);
+      });
+      const cIdx = findTagRecordIndex(buf, 'cprt');
+      const cOff = v.getUint32(128 + 4 + cIdx * 12 + 4, false);
+      v.setUint32(cOff + 8, 1, false);
+      v.setUint32(cOff + 12, 12, false);
+      v.setUint32(cOff + 16, 0x656e5553, false);
+      v.setUint32(cOff + 20, 2, false);
+      v.setUint32(cOff + 24, 28, false);
+      return buf;
+    };
+
+    // P37-T08: mluc integrity
+    expect(() => inspectIccProfile(makeV4Mluc([]))).toThrow(/at least one record/);
+    expect(() =>
+      inspectIccProfile(makeV4Mluc([{ locale: 0x656e5553, len: 2, off: 32 }], 16)),
+    ).toThrow(/recordSize 16 must be 12/);
+    expect(() =>
+      inspectIccProfile(
+        makeV4Mluc([
+          { locale: 0x656e5553, len: 2, off: 40 },
+          { locale: 0x656e5553, len: 2, off: 44 },
+        ]),
+      ),
+    ).toThrow(/duplicate locale/);
+    expect(() =>
+      inspectIccProfile(
+        makeV4Mluc([
+          { locale: 0x656e5553, len: 8, off: 40 },
+          { locale: 0x656e4742, len: 8, off: 44 },
+        ]),
+      ),
+    ).toThrow(/partially overlap/);
+    expect(() =>
+      inspectIccProfile(makeV4Mluc([{ locale: 0x656e5553, len: 0, off: 0 }])),
+    ).toThrow(/overlaps record table/);
+    expect(() =>
+      inspectIccProfile(
+        makeV4Mluc([
+          { locale: 0x656e5553, len: 8, off: 40 },
+          { locale: 0x656e4742, len: 8, off: 40 },
+        ]),
+      ),
+    ).not.toThrow();
+
+    // P37-T09: header date/time and reserved flags bits 2..15
+    const baseV2 = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const badDate = new Uint8Array(baseV2);
+    const bdv = new DataView(badDate.buffer);
+    bdv.setUint16(24, 2026, false);
+    bdv.setUint16(26, 99, false);
+    expect(() => inspectIccProfile(badDate)).toThrow(/date\/time is invalid/);
+
+    const badFlags = new Uint8Array(baseV2);
+    new DataView(badFlags.buffer).setUint32(44, 0x00000004, false);
+    expect(() => inspectIccProfile(badFlags)).toThrow(/reserved bits 2\.\.15/);
+
+    const vendorFlags = new Uint8Array(baseV2);
+    new DataView(vendorFlags.buffer).setUint32(44, 0x00020003, false);
+    expect(() => inspectIccProfile(vendorFlags)).not.toThrow();
+
+    // P37-T10: ICC v2 rejects mluc for desc/cprt
+    const v2Mluc = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'mluc', payloadLength: 32 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(v2Mluc)).toThrow(/invalid type signature/);
+
+    // P37-T11: v2 desc zero pad must land on a 4-byte boundary
+    const makeDescLen = (asciiCount: number, payloadLength: number): Uint8Array => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+          { sig: 'desc', typeSig: 'desc', payloadLength },
+        ],
+      });
+      const v = new DataView(buf.buffer);
+      const idx = findTagRecordIndex(buf, 'desc');
+      const off = v.getUint32(128 + 4 + idx * 12 + 4, false);
+      v.setUint32(off + 8, asciiCount, false);
+      return buf;
+    };
+    expect(() => inspectIccProfile(makeDescLen(4, 19))).toThrow(/truncated Unicode header/);
+    expect(() => inspectIccProfile(makeDescLen(5, 20))).not.toThrow();
   });
 });

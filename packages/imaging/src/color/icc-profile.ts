@@ -72,7 +72,9 @@ const ICC_VERSION_OFFSET = 8;
 const ICC_CLASS_OFFSET = 12;
 export const ICC_COLOR_SPACE_OFFSET = 16;
 const ICC_PCS_OFFSET = 20;
+const ICC_DATETIME_OFFSET = 24;
 const ICC_FLAGS_OFFSET = 44;
+const ICC_RESERVED_FLAGS_MASK = 0x0000fffc;
 const ICC_RENDERING_INTENT_OFFSET = 64;
 const ICC_UINT32_BYTES = 4;
 const ICC_PROFILE_ID_OFFSET = 84;
@@ -209,8 +211,8 @@ const RGB_MATRIX_TAGS = ['rXYZ', 'gXYZ', 'bXYZ', 'rTRC', 'gTRC', 'bTRC'] as cons
 // In ICC specs (ISO 15076-1), lut8Type is encoded as 'mft1' and lut16Type as 'mft2'.
 const ALLOWED_A2B_LUT_TYPES = new Set(['mft1', 'mft2', 'mAB ']);
 const ALLOWED_B2A_LUT_TYPES = new Set(['mft1', 'mft2', 'mBA ']);
-const ALLOWED_TEXT_DESC_TYPES_V2 = new Set(['desc', 'mluc']);
-const ALLOWED_TEXT_TYPES_V2 = new Set(['text', 'mluc']);
+const ALLOWED_TEXT_DESC_TYPES_V2 = new Set(['desc']);
+const ALLOWED_TEXT_TYPES_V2 = new Set(['text']);
 const ALLOWED_MLUC_ONLY_TYPES = new Set(['mluc']);
 const ALLOWED_TRC_TYPES = new Set(['curv', 'para']);
 const ALLOWED_XYZ_TYPES = new Set(['XYZ ']);
@@ -342,6 +344,33 @@ export const inspectIccProfile = (
     }
   } else if (!ALLOWED_PCS.has(pcs)) {
     throw new Error(`ICC profile PCS "${pcs}" is invalid (expected XYZ or Lab)`);
+  }
+
+  const dtMonth = view.getUint16(ICC_DATETIME_OFFSET + 2, false);
+  const dtDay = view.getUint16(ICC_DATETIME_OFFSET + 4, false);
+  const dtHour = view.getUint16(ICC_DATETIME_OFFSET + 6, false);
+  const dtMinute = view.getUint16(ICC_DATETIME_OFFSET + 8, false);
+  const dtSecond = view.getUint16(ICC_DATETIME_OFFSET + 10, false);
+  const isAllZeroDateTime =
+    view.getUint16(ICC_DATETIME_OFFSET, false) === 0 &&
+    dtMonth === 0 &&
+    dtDay === 0 &&
+    dtHour === 0 &&
+    dtMinute === 0 &&
+    dtSecond === 0;
+  if (
+    !isAllZeroDateTime &&
+    (dtMonth < 1 || dtMonth > 12 || dtDay < 1 || dtDay > 31 || dtHour > 23 || dtMinute > 59 || dtSecond > 59)
+  ) {
+    throw new Error(
+      `ICC profile header date/time is invalid (${dtMonth}/${dtDay} ${dtHour}:${dtMinute}:${dtSecond}, ISO 15076-1 §7.2.7)`,
+    );
+  }
+  const flags = view.getUint32(ICC_FLAGS_OFFSET, false);
+  if ((flags & ICC_RESERVED_FLAGS_MASK) !== 0) {
+    throw new Error(
+      `ICC profile header flags 0x${flags.toString(16)} has non-zero reserved bits 2..15 (ISO 15076-1 §7.2.11)`,
+    );
   }
 
   const renderingIntent = view.getUint32(ICC_RENDERING_INTENT_OFFSET, false);
@@ -595,6 +624,7 @@ export const inspectIccProfile = (
         return (
           trailing > 0 &&
           trailing < 4 &&
+          tag.length % 4 === 0 &&
           bytes
             .subarray(tag.offset + startOffset, tag.offset + tag.length)
             .every((b) => b === 0)
@@ -650,8 +680,13 @@ export const inspectIccProfile = (
     } else if (typeSig === 'mluc') {
       const recordCount = view.getUint32(tag.offset + 8, false);
       const recordSize = view.getUint32(tag.offset + 12, false);
-      if (recordSize < 12) {
-        throw new Error(`ICC profile tag ${tagName} (mluc) recordSize ${recordSize} must be >= 12`);
+      if (recordCount === 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mluc) must contain at least one record (ISO 15076-1 §10.13)`,
+        );
+      }
+      if (recordSize !== 12) {
+        throw new Error(`ICC profile tag ${tagName} (mluc) recordSize ${recordSize} must be 12`);
       }
       const recordsEnd = 16 + recordCount * recordSize;
       if (!Number.isSafeInteger(recordsEnd) || recordsEnd > tag.length) {
@@ -659,8 +694,17 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (mluc) record table (${recordsEnd}) exceeds tag length ${tag.length}`,
         );
       }
+      const seenLocales = new Set<number>();
+      const stringRangesByKey = new Map<string, { start: number; end: number; record: number }>();
       for (let r = 0; r < recordCount; r += 1) {
         const recOff = tag.offset + 16 + r * recordSize;
+        const localeKey = view.getUint32(recOff, false);
+        if (seenLocales.has(localeKey)) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) contains duplicate locale 0x${localeKey.toString(16).padStart(8, '0')} (ISO 15076-1 §10.13)`,
+          );
+        }
+        seenLocales.add(localeKey);
         const strLen = view.getUint32(recOff + 4, false);
         const strOffset = view.getUint32(recOff + 8, false);
         if (strLen % 2 !== 0) {
@@ -673,7 +717,7 @@ export const inspectIccProfile = (
             `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} must be 2-byte aligned (UTF-16BE, ISO 15076-1 §10.13)`,
           );
         }
-        if (strLen > 0 && strOffset < recordsEnd) {
+        if (strOffset < recordsEnd) {
           throw new Error(
             `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
           );
@@ -681,6 +725,25 @@ export const inspectIccProfile = (
         if (!Number.isSafeInteger(strOffset + strLen) || strOffset + strLen > tag.length) {
           throw new Error(
             `ICC profile tag ${tagName} (mluc) record ${r} string [${strOffset}, ${strOffset + strLen}) exceeds tag length ${tag.length}`,
+          );
+        }
+        if (strLen > 0) {
+          const end = strOffset + strLen;
+          const key = `${strOffset}:${end}`;
+          if (!stringRangesByKey.has(key)) {
+            stringRangesByKey.set(key, { start: strOffset, end, record: r });
+          }
+        }
+      }
+      const sortedStrRanges = Array.from(stringRangesByKey.values()).sort(
+        (a, b) => a.start - b.start || a.end - b.end,
+      );
+      for (let i = 1; i < sortedStrRanges.length; i += 1) {
+        const prev = sortedStrRanges[i - 1]!;
+        const curr = sortedStrRanges[i]!;
+        if (curr.start < prev.end) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) string ranges [${prev.start}, ${prev.end}) and [${curr.start}, ${curr.end}) partially overlap (ISO 15076-1 §10.13)`,
           );
         }
       }

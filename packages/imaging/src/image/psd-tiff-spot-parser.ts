@@ -1753,6 +1753,126 @@ export const parsePsdSpotRaster = async (
  * @throws {Error} On a bad signature, unsupported version/depth/mode/compression,
  *   or truncation.
  */
+const validatePsdHeaderFields = (
+  width: number,
+  height: number,
+  depthRaw: number,
+  colorMode: number,
+  channelCount: number,
+): { depth: 1 | 8 | 16; colorChannels: number } => {
+  if (width === 0 || height === 0) {
+    throw new Error(`Invalid PSD dimensions ${width}x${height}`);
+  }
+  if (depthRaw !== 1 && depthRaw !== 8 && depthRaw !== 16) {
+    throw new Error(`Unsupported PSD depth ${depthRaw}`);
+  }
+  if (
+    colorMode !== PSD_COLOR_MODE.BITMAP &&
+    colorMode !== PSD_COLOR_MODE.GRAYSCALE &&
+    colorMode !== PSD_COLOR_MODE.RGB &&
+    colorMode !== PSD_COLOR_MODE.LAB &&
+    colorMode !== PSD_COLOR_MODE.CMYK &&
+    colorMode !== PSD_COLOR_MODE.DUOTONE
+  ) {
+    throw new Error(`Unsupported PSD colour mode ${colorMode}`);
+  }
+  const colorChannels = psdColorChannelCount(colorMode);
+  if (channelCount < colorChannels) {
+    throw new Error(`PSD channel count ${channelCount} < colour channels ${colorChannels}`);
+  }
+  return { depth: depthRaw as 1 | 8 | 16, colorChannels };
+};
+
+const validateTiffHeaderFields = (ifd: Map<number, TiffTagValue>): {
+  width: number;
+  height: number;
+  samplesPerPixel: number;
+  compression: number;
+  photometric: number;
+  planar: number;
+  predictor: number;
+  rowsPerStrip: number;
+  inkSet: number;
+  bitsPerComponent: 1 | 8 | 16;
+  mode: ParsedSpotRaster['mode'];
+  processChannels: number;
+  extraCount: number;
+} => {
+  const width = getScalar(ifd, TIFF_TAG.IMAGE_WIDTH, 0);
+  const height = getScalar(ifd, TIFF_TAG.IMAGE_LENGTH, 0);
+  if (width <= 0 || height <= 0) {
+    throw new Error(`Invalid TIFF dimensions ${width}x${height}`);
+  }
+  const bitsPerSampleArr = getArray(ifd, TIFF_TAG.BITS_PER_SAMPLE);
+  const samplesPerPixel = getScalar(ifd, TIFF_TAG.SAMPLES_PER_PIXEL, 1);
+  const compression = getScalar(ifd, TIFF_TAG.COMPRESSION, TIFF_COMPRESSION.NONE);
+  const photometric = getScalar(ifd, TIFF_TAG.PHOTOMETRIC, TIFF_PHOTOMETRIC.BLACK_IS_ZERO);
+  if (
+    photometric !== TIFF_PHOTOMETRIC.WHITE_IS_ZERO &&
+    photometric !== TIFF_PHOTOMETRIC.BLACK_IS_ZERO &&
+    photometric !== TIFF_PHOTOMETRIC.SEPARATED
+  ) {
+    throw new Error(`Unsupported TIFF PhotometricInterpretation ${photometric}`);
+  }
+  const planar = getScalar(ifd, TIFF_TAG.PLANAR_CONFIGURATION, 1);
+  if (planar !== 1 && planar !== 2) {
+    throw new Error(`Unsupported TIFF PlanarConfiguration ${planar} (only 1 and 2 are supported)`);
+  }
+  const predictor = getScalar(ifd, TIFF_TAG.PREDICTOR, 1);
+  if (predictor !== 1 && predictor !== 2) {
+    throw new Error(`Unsupported TIFF Predictor ${predictor} (only 1 and 2 are supported)`);
+  }
+  const rowsPerStrip = getScalar(ifd, TIFF_TAG.ROWS_PER_STRIP, height);
+  const inkSet = getScalar(ifd, TIFF_TAG.INK_SET, 1);
+
+  // Normalise bits-per-sample to a uniform value; reject mixed bpc.
+  const bpcValues = bitsPerSampleArr.length > 0 ? bitsPerSampleArr : [8];
+  const firstBpc = bpcValues[0] as number;
+  if (bpcValues.some((v) => v !== firstBpc)) {
+    throw new Error('TIFF mixed bits-per-sample is not supported');
+  }
+  let bitsPerComponent: 1 | 8 | 16;
+  if (firstBpc === 1) bitsPerComponent = 1;
+  else if (firstBpc === 8) bitsPerComponent = 8;
+  else if (firstBpc === 16) bitsPerComponent = 16;
+  else throw new Error(`Unsupported TIFF bits-per-sample ${firstBpc}`);
+
+  let mode: ParsedSpotRaster['mode'];
+  let processChannels: number;
+  if (photometric === TIFF_PHOTOMETRIC.SEPARATED) {
+    if (inkSet === 1) {
+      mode = 'cmyk';
+      processChannels = 4;
+    } else {
+      mode = 'cmyk';
+      processChannels = 0; // all samples are named inks
+    }
+  } else {
+    mode = 'grayscale';
+    processChannels = 1;
+  }
+
+  const extraCount = samplesPerPixel - processChannels;
+  if (extraCount < 0) {
+    throw new Error(`TIFF samples-per-pixel ${samplesPerPixel} < process channels ${processChannels}`);
+  }
+  return {
+    width,
+    height,
+    samplesPerPixel,
+    compression,
+    photometric,
+    planar,
+    predictor,
+    rowsPerStrip,
+    inkSet,
+    bitsPerComponent,
+    mode,
+    processChannels,
+    extraCount,
+  };
+};
+
 export const parsePsdSpotRasterBytes = (
   data: Uint8Array,
   inputLabel = '<memory>',
@@ -1773,26 +1893,15 @@ export const parsePsdSpotRasterBytes = (
   const channelCount = r.u16('PSD channel count');
   const height = r.u32('PSD height');
   const width = r.u32('PSD width');
-  if (width === 0 || height === 0) {
-    throw new Error(`Invalid PSD dimensions ${width}x${height}`);
-  }
   const depthRaw = r.u16('PSD depth');
-  if (depthRaw !== 1 && depthRaw !== 8 && depthRaw !== 16) {
-    throw new Error(`Unsupported PSD depth ${depthRaw}`);
-  }
-  const depth = depthRaw as 1 | 8 | 16;
   const colorMode = r.u16('PSD colour mode');
-
-  if (
-    colorMode !== PSD_COLOR_MODE.BITMAP &&
-    colorMode !== PSD_COLOR_MODE.GRAYSCALE &&
-    colorMode !== PSD_COLOR_MODE.RGB &&
-    colorMode !== PSD_COLOR_MODE.LAB &&
-    colorMode !== PSD_COLOR_MODE.CMYK &&
-    colorMode !== PSD_COLOR_MODE.DUOTONE
-  ) {
-    throw new Error(`Unsupported PSD colour mode ${colorMode}`);
-  }
+  const { depth, colorChannels } = validatePsdHeaderFields(
+    width,
+    height,
+    depthRaw,
+    colorMode,
+    channelCount,
+  );
 
   // Colour mode data (duotone block for mode 8).
   const colorModeDataLen = r.u32('PSD colour mode data length');
@@ -1816,10 +1925,6 @@ export const parsePsdSpotRasterBytes = (
   const compression = r.u16('PSD compression');
   const imageData = r.bytes(r.available(), 'PSD image data');
 
-  const colorChannels = psdColorChannelCount(colorMode);
-  if (channelCount < colorChannels) {
-    throw new Error(`PSD channel count ${channelCount} < colour channels ${colorChannels}`);
-  }
   const extraCount = channelCount - colorChannels;
   const classification = classifyExtraChannels(
     extraCount,
@@ -2149,25 +2254,21 @@ export const parseTiffSpotRasterBytes = async (
   const ifdOffset = file.u32('IFD offset');
   const ifd = parseTiffIfd(file, ifdOffset);
 
-  const width = getScalar(ifd, TIFF_TAG.IMAGE_WIDTH, 0);
-  const height = getScalar(ifd, TIFF_TAG.IMAGE_LENGTH, 0);
-  if (width <= 0 || height <= 0) {
-    throw new Error(`Invalid TIFF dimensions ${width}x${height}`);
-  }
-  const bitsPerSampleArr = getArray(ifd, TIFF_TAG.BITS_PER_SAMPLE);
-  const samplesPerPixel = getScalar(ifd, TIFF_TAG.SAMPLES_PER_PIXEL, 1);
-  const compression = getScalar(ifd, TIFF_TAG.COMPRESSION, TIFF_COMPRESSION.NONE);
-  const photometric = getScalar(ifd, TIFF_TAG.PHOTOMETRIC, TIFF_PHOTOMETRIC.BLACK_IS_ZERO);
-  const planar = getScalar(ifd, TIFF_TAG.PLANAR_CONFIGURATION, 1);
-  if (planar !== 1 && planar !== 2) {
-    throw new Error(`Unsupported TIFF PlanarConfiguration ${planar} (only 1 and 2 are supported)`);
-  }
-  const predictor = getScalar(ifd, TIFF_TAG.PREDICTOR, 1);
-  if (predictor !== 1 && predictor !== 2) {
-    throw new Error(`Unsupported TIFF Predictor ${predictor} (only 1 and 2 are supported)`);
-  }
-  const rowsPerStrip = getScalar(ifd, TIFF_TAG.ROWS_PER_STRIP, height);
-  const inkSet = getScalar(ifd, TIFF_TAG.INK_SET, 1);
+  const {
+    width,
+    height,
+    samplesPerPixel,
+    compression,
+    photometric,
+    planar,
+    predictor,
+    rowsPerStrip,
+    inkSet,
+    bitsPerComponent,
+    mode,
+    processChannels,
+    extraCount,
+  } = validateTiffHeaderFields(ifd);
   const inkNamesValue = ifd.get(TIFF_TAG.INK_NAMES);
   const extraSamples = getArray(ifd, TIFF_TAG.EXTRA_SAMPLES);
   const irbBytes = getBytes(ifd, TIFF_TAG.PHOTOSHOP_IRB);
@@ -2199,46 +2300,9 @@ export const parseTiffSpotRasterBytes = async (
     );
   }
 
-  // Normalise bits-per-sample to a uniform value; reject mixed bpc.
-  const bpcValues = bitsPerSampleArr.length > 0 ? bitsPerSampleArr : [8];
-  const firstBpc = bpcValues[0] as number;
-  if (bpcValues.some((v) => v !== firstBpc)) {
-    throw new Error('TIFF mixed bits-per-sample is not supported');
-  }
-  let bitsPerComponent: 1 | 8 | 16;
-  if (firstBpc === 1) bitsPerComponent = 1;
-  else if (firstBpc === 8) bitsPerComponent = 8;
-  else if (firstBpc === 16) bitsPerComponent = 16;
-  else throw new Error(`Unsupported TIFF bits-per-sample ${firstBpc}`);
-
   const bytesPerSample = bitsPerComponent === 16 ? 2 : 1;
 
-  // Determine mode and channel mapping.
-  let mode: ParsedSpotRaster['mode'];
-  let processChannels: number;
-  if (photometric === TIFF_PHOTOMETRIC.SEPARATED) {
-    if (inkSet === 1) {
-      mode = 'cmyk';
-      processChannels = 4;
-    } else {
-      mode = 'cmyk';
-      processChannels = 0; // all samples are named inks
-    }
-  } else if (
-    photometric === TIFF_PHOTOMETRIC.WHITE_IS_ZERO ||
-    photometric === TIFF_PHOTOMETRIC.BLACK_IS_ZERO
-  ) {
-    mode = 'grayscale';
-    processChannels = 1;
-  } else {
-    throw new Error(`Unsupported TIFF PhotometricInterpretation ${photometric}`);
-  }
-
   const irb = parseIrb(irbBytes, tiffIccProfile, assumeSrgbForUntaggedRgb);
-  const extraCount = samplesPerPixel - processChannels;
-  if (extraCount < 0) {
-    throw new Error(`TIFF samples-per-pixel ${samplesPerPixel} < process channels ${processChannels}`);
-  }
 
   // Build extra-channel names from IRB, fall back to InkNames.
   const irbNames = irb.unicodeAlphaNames.length > 0 ? irb.unicodeAlphaNames : irb.alphaNames;
@@ -2635,11 +2699,9 @@ const readPsdMetadata = (
     const channelCount = r.u16('PSD channel count');
     const height = r.u32('PSD height');
     const width = r.u32('PSD width');
-    if (width === 0 || height === 0) {
-      throw new Error(`Invalid PSD dimensions ${width}x${height}`);
-    }
     const depthRaw = r.u16('PSD depth');
     const colorMode = r.u16('PSD colour mode');
+    validatePsdHeaderFields(width, height, depthRaw, colorMode, channelCount);
     const colorModeDataLen = r.u32('PSD colour mode data length');
     const colorModeData = r.bytes(colorModeDataLen, 'PSD colour mode data');
     const irbLen = r.u32('PSD image resources length');
@@ -2745,18 +2807,12 @@ const readTiffMetadata = (
     const ifdOffset = file.u32('IFD offset');
     const ifd = parseTiffIfd(file, ifdOffset);
 
-    const photometric = getScalar(ifd, TIFF_TAG.PHOTOMETRIC, TIFF_PHOTOMETRIC.BLACK_IS_ZERO);
-    if (
-      photometric !== TIFF_PHOTOMETRIC.WHITE_IS_ZERO &&
-      photometric !== TIFF_PHOTOMETRIC.BLACK_IS_ZERO &&
-      photometric !== TIFF_PHOTOMETRIC.SEPARATED
-    ) {
-      throw new Error(`Unsupported TIFF PhotometricInterpretation ${photometric}`);
-    }
-    const samplesPerPixel = getScalar(ifd, TIFF_TAG.SAMPLES_PER_PIXEL, 1);
-    const bitsPerSampleArr = getArray(ifd, TIFF_TAG.BITS_PER_SAMPLE);
-    const bpc = bitsPerSampleArr[0] ?? 8;
-    const inkSet = getScalar(ifd, TIFF_TAG.INK_SET, 1);
+    const {
+      photometric,
+      bitsPerComponent: bpc,
+      processChannels,
+      extraCount,
+    } = validateTiffHeaderFields(ifd);
     const inkNamesValue = ifd.get(TIFF_TAG.INK_NAMES);
     const irbBytes = getBytes(ifd, TIFF_TAG.PHOTOSHOP_IRB);
 
@@ -2773,8 +2829,6 @@ const readTiffMetadata = (
         metadataIcc.length > 0 ? metadataIcc : undefined,
         assumeSrgbForUntaggedRgb,
       );
-      const processChannels = inkSet === 1 ? 4 : 0;
-      const extraCount = samplesPerPixel - processChannels;
       if (extraCount >= 0) {
         const displayInfo = irb.displayInfoV2.length > 0 ? irb.displayInfoV2 : irb.displayInfoV1;
         const irbNames = irb.unicodeAlphaNames.length > 0 ? irb.unicodeAlphaNames : irb.alphaNames;

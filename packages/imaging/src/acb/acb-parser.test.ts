@@ -453,4 +453,11 @@ describe('parseAcb — error codes', () => {
     const relaxedOffset = parseAcb(offsetGePageSize, { allowNonStandardPageSelector: true });
     expect(relaxedOffset.pageSelectorOffset).toBe(5);
   });
+
+  it('rejects lone UTF-16 surrogates while preserving valid surrogate pairs (P37-T12)', () => {
+    expectErrorCode(() => parseAcb(buildAcbBytes({ rawTitle: '\ud800' })), 'INVALID_BOOK_FIELD');
+    expectErrorCode(() => parseAcb(buildAcbBytes({ rawTitle: '\udc00' })), 'INVALID_BOOK_FIELD');
+    const validEmoji = parseAcb(buildAcbBytes({ rawTitle: '😀' }));
+    expect(validEmoji.title).toBe('😀');
+  });
 });

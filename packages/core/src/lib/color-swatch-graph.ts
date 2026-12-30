@@ -1219,12 +1219,14 @@ export const validateMixedInkGroups = (
   }
   const issues: SwatchGraphIssue[] = [];
   const seenIds = new Set<string>();
+  const groupList = Array.from(groups);
 
-  for (const group of groups) {
-    if (!isPlainObjectRecord(group)) {
+  for (const rawGroup of groupList) {
+    if (!isPlainObjectRecord(rawGroup)) {
       pushIssue(issues, 'invalid-mixed-ink-group', '', 'Mixed ink group entry must be a plain object');
       continue;
     }
+    const group = snapshotPlainObject(rawGroup) as Record<string, unknown>;
     if (!hasOnlyAllowedKeys(group, ALLOWED_MIXED_INK_GROUP_KEYS)) {
       pushIssue(
         issues,
@@ -1251,11 +1253,13 @@ export const validateMixedInkGroups = (
       pushIssue(issues, 'invalid-mixed-ink-group', groupId, `Forbidden mixed ink group name "${groupName}"`);
     }
 
-    if (!Array.isArray(group.inks) || group.inks.length === 0) {
+    const rawInks = group.inks;
+    if (!Array.isArray(rawInks) || rawInks.length === 0) {
       pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group must have at least one ink');
       continue;
     }
-    if (group.inks.length > MAX_DEVICEN_CHANNELS) {
+    const inks = rawInks.map((item) => snapshotPlainObject(item));
+    if (inks.length > MAX_DEVICEN_CHANNELS) {
       pushIssue(
         issues,
         'invalid-channel-count',
@@ -1269,12 +1273,16 @@ export const validateMixedInkGroups = (
     let hasSpotInk = false;
     let totalCombinations = 1;
     let combinationsExceeded = false;
-    for (const ink of group.inks) {
+    for (const ink of inks) {
       if (!isPlainObjectRecord(ink)) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, 'Mixed ink group ink entry must be a plain object');
         continue;
       }
       const inkName = typeof ink.name === 'string' ? ink.name : '';
+      const inkType = ink.type;
+      const initialPct = ink.initialPct;
+      const repeat = ink.repeat;
+      const incrementPct = ink.incrementPct;
       if (!hasOnlyAllowedKeys(ink, ALLOWED_MIXED_INK_GROUP_INK_KEYS)) {
         pushIssue(
           issues,
@@ -1297,7 +1305,7 @@ export const validateMixedInkGroups = (
           seenInkKeys.add(inkName);
         }
       }
-      if (ink.type === 'process') {
+      if (inkType === 'process') {
         if (!PDF_PROCESS_COLORANT_NAMES.has(inkName)) {
           pushIssue(
             issues,
@@ -1307,7 +1315,7 @@ export const validateMixedInkGroups = (
             inkName,
           );
         }
-      } else if (ink.type === 'spot') {
+      } else if (inkType === 'spot') {
         const target = isAllowedSpotLookupKey(inkName)
           ? getOwnSwatch(snapshotSwatches, inkName)
           : undefined;
@@ -1345,31 +1353,36 @@ export const validateMixedInkGroups = (
           issues,
           'invalid-mixed-ink-group',
           groupName || groupId,
-          `Invalid ink type "${String((ink as { type?: unknown }).type)}" in mixed ink group`,
+          `Invalid ink type "${String(inkType)}" in mixed ink group`,
         );
       }
 
-      if (!isFiniteInRange(ink.initialPct, 0, 100)) {
+      const validInitial = isFiniteInRange(initialPct, 0, 100);
+      const validRepeat =
+        typeof repeat === 'number' && Number.isInteger(repeat) && repeat >= 0 && repeat <= 100;
+      const validIncrement = isFiniteInRange(incrementPct, 0, 100);
+
+      if (!validInitial) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Invalid initialPct for ink "${inkName}"`, inkName);
       }
-      if (typeof ink.repeat !== 'number' || !Number.isInteger(ink.repeat) || ink.repeat < 0 || ink.repeat > 100) {
+      if (!validRepeat) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Invalid repeat count for ink "${inkName}"`, inkName);
       } else if (!combinationsExceeded) {
-        const factor = ink.repeat + 1;
+        const factor = repeat + 1;
         if (totalCombinations > Math.floor(MAX_MIXED_INK_GROUP_COMBINATIONS / factor)) {
           combinationsExceeded = true;
         } else {
           totalCombinations *= factor;
         }
       }
-      if (!isFiniteInRange(ink.incrementPct, 0, 100)) {
+      if (!validIncrement) {
         pushIssue(issues, 'invalid-mixed-ink-group', groupName || groupId, `Invalid incrementPct for ink "${inkName}"`, inkName);
       }
       if (
-        isFiniteInRange(ink.initialPct, 0, 100) &&
-        typeof ink.repeat === 'number' && Number.isInteger(ink.repeat) && ink.repeat >= 0 &&
-        isFiniteInRange(ink.incrementPct, 0, 100) &&
-        (ink.initialPct as number) + ink.repeat * (ink.incrementPct as number) > 100 + MIXED_INK_RAMP_EPSILON
+        validInitial &&
+        validRepeat &&
+        validIncrement &&
+        (initialPct as number) + repeat * (incrementPct as number) > 100 + MIXED_INK_RAMP_EPSILON
       ) {
         pushIssue(
           issues,

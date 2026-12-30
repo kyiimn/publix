@@ -821,4 +821,24 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       'INVALID_BOOK_FIELD',
     );
   });
+
+  it('rejects lone UTF-16 surrogates and supports allowNonStandardPageSelector round-trip (P37-T12, P37-T13)', () => {
+    const baseBook: AcbRgbColorBook = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [{ name: 'Red', code: 'R1', channels: { r: 255, g: 0, b: 0 } }],
+    };
+    expectErrorCode(() => serializeAcb({ ...baseBook, title: '\ud800' }), 'INVALID_BOOK_FIELD');
+    expectErrorCode(() => serializeAcb({ ...baseBook, title: '\udc00' }), 'INVALID_BOOK_FIELD');
+    const emojiRoundTrip = parseAcb(serializeAcb({ ...baseBook, title: '😀' }));
+    expect(emojiRoundTrip.title).toBe('😀');
+
+    const nonStandard: AcbRgbColorBook = { ...baseBook, pageSize: 0, pageSelectorOffset: 0 };
+    expectErrorCode(() => serializeAcb(nonStandard), 'INVALID_BOOK_FIELD');
+    const encoded = serializeAcb(nonStandard, { allowNonStandardPageSelector: true });
+    const decoded = parseAcb(encoded, { allowNonStandardPageSelector: true });
+    expect(decoded.pageSize).toBe(0);
+    expect(decoded.pageSelectorOffset).toBe(0);
+  });
 });

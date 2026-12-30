@@ -15,6 +15,7 @@ import {
   ACB_VERSION,
   AcbError,
   assertValidRawCodeBytes,
+  assertValidUtf16String,
   type AcbCmykChannels,
   type AcbCmykColorBook,
   type AcbCmykColorEntry,
@@ -192,6 +193,7 @@ const readUnicodeString = (state: AcbReadState): string => {
   if (chunk.length > 0) {
     out += String.fromCharCode(...chunk);
   }
+  assertValidUtf16String(out, 'Unicode string');
   return out;
 };
 

@@ -148,8 +148,9 @@ const buildCacheKey = (state: NormalizedExtGState): string => {
  * ```ts
  * buildOverprintGraphicsStateOperator(page, { fillOverprint: true, overprintMode: 1 }); // → '/GS0 gs'
  * Note (ISO 32000-1 Table 58): Setting `/OP` without specifying `/op` causes
- * `/op` to implicitly inherit the `/OP` value. Callers that need independent
- * fill/stroke overprint control must explicitly pass `fillOverprint` (e.g. `false`).
+ * `/op` to implicitly inherit the `/OP` value. When `fillOverprint` and
+ * `strokeOverprint` are passed with opposite booleans, both `/op` and `/OP`
+ * are explicitly emitted so fill and stroke states stay independent.
  *
  * buildOverprintGraphicsStateOperator(page, {}); // → null
  * ```
@@ -194,7 +195,10 @@ export const buildOverprintGraphicsStateOperator = (
   }
   if (options.strokeOverprint === true) {
     state.OP = true;
-  } else if (options.explicitKnockout === true && options.strokeOverprint === false) {
+  } else if (
+    options.strokeOverprint === false &&
+    (options.explicitKnockout === true || options.fillOverprint === true)
+  ) {
     state.OP = false;
   }
   // Explicit knockout with overprintMode 0 resets a previously inherited

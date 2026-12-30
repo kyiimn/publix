@@ -156,7 +156,7 @@ export const drawTextDecorations = (
 
     const gsOp = buildOverprintGraphicsStateOperator(page, {
       fillOpacity: config.opacity,
-      strokeOpacity: config.opacity,
+      strokeOpacity: 1,
       fillOverprint: isResolvedOverprint(resolved),
       overprintMode: getResolvedOverprintMode(resolved),
       explicitKnockout: isResolvedExplicitKnockout(resolved),

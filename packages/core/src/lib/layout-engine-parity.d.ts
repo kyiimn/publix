@@ -49,4 +49,13 @@ declare module '@layout-engine/color-conversion.js' {
     g: number;
     b: number;
   };
+  export function rgbToHex(rgb: unknown): string;
+  export function hexToRgb(hex: unknown): { r: number; g: number; b: number } | null;
+}
+
+declare module '@layout-engine/document-normalize.js' {
+  export function normalizeDocumentData(doc: unknown): {
+    mixedInkGroups?: Array<{ id: string; name: string; inks: Array<{ name: string; type: string }> }>;
+    inkManager?: { inks?: Record<string, { aliasTo?: string }> };
+  };
 }
