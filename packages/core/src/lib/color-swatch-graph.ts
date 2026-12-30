@@ -59,11 +59,36 @@ export const MAX_MIXED_INK_GROUP_COMBINATIONS = 4096;
 const normalizeSpotPlateKey = (name: string): string =>
   name.normalize('NFC').trim().toLowerCase();
 
+/**
+ * Reads an own, enumerable property without walking the prototype chain or
+ * exposing non-enumerable hidden fields. Invokes getters at most once.
+ */
+const readOwnEnumerableProp = (
+  record: Record<string, unknown>,
+  key: string,
+): unknown =>
+  Object.prototype.propertyIsEnumerable.call(record, key) ? record[key] : undefined;
+
+const defineSnapshotProp = (
+  target: Record<string, unknown>,
+  key: string,
+  value: unknown,
+  enumerable: boolean,
+): void => {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable,
+    writable: true,
+    configurable: true,
+  });
+};
+
 const snapshotPlainObject = (value: unknown): unknown => {
   if (!isPlainObjectRecord(value)) return value;
   const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
-  for (const key of Object.keys(value)) {
-    copy[key] = value[key];
+  for (const key of Object.getOwnPropertyNames(value)) {
+    const enumerable = Object.prototype.propertyIsEnumerable.call(value, key);
+    defineSnapshotProp(copy, key, value[key], enumerable);
   }
   return copy;
 };
@@ -72,16 +97,18 @@ const snapshotEntryRecord = (
   record: Record<string, unknown>,
   preReadKind: unknown,
   hasKindProp: boolean,
+  kindEnumerable: boolean,
 ): Record<string, unknown> => {
   const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   if (hasKindProp) {
-    out.kind = preReadKind;
+    defineSnapshotProp(out, 'kind', preReadKind, kindEnumerable);
   }
-  for (const key of Object.keys(record)) {
+  for (const key of Object.getOwnPropertyNames(record)) {
     if (key === 'kind') continue;
+    const enumerable = Object.prototype.propertyIsEnumerable.call(record, key);
     const value = record[key];
     if (key === 'cmyk' || key === 'lab' || key === 'bookRef') {
-      out[key] = snapshotPlainObject(value);
+      defineSnapshotProp(out, key, snapshotPlainObject(value), enumerable);
     } else if (key === 'components' && Array.isArray(value)) {
       const len = value.length;
       const cloned = new Array<unknown>(len);
@@ -90,9 +117,9 @@ const snapshotEntryRecord = (
           cloned[i] = snapshotPlainObject(value[i]);
         }
       }
-      out[key] = cloned;
+      defineSnapshotProp(out, key, cloned, enumerable);
     } else {
-      out[key] = value;
+      defineSnapshotProp(out, key, value, enumerable);
     }
   }
   return out;
@@ -200,7 +227,7 @@ const SYSTEM_SWATCH_SPEC_BY_ROLE: ReadonlyMap<SystemSwatchRole, SystemSwatchSpec
  * @throws This function does not throw.
  */
 const hasOwnSwatch = (set: CMYKColorSet, key: string): boolean =>
-  isPlainObjectRecord(set) && Object.prototype.hasOwnProperty.call(set, key);
+  isPlainObjectRecord(set) && Object.prototype.propertyIsEnumerable.call(set, key);
 
 /**
  * Reads an own-property swatch entry without walking the prototype chain.
@@ -268,7 +295,9 @@ const ALLOWED_BOOK_REF_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 const hasOnlyAllowedKeys = (obj: object, allowed: ReadonlySet<string>): boolean =>
-  Object.keys(obj).every((k) => allowed.has(k));
+  Object.getOwnPropertyNames(obj).every(
+    (k) => allowed.has(k) && Object.prototype.propertyIsEnumerable.call(obj, k),
+  );
 
 /**
  * Compares a base swatch against the canonical definition of a reserved
@@ -280,9 +309,7 @@ const hasOnlyAllowedKeys = (obj: object, allowed: ReadonlySet<string>): boolean 
  * @throws This function does not throw.
  */
 const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch): boolean => {
-  for (const key of Object.keys(entry)) {
-    if (!ALLOWED_SYSTEM_SWATCH_KEYS.has(key)) return false;
-  }
+  if (!hasOnlyAllowedKeys(entry, ALLOWED_SYSTEM_SWATCH_KEYS)) return false;
   if (entry.systemRole !== expected.systemRole) return false;
   if (entry.colorType !== expected.colorType) return false;
   if (entry.colorModel !== expected.colorModel) return false;
@@ -926,11 +953,13 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
     if (isPlainObjectRecord(entry)) {
       const rec = entry as Record<string, unknown>;
       const hasKindProp = 'kind' in rec;
+      const kindEnumerable = Object.prototype.propertyIsEnumerable.call(rec, 'kind');
       const entryKind: unknown = hasKindProp ? rec.kind : undefined;
       snapshottedSet[swatchName] = snapshotEntryRecord(
         rec,
         entryKind,
         hasKindProp,
+        kindEnumerable,
       ) as unknown as ColorSwatchEntry;
     } else if (entry !== undefined) {
       snapshottedSet[swatchName] = entry as ColorSwatchEntry;
@@ -1131,20 +1160,28 @@ export const collectSwatchDependents = (targetName: string, set: CMYKColorSet): 
   for (const [key, entry] of entries) {
     if (FORBIDDEN_SWATCH_KEYS.has(key) || key === targetName) continue;
     if (!isPlainObjectRecord(entry)) continue;
-    const kind = 'kind' in entry ? entry.kind : undefined;
-    if (kind === undefined) continue;
     const entryRecord = entry as Record<string, unknown>;
+    const kind = readOwnEnumerableProp(entryRecord, 'kind');
+    if (kind === undefined) continue;
     if (kind === 'tint') {
-      snapshotted.push({ key, parentName: entryRecord.parentName });
-    } else if (kind === 'mixed-ink' && Array.isArray(entryRecord.components)) {
-      const comps = entryRecord.components;
+      snapshotted.push({
+        key,
+        parentName: readOwnEnumerableProp(entryRecord, 'parentName'),
+      });
+    } else if (kind === 'mixed-ink') {
+      const comps = readOwnEnumerableProp(entryRecord, 'components');
+      if (!Array.isArray(comps)) continue;
       const compCount = comps.length;
       const spotNames = new Set<string>();
       for (let i = 0; i < compCount; i += 1) {
         if (!Object.prototype.hasOwnProperty.call(comps, i)) continue;
         const c: unknown = comps[i];
-        if (isPlainObjectRecord(c) && c.type === 'spot' && typeof c.name === 'string') {
-          spotNames.add(c.name);
+        if (!isPlainObjectRecord(c)) continue;
+        const cRec = c as Record<string, unknown>;
+        const cType = readOwnEnumerableProp(cRec, 'type');
+        const cName = readOwnEnumerableProp(cRec, 'name');
+        if (cType === 'spot' && typeof cName === 'string') {
+          spotNames.add(cName);
         }
       }
       snapshotted.push({ key, spotComponents: spotNames });
@@ -1182,18 +1219,21 @@ export const isValidMixedInkSpotComponent = (
     return false;
   }
   const entry = getOwnSwatch(set, componentName);
-  if (
-    entry === undefined ||
-    !isPlainObjectRecord(entry) ||
-    isLegacyCmykColor(entry) ||
-    entry.kind !== 'base'
-  ) {
+  if (entry === undefined || !isPlainObjectRecord(entry)) {
     return false;
   }
-  if (!isCustomSpotBase(entry)) {
+  const entryRecord = entry as Record<string, unknown>;
+  const entryKind = readOwnEnumerableProp(entryRecord, 'kind');
+  if (entryKind !== 'base') {
     return false;
   }
-  const effectiveSpotName = entry.spotName !== undefined ? entry.spotName : componentName;
+  const colorType = readOwnEnumerableProp(entryRecord, 'colorType');
+  const systemRole = readOwnEnumerableProp(entryRecord, 'systemRole');
+  if (colorType !== 'spot' || systemRole !== undefined) {
+    return false;
+  }
+  const rawSpotName = readOwnEnumerableProp(entryRecord, 'spotName');
+  const effectiveSpotName = rawSpotName !== undefined ? rawSpotName : componentName;
   return typeof effectiveSpotName === 'string' && isValidSpotPlateName(effectiveSpotName);
 };
 
@@ -1237,11 +1277,13 @@ export const validateMixedInkGroups = (
       const entry: unknown = (swatches as Record<string, unknown>)[key];
       if (isPlainObjectRecord(entry)) {
         const hasKindProp = 'kind' in entry;
+        const kindEnumerable = Object.prototype.propertyIsEnumerable.call(entry, 'kind');
         const entryKind: unknown = hasKindProp ? entry.kind : undefined;
         snapshotSwatches[key] = snapshotEntryRecord(
           entry,
           entryKind,
           hasKindProp,
+          kindEnumerable,
         ) as unknown as ColorSwatchEntry;
       } else if (entry !== undefined) {
         snapshotSwatches[key] = entry as ColorSwatchEntry;
@@ -1476,22 +1518,24 @@ const isSpotEntry = (
   swatchName: string,
 ): boolean => {
   if (!isPlainObjectRecord(entry)) return false;
-  const kind = (entry as { kind?: unknown }).kind;
+  const entryRecord = entry as Record<string, unknown>;
+  const kind = readOwnEnumerableProp(entryRecord, 'kind');
   if (kind === undefined) return false;
   switch (kind) {
     case 'base': {
-      const baseEntry = entry as unknown as BaseColorSwatch;
-      const rawSpotName = baseEntry.spotName;
+      const colorType = readOwnEnumerableProp(entryRecord, 'colorType');
+      const systemRole = readOwnEnumerableProp(entryRecord, 'systemRole');
+      const rawSpotName = readOwnEnumerableProp(entryRecord, 'spotName');
       const effectiveSpotName = rawSpotName !== undefined ? rawSpotName : swatchName;
       return (
-        isCustomSpotBase(baseEntry) &&
+        colorType === 'spot' &&
+        systemRole === undefined &&
         typeof effectiveSpotName === 'string' &&
         isValidSpotPlateName(effectiveSpotName)
       );
     }
     case 'mixed-ink': {
-      const mixedEntry = entry as unknown as MixedInkColorSwatch;
-      const rawComponents = mixedEntry.components;
+      const rawComponents = readOwnEnumerableProp(entryRecord, 'components');
       if (!Array.isArray(rawComponents)) {
         return false;
       }
@@ -1506,35 +1550,38 @@ const isSpotEntry = (
         if (!Object.prototype.hasOwnProperty.call(rawComponents, i)) {
           return false;
         }
-        const component = rawComponents[i];
+        const component: unknown = rawComponents[i];
         if (!isPlainObjectRecord(component)) {
           return false;
         }
-        const name = component.name;
+        const compRec = component as Record<string, unknown>;
+        const name = readOwnEnumerableProp(compRec, 'name');
         if (typeof name !== 'string' || name.length === 0) {
           return false;
         }
-        if (!isFiniteInRange(component.tint, 0, 100)) {
+        const tint = readOwnEnumerableProp(compRec, 'tint');
+        if (!isFiniteInRange(tint, 0, 100)) {
           return false;
         }
         if (seenNames.has(name)) {
           return false;
         }
         seenNames.add(name);
-        if (component.type === 'spot') {
+        const type = readOwnEnumerableProp(compRec, 'type');
+        if (type === 'spot') {
           if (!isValidMixedInkSpotComponent(set, name)) {
             return false;
           }
-          const target = getOwnSwatch(set, name) as BaseColorSwatch;
-          const targetSpotName = target.spotName;
+          const target = getOwnSwatch(set, name) as unknown as Record<string, unknown>;
+          const targetSpotName = readOwnEnumerableProp(target, 'spotName');
           const effectiveSpotName = targetSpotName !== undefined ? targetSpotName : name;
-          const normalizedSpotKey = normalizeSpotPlateKey(effectiveSpotName);
+          const normalizedSpotKey = normalizeSpotPlateKey(effectiveSpotName as string);
           if (seenSpotNames.has(normalizedSpotKey)) {
             return false;
           }
           seenSpotNames.add(normalizedSpotKey);
           hasSpot = true;
-        } else if (component.type === 'process') {
+        } else if (type === 'process') {
           if (!PDF_PROCESS_COLORANT_NAMES.has(name)) {
             return false;
           }
@@ -1545,24 +1592,26 @@ const isSpotEntry = (
       return hasSpot;
     }
     case 'tint': {
-      const tintEntry = entry as unknown as TintColorSwatch;
-      const parentName = tintEntry.parentName;
+      const parentName = readOwnEnumerableProp(entryRecord, 'parentName');
       if (!isAllowedSpotLookupKey(parentName)) {
         return false;
       }
       const parent = getOwnSwatch(set, parentName);
-      if (
-        parent === undefined ||
-        !isPlainObjectRecord(parent) ||
-        isLegacyCmykColor(parent) ||
-        parent.kind !== 'base'
-      ) {
+      if (parent === undefined || !isPlainObjectRecord(parent)) {
         return false;
       }
-      const parentSpotName = parent.spotName;
+      const parentRec = parent as Record<string, unknown>;
+      const parentKind = readOwnEnumerableProp(parentRec, 'kind');
+      if (parentKind !== 'base') {
+        return false;
+      }
+      const parentColorType = readOwnEnumerableProp(parentRec, 'colorType');
+      const parentSystemRole = readOwnEnumerableProp(parentRec, 'systemRole');
+      const parentSpotName = readOwnEnumerableProp(parentRec, 'spotName');
       const effectiveSpotName = parentSpotName !== undefined ? parentSpotName : parentName;
       return (
-        isCustomSpotBase(parent) &&
+        parentColorType === 'spot' &&
+        parentSystemRole === undefined &&
         typeof effectiveSpotName === 'string' &&
         isValidSpotPlateName(effectiveSpotName)
       );

@@ -1332,3 +1332,74 @@ describe('blackPointCompensation propagation and cache keys', () => {
     expect(Number.isFinite(lab.l)).toBe(true);
   });
 });
+
+describe('P48 contract matrix: Lab/CMYK array snapshot and hole guards', () => {
+  const hdriConfig: LabTransportConfig = { mode: 'hdri-float', chromaOffset: 0.5 };
+
+  const makeSparseLab = (): LabColor[] => {
+    const arr = new Array<LabColor>(2);
+    arr[1] = { l: 50, a: 0, b: 0 };
+    return arr;
+  };
+  const makeSparseCmyk = (): CMYKColor[] => {
+    const arr = new Array<CMYKColor>(2);
+    arr[1] = { c: 0, m: 0, y: 0, k: 255 };
+    return arr;
+  };
+
+  const invalidLabArrays: Array<{ name: string; input: LabColor[] }> = [
+    { name: 'sparse hole [ , valid ]', input: makeSparseLab() },
+    { name: 'empty sparse new Array(2)', input: new Array<LabColor>(2) },
+    { name: 'null element', input: [null as unknown as LabColor] },
+    { name: 'undefined element', input: [undefined as unknown as LabColor] },
+    { name: 'NaN channel', input: [{ l: Number.NaN, a: 0, b: 0 }] },
+    { name: 'Infinity channel', input: [{ l: 50, a: Number.POSITIVE_INFINITY, b: 0 }] },
+    { name: '-Infinity channel', input: [{ l: 50, a: 0, b: Number.NEGATIVE_INFINITY }] },
+    { name: 'out-of-range l: 101', input: [{ l: 101, a: 0, b: 0 }] },
+  ];
+
+  const invalidCmykArrays: Array<{ name: string; input: CMYKColor[] }> = [
+    { name: 'sparse hole [ , valid ]', input: makeSparseCmyk() },
+    { name: 'empty sparse new Array(2)', input: new Array<CMYKColor>(2) },
+    { name: 'null element', input: [null as unknown as CMYKColor] },
+    { name: 'undefined element', input: [undefined as unknown as CMYKColor] },
+    { name: 'NaN channel', input: [{ c: Number.NaN, m: 0, y: 0, k: 0 }] },
+    { name: 'Infinity channel', input: [{ c: 0, m: Number.POSITIVE_INFINITY, y: 0, k: 0 }] },
+    { name: '-Infinity channel', input: [{ c: 0, m: 0, y: Number.NEGATIVE_INFINITY, k: 0 }] },
+    { name: 'out-of-range c: 256', input: [{ c: 256, m: 0, y: 0, k: 0 }] },
+  ];
+
+  for (const tc of invalidLabArrays) {
+    it(`rejects Lab ${tc.name} in encodeLabInput and transformLabToCmykWithIcc`, async () => {
+      expect(() => encodeLabInput(tc.input, hdriConfig)).toThrow(IccTransformError);
+      await expect(transformLabToCmykWithIcc(tc.input, ISOCOATED_ICC)).rejects.toMatchObject({
+        name: 'IccTransformError',
+        code: 'INVALID_INPUT',
+      });
+    });
+  }
+
+  for (const tc of invalidCmykArrays) {
+    it(`rejects CMYK ${tc.name} in transformCmykToLabWithIcc`, async () => {
+      await expect(transformCmykToLabWithIcc(tc.input, ISOCOATED_ICC)).rejects.toMatchObject({
+        name: 'IccTransformError',
+        code: 'INVALID_INPUT',
+      });
+    });
+  }
+
+  it('reads single-read Lab getter exactly once inside encodeLabInput', () => {
+    let reads = 0;
+    const getterLab: LabColor = {
+      get l() {
+        reads += 1;
+        return reads === 1 ? 50 : Number.NaN;
+      },
+      a: 0,
+      b: 0,
+    };
+    const encoded = encodeLabInput([getterLab], hdriConfig);
+    expect(reads).toBe(1);
+    expect(encoded.byteLength).toBe(12);
+  });
+});

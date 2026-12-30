@@ -345,6 +345,139 @@ const assertValidAsciiRange = (
   }
 };
 
+/**
+ * Validates an ICC v2 `textDescriptionType` (`desc`) element.
+ *
+ * - `'top-level'`: allows real-world v2 encoders that omit optional Unicode/ScriptCode
+ *   sections or append 1–3 zero alignment padding bytes.
+ * - `'embedded-pseq'`: enforces the fixed 67-byte ScriptCode slot required for sequential
+ *   offsets inside `profileSequenceDescType` (`pseq`) and returns the exact consumed byte length.
+ */
+const validateDescElement = (
+  bytes: Uint8Array,
+  view: DataView,
+  offset: number,
+  end: number,
+  label: string,
+  mode: 'top-level' | 'embedded-pseq',
+): number => {
+  const maxLen = end - offset;
+  if (maxLen < ICC_DESC_MIN_BYTES) {
+    throw new Error(`${label} (desc) is truncated`);
+  }
+  if (view.getUint32(offset + 4, false) !== 0) {
+    throw new Error(`${label} (desc) reserved bytes 4..7 must be 0 (ISO 15076-1 §10.1)`);
+  }
+  const asciiCount = view.getUint32(offset + 8, false);
+  if (asciiCount < 1) {
+    throw new Error(
+      `${label} (desc) asciiCount (${asciiCount}) must be >= 1 including NUL terminator (ICC.1:2001-12 §6.5.17)`,
+    );
+  }
+  const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
+  if (mode === 'embedded-pseq') {
+    if (!Number.isSafeInteger(unicodeOffset) || unicodeOffset + 8 > maxLen) {
+      throw new Error(`${label} (desc) exceeds tag length`);
+    }
+  } else if (!Number.isSafeInteger(unicodeOffset) || unicodeOffset > maxLen) {
+    throw new Error(`${label} (desc) asciiCount (${asciiCount}) exceeds tag length ${maxLen}`);
+  }
+  if (bytes[offset + unicodeOffset - 1] !== 0) {
+    throw new Error(
+      `${label} (desc) ASCII string must be NUL-terminated (ICC.1:2001-12 §6.5.17)`,
+    );
+  }
+  assertValidAsciiRange(
+    bytes,
+    offset + ICC_DESC_MIN_BYTES,
+    offset + unicodeOffset - 1,
+    `${label} (desc) ASCII string`,
+  );
+
+  if (mode === 'embedded-pseq') {
+    const unicodeCount = view.getUint32(offset + unicodeOffset + 4, false);
+    const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
+    const totalDesc = scriptOffset + 3 + 67; // fixed 67-byte ScriptCode slot per ICC.1 §10.6
+    if (!Number.isSafeInteger(totalDesc) || totalDesc > maxLen) {
+      throw new Error(`${label} (desc) ScriptCode payload exceeds tag length`);
+    }
+    if (unicodeCount > 0) {
+      assertValidUtf16BeRange(
+        view,
+        offset + unicodeOffset + 8,
+        unicodeCount * 2,
+        `${label} (desc) Unicode`,
+      );
+    }
+    const scriptCount = bytes[offset + scriptOffset + 2] ?? 0;
+    if (scriptCount > 67) {
+      throw new Error(`${label} (desc) scriptCount ${scriptCount} exceeds maximum 67`);
+    }
+    return totalDesc;
+  }
+
+  const isZeroAlignmentPad = (startOffset: number): boolean => {
+    const trailing = maxLen - startOffset;
+    return (
+      trailing > 0 &&
+      trailing < 4 &&
+      maxLen % 4 === 0 &&
+      bytes.subarray(offset + startOffset, offset + maxLen).every((b) => b === 0)
+    );
+  };
+  if (maxLen > unicodeOffset && !isZeroAlignmentPad(unicodeOffset)) {
+    if (maxLen < unicodeOffset + 8) {
+      throw new Error(
+        `${label} (desc) has truncated Unicode header (${maxLen - unicodeOffset} trailing bytes)`,
+      );
+    }
+    const unicodeCount = view.getUint32(offset + unicodeOffset + 4, false);
+    const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
+    if (!Number.isSafeInteger(scriptOffset) || scriptOffset > maxLen) {
+      throw new Error(
+        `${label} (desc) unicodeCount (${unicodeCount}) exceeds tag length ${maxLen}`,
+      );
+    }
+    if (unicodeCount > 0) {
+      assertValidUtf16BeRange(
+        view,
+        offset + unicodeOffset + 8,
+        unicodeCount * 2,
+        `${label} (desc) Unicode`,
+      );
+    }
+    if (maxLen > scriptOffset && !isZeroAlignmentPad(scriptOffset)) {
+      if (maxLen < scriptOffset + 3) {
+        throw new Error(
+          `${label} (desc) has truncated ScriptCode header (${maxLen - scriptOffset} trailing bytes)`,
+        );
+      }
+      const scriptCount = bytes[offset + scriptOffset + 2] ?? 0;
+      if (scriptCount > 67) {
+        throw new Error(`${label} (desc) scriptCount ${scriptCount} exceeds maximum 67`);
+      }
+      if (scriptOffset + 3 + scriptCount > maxLen) {
+        throw new Error(
+          `${label} (desc) scriptCount (${scriptCount}) exceeds tag length ${maxLen}`,
+        );
+      }
+      const scriptEnd = Math.min(maxLen, scriptOffset + 3 + 67);
+      const scriptTrailing = maxLen - scriptEnd;
+      if (scriptTrailing > 0) {
+        // Real-world v2 encoders (e.g. WAN-IFRAnewspaper26v5.icc) occasionally include
+        // 1–3 trailing NUL padding bytes even when tag.length is not a multiple of 4.
+        const isSmallZeroPad =
+          scriptTrailing < 4 &&
+          bytes.subarray(offset + scriptEnd, offset + maxLen).every((b) => b === 0);
+        if (!isSmallZeroPad) {
+          throw new Error(`${label} (desc) contains ${scriptTrailing} unexpected trailing bytes`);
+        }
+      }
+    }
+  }
+  return maxLen;
+};
+
 const validateMlucElement = (
   view: DataView,
   baseOffset: number,
@@ -814,96 +947,14 @@ export const inspectIccProfile = (
         );
       }
     } else if (typeSig === 'desc') {
-      const asciiCount = view.getUint32(tag.offset + 8, false);
-      if (asciiCount < 1) {
-        throw new Error(
-          `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) must be >= 1 including NUL terminator (ICC.1:2001-12 §6.5.17)`,
-        );
-      }
-      const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
-      if (!Number.isSafeInteger(unicodeOffset) || unicodeOffset > tag.length) {
-        throw new Error(
-          `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) exceeds tag length ${tag.length}`,
-        );
-      }
-      if (bytes[tag.offset + unicodeOffset - 1] !== 0) {
-        throw new Error(
-          `ICC profile tag ${tagName} (desc) ASCII string must be NUL-terminated (ICC.1:2001-12 §6.5.17)`,
-        );
-      }
-      assertValidAsciiRange(
+      validateDescElement(
         bytes,
-        tag.offset + ICC_DESC_MIN_BYTES,
-        tag.offset + unicodeOffset - 1,
-        `ICC profile tag ${tagName} (desc) ASCII string`,
+        view,
+        tag.offset,
+        tag.offset + tag.length,
+        `ICC profile tag ${tagName}`,
+        'top-level',
       );
-      const isZeroAlignmentPad = (startOffset: number): boolean => {
-        const trailing = tag.length - startOffset;
-        return (
-          trailing > 0 &&
-          trailing < 4 &&
-          tag.length % 4 === 0 &&
-          bytes
-            .subarray(tag.offset + startOffset, tag.offset + tag.length)
-            .every((b) => b === 0)
-        );
-      };
-      if (tag.length > unicodeOffset && !isZeroAlignmentPad(unicodeOffset)) {
-        if (tag.length < unicodeOffset + 8) {
-          throw new Error(
-            `ICC profile tag ${tagName} (desc) has truncated Unicode header (${tag.length - unicodeOffset} trailing bytes)`,
-          );
-        }
-        const unicodeCount = view.getUint32(tag.offset + unicodeOffset + 4, false);
-        const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
-        if (!Number.isSafeInteger(scriptOffset) || scriptOffset > tag.length) {
-          throw new Error(
-            `ICC profile tag ${tagName} (desc) unicodeCount (${unicodeCount}) exceeds tag length ${tag.length}`,
-          );
-        }
-        if (unicodeCount > 0) {
-          assertValidUtf16BeRange(
-            view,
-            tag.offset + unicodeOffset + 8,
-            unicodeCount * 2,
-            `ICC profile tag ${tagName} (desc) Unicode`,
-          );
-        }
-        if (tag.length > scriptOffset && !isZeroAlignmentPad(scriptOffset)) {
-          if (tag.length < scriptOffset + 3) {
-            throw new Error(
-              `ICC profile tag ${tagName} (desc) has truncated ScriptCode header (${tag.length - scriptOffset} trailing bytes)`,
-            );
-          }
-          const scriptCount = bytes[tag.offset + scriptOffset + 2] ?? 0;
-          if (scriptCount > 67) {
-            throw new Error(
-              `ICC profile tag ${tagName} (desc) scriptCount ${scriptCount} exceeds maximum 67`,
-            );
-          }
-          if (scriptOffset + 3 + scriptCount > tag.length) {
-            throw new Error(
-              `ICC profile tag ${tagName} (desc) scriptCount (${scriptCount}) exceeds tag length ${tag.length}`,
-            );
-          }
-          const scriptEnd = Math.min(tag.length, scriptOffset + 3 + 67);
-          const scriptTrailing = tag.length - scriptEnd;
-          if (scriptTrailing > 0) {
-            // Real-world v2 encoders (e.g. WAN-IFRAnewspaper26v5.icc) occasionally include
-            // 1–3 trailing NUL padding bytes even when tag.length is not a multiple of 4.
-            const isSmallZeroPad =
-              scriptTrailing < 4 &&
-              bytes
-                .subarray(tag.offset + scriptEnd, tag.offset + tag.length)
-                .every((b) => b === 0);
-            if (!isSmallZeroPad) {
-              throw new Error(
-                `ICC profile tag ${tagName} (desc) contains ${scriptTrailing} unexpected trailing bytes`,
-              );
-            }
-          }
-        }
-      }
     } else if (typeSig === 'text') {
       if (tag.length < ICC_CPRT_TEXT_MIN_BYTES) {
         throw new Error(
@@ -1131,42 +1182,14 @@ const validatePseqTag = (
         `ICC profile tag pseq ${label} has invalid type signature "${subSig}" (expected "desc" for v2)`,
       );
     }
-    if (cursor + ICC_DESC_MIN_BYTES > end) {
-      throw new Error(`ICC profile tag pseq ${label} (desc) is truncated`);
-    }
-    if (view.getUint32(cursor + 4, false) !== 0) {
-      throw new Error(
-        `ICC profile tag pseq ${label} (desc) reserved bytes 4..7 must be 0 (ISO 15076-1 §10.1)`,
-      );
-    }
-    const asciiCount = view.getUint32(cursor + 8, false);
-    if (asciiCount < 1) {
-      throw new Error(
-        `ICC profile tag pseq ${label} (desc) asciiCount (${asciiCount}) must be >= 1 including NUL terminator (ICC.1:2001-12 §6.5.17)`,
-      );
-    }
-    const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
-    if (!Number.isSafeInteger(unicodeOffset) || cursor + unicodeOffset + 8 > end) {
-      throw new Error(`ICC profile tag pseq ${label} (desc) exceeds tag length`);
-    }
-    if (bytes[cursor + unicodeOffset - 1] !== 0) {
-      throw new Error(
-        `ICC profile tag pseq ${label} (desc) ASCII string must be NUL-terminated (ICC.1:2001-12 §6.5.17)`,
-      );
-    }
-    const unicodeCount = view.getUint32(cursor + unicodeOffset + 4, false);
-    const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
-    const totalDesc = scriptOffset + 3 + 67; // fixed 67-byte ScriptCode slot per ICC.1 §10.6
-    if (!Number.isSafeInteger(totalDesc) || cursor + totalDesc > end) {
-      throw new Error(`ICC profile tag pseq ${label} (desc) ScriptCode payload exceeds tag length`);
-    }
-    const scriptCount = bytes[cursor + scriptOffset + 2] ?? 0;
-    if (scriptCount > 67) {
-      throw new Error(
-        `ICC profile tag pseq ${label} (desc) scriptCount ${scriptCount} exceeds maximum 67`,
-      );
-    }
-    cursor += totalDesc;
+    cursor += validateDescElement(
+      bytes,
+      view,
+      cursor,
+      end,
+      `ICC profile tag pseq ${label}`,
+      'embedded-pseq',
+    );
   };
   for (let i = 0; i < count; i += 1) {
     if (cursor + 20 > end) {

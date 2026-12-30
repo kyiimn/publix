@@ -1667,3 +1667,22 @@ pnpm --dir packages/pdf-renderer test
   * 신뢰된 동일 프로세스 내 `Array.prototype`/`Object.prototype` 글로벌 오염 방어
   * 의도적 악성 `Proxy` 트랩에 대한 무한 방어
   * 멀티스레드 `SharedArrayBuffer` 적대적 동시 변조에 대한 추가 방어(현재 적용된 기본 스냅샷·복사 수준으로 종결)
+
+---
+
+## Patch 48 검증/패치 로그 — 최종 구조 통합 및 `SPOT_COLOR_01` 동결(Freeze) (2026-12-30)
+
+* **기준**: 메인 `7458584c` (Patch 47 완료 상태)
+* **상태**: **`SPOT_COLOR_01` FROZEN** (Critical / High / Medium / Low 전량 0건 — 이후 작업은 `SPOT_COLOR_02` / `packages/layout-element`에서 진행)
+* **작업 단위 (`WU-P48-01` ~ `WU-P48-08`)**:
+  * `WU-P48-01` (`L-01`): `packages/imaging/src/color/icc-profile.ts` — `validateDescElement(bytes, view, offset, end, label, mode)` 공용 헬퍼 추출로 최상위 `desc`(`'top-level'`)와 `pseq` 임베디드 `desc`(`'embedded-pseq'`)의 ASCII/UTF-16BE 검증 일원화.
+  * `WU-P48-02` (`L-02`): `packages/core/src/lib/color-swatch-graph.ts` — `readOwnEnumerableProp`/`defineSnapshotProp` 도입, `snapshotPlainObject`/`snapshotEntryRecord` 비열거형 프로퍼티 보존, `hasOnlyAllowedKeys`/`matchesSystemSwatch`/`hasOwnSwatch`를 own-enumerable 정책으로 통일(`validateSwatchGraph`의 비열거형 금지 키 검사 `Object.getOwnPropertyNames(set)` 유지).
+  * `WU-P48-03` (`L-03`): `packages/core/src/lib/color-swatch-graph.ts` — `collectSwatchDependents`, `isValidMixedInkSpotComponent`, `isSpotEntry`(`base`/`mixed-ink`/`tint`)의 필드 읽기를 모두 `readOwnEnumerableProp`으로 통일.
+  * `WU-P48-04`: `packages/imaging/src/color/icc-transform.ts` — `snapshotDenseArray` 공용 헬퍼 추출 및 `encodeLabInput`/`encodeCmykInput`/`transformLabToCmykWithIcc`/`transformCmykToLabWithIcc` 4개 배열 소비 지점 통합.
+  * `WU-P48-05`: `packages/imaging/src/color/icc-profile.test.ts` — 최상위 `desc` vs `pseq` 임베디드 `desc` 공통 계약 테스트 행렬(7 케이스) 추가.
+  * `WU-P48-06`: `packages/core/src/lib/color-swatch-graph.test.ts` — `validateSwatchGraph` / `isSpotSwatch` / `collectSwatchDependents` 공통 계약 테스트 행렬(7 케이스) 추가.
+  * `WU-P48-07`: `packages/imaging/src/color/icc-transform.test.ts` — `encodeLabInput` / `transformLabToCmykWithIcc` / `transformCmykToLabWithIcc` 희소/비정상 배열 및 단일 읽기 게터 계약 테스트 행렬 추가.
+  * `WU-P48-08`: 본 섹션 기록 및 `SPOT_COLOR_01` 동결 선언.
+* **검증 결과**:
+  * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (199/199 tests) PASS**.
+  * `@publix/imaging`: `tsc --noEmit` **PASS**, Spot Color 01 대상 6개 테스트 파일(`icc-profile`, `acb-writer`, `acb-parser`, `spot-color-space`, `lab-conversion`, `icc-transform`) **6/6 files (336/336 tests) PASS**.

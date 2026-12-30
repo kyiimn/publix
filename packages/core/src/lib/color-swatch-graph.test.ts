@@ -1801,3 +1801,121 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(tintKindReads).toBe(1);
   });
 });
+
+describe('P48 contract matrix: validateSwatchGraph / isSpotSwatch / collectSwatchDependents parity', () => {
+  it('1. rejects legacy CMYK with non-enumerable extra property (L-02)', () => {
+    const legacy: Record<string, unknown> = { c: 0, m: 255, y: 0, k: 0 };
+    Object.defineProperty(legacy, 'extra', { value: 1, enumerable: false });
+    const set = { LegacyBad: legacy } as unknown as CMYKColorSet;
+    expect(
+      validateSwatchGraph(set).some(
+        (i) => i.swatchName === 'LegacyBad' && i.code === 'invalid-swatch-entry',
+      ),
+    ).toBe(true);
+    expect(isSpotSwatch('LegacyBad', set)).toBe(false);
+  });
+
+  it('2. rejects legacy CMYK with non-enumerable channel c', () => {
+    const legacy: Record<string, unknown> = { m: 0, y: 0, k: 0 };
+    Object.defineProperty(legacy, 'c', { value: 0, enumerable: false });
+    const set = { LegacyNonEnumC: legacy } as unknown as CMYKColorSet;
+    expect(
+      validateSwatchGraph(set).some(
+        (i) => i.swatchName === 'LegacyNonEnumC' && i.code === 'invalid-swatch-entry',
+      ),
+    ).toBe(true);
+    expect(isSpotSwatch('LegacyNonEnumC', set)).toBe(false);
+  });
+
+  it('3. excludes tint with non-enumerable parentName consistently across all 3 APIs (L-03)', () => {
+    const tintHidden: Record<string, unknown> = { kind: 'tint', tint: 50 };
+    Object.defineProperty(tintHidden, 'parentName', { value: 'SpotA', enumerable: false });
+    const set = {
+      SpotA: makeSpotBase('SpotA'),
+      TintHidden: tintHidden,
+    } as unknown as CMYKColorSet;
+    const issues = validateSwatchGraph(set);
+    expect(
+      issues.some(
+        (i) =>
+          i.swatchName === 'TintHidden' &&
+          (i.code === 'invalid-swatch-entry' || i.code === 'missing-parent'),
+      ),
+    ).toBe(true);
+    expect(isSpotSwatch('TintHidden', set)).toBe(false);
+    expect(collectSwatchDependents('SpotA', set)).toEqual([]);
+  });
+
+  it('4. rejects base spot with non-enumerable colorType or non-enumerable extra', () => {
+    const nonEnumExtra: Record<string, unknown> = {
+      kind: 'base',
+      colorType: 'spot',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 100, y: 100, k: 0 },
+    };
+    Object.defineProperty(nonEnumExtra, 'extra', { value: true, enumerable: false });
+    expect(
+      validateSwatchGraph({ SpotExtra: nonEnumExtra } as unknown as CMYKColorSet).length,
+    ).toBeGreaterThan(0);
+
+    const nonEnumColorType: Record<string, unknown> = {
+      kind: 'base',
+      colorModel: 'cmyk',
+      cmyk: { c: 0, m: 100, y: 100, k: 0 },
+    };
+    Object.defineProperty(nonEnumColorType, 'colorType', { value: 'spot', enumerable: false });
+    const set2 = { SpotHiddenType: nonEnumColorType } as unknown as CMYKColorSet;
+    expect(validateSwatchGraph(set2).length).toBeGreaterThan(0);
+    expect(isSpotSwatch('SpotHiddenType', set2)).toBe(false);
+  });
+
+  it('5. rejects mixed-ink with sparse components array consistently', () => {
+    const sparse = new Array<{ name: string; type: 'spot'; tint: number }>(2);
+    sparse[1] = { name: 'SpotA', type: 'spot', tint: 50 };
+    const set: CMYKColorSet = {
+      SpotA: makeSpotBase('SpotA'),
+      MixSparse: { kind: 'mixed-ink', components: sparse },
+    };
+    expect(
+      validateSwatchGraph(set).some(
+        (i) => i.swatchName === 'MixSparse' && i.code === 'invalid-mixed-component-ref',
+      ),
+    ).toBe(true);
+    expect(isSpotSwatch('MixSparse', set)).toBe(false);
+  });
+
+  it('6. excludes mixed-ink with non-enumerable components consistently', () => {
+    const mixHidden: Record<string, unknown> = { kind: 'mixed-ink' };
+    Object.defineProperty(mixHidden, 'components', {
+      value: [{ name: 'SpotA', type: 'spot', tint: 50 }],
+      enumerable: false,
+    });
+    const set = {
+      SpotA: makeSpotBase('SpotA'),
+      MixHidden: mixHidden,
+    } as unknown as CMYKColorSet;
+    expect(validateSwatchGraph(set).length).toBeGreaterThan(0);
+    expect(isSpotSwatch('MixHidden', set)).toBe(false);
+    expect(collectSwatchDependents('SpotA', set)).toEqual([]);
+  });
+
+  it('7. keeps forbidden non-enumerable keys (__proto__, constructor) detected and excluded', () => {
+    const set = Object.create(null) as Record<string, unknown>;
+    set['SpotA'] = makeSpotBase('SpotA');
+    Object.defineProperty(set, '__proto__', {
+      value: { kind: 'tint', parentName: 'SpotA', tint: 50 },
+      enumerable: false,
+    });
+    Object.defineProperty(set, 'constructor', {
+      value: { kind: 'tint', parentName: 'SpotA', tint: 50 },
+      enumerable: false,
+    });
+    const issues = validateSwatchGraph(set as unknown as CMYKColorSet);
+    expect(
+      issues.filter((i) => i.code === 'forbidden-swatch-key').map((i) => i.swatchName).sort(),
+    ).toEqual(['__proto__', 'constructor']);
+    expect(isSpotSwatch('__proto__', set as unknown as CMYKColorSet)).toBe(false);
+    expect(isSpotSwatch('constructor', set as unknown as CMYKColorSet)).toBe(false);
+    expect(collectSwatchDependents('SpotA', set as unknown as CMYKColorSet)).toEqual([]);
+  });
+});

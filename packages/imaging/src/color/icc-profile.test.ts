@@ -3111,3 +3111,151 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     expect(() => inspectIccProfile(badText)).toThrow(/7-bit ASCII/);
   });
 });
+
+describe('P48 contract matrix: top-level desc vs pseq embedded desc', () => {
+  const buildV2DescBytes = (
+    asciiBytes: number[],
+    utf16BeUnits: number[],
+    scriptCount = 0,
+  ): Uint8Array => {
+    const unicodeOffset = 12 + asciiBytes.length;
+    const scriptOffset = unicodeOffset + 8 + utf16BeUnits.length * 2;
+    const totalLen = scriptOffset + 3 + 67;
+    const out = new Uint8Array(totalLen);
+    const dv = new DataView(out.buffer);
+    out.set([0x64, 0x65, 0x73, 0x63], 0); // 'desc'
+    dv.setUint32(4, 0, false); // reserved
+    dv.setUint32(8, asciiBytes.length, false);
+    out.set(asciiBytes, 12);
+    dv.setUint32(unicodeOffset, 0, false); // language code
+    dv.setUint32(unicodeOffset + 4, utf16BeUnits.length, false);
+    for (let i = 0; i < utf16BeUnits.length; i += 1) {
+      dv.setUint16(unicodeOffset + 8 + i * 2, utf16BeUnits[i]!, false);
+    }
+    dv.setUint16(scriptOffset, 0, false);
+    out[scriptOffset + 2] = scriptCount;
+    return out;
+  };
+
+  const buildTopLevelDescIcc = (descBytes: Uint8Array): Uint8Array => {
+    const paddedLen = Math.ceil(descBytes.length / 4) * 4;
+    const buf = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: paddedLen },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 12 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+        { sig: 'bTRC', typeSig: 'curv' },
+        { sig: 'rXYZ', typeSig: 'XYZ ' },
+        { sig: 'gXYZ', typeSig: 'XYZ ' },
+        { sig: 'bXYZ', typeSig: 'XYZ ' },
+      ],
+    });
+    const dv = new DataView(buf.buffer);
+    const descIdx = findTagRecordIndex(buf, 'desc');
+    const descOff = dv.getUint32(128 + 4 + descIdx * 12 + 4, false);
+    buf.set(descBytes, descOff);
+    return buf;
+  };
+
+  const buildPseqDescIcc = (descBytes: Uint8Array): Uint8Array => {
+    const okDesc = buildV2DescBytes([0x41, 0x00], [0x0041]);
+    const pseqLen = 12 + 20 + descBytes.length + okDesc.length;
+    const paddedPseqLen = Math.ceil(pseqLen / 4) * 4;
+    const buf = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'link',
+      colorSpace: 'RGB ',
+      pcs: 'CMYK',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 12 },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: paddedPseqLen },
+      ],
+    });
+    const dv = new DataView(buf.buffer);
+    const pseqIdx = findTagRecordIndex(buf, 'pseq');
+    const pseqOff = dv.getUint32(128 + 4 + pseqIdx * 12 + 4, false);
+    // Reset declared pseq length to exact unpadded sequential length
+    dv.setUint32(128 + 4 + pseqIdx * 12 + 8, pseqLen, false);
+    buf.set([0x70, 0x73, 0x65, 0x71], pseqOff); // 'pseq'
+    dv.setUint32(pseqOff + 4, 0, false);
+    dv.setUint32(pseqOff + 8, 1, false); // 1 entry
+    buf.set(descBytes, pseqOff + 12 + 20);
+    buf.set(okDesc, pseqOff + 12 + 20 + descBytes.length);
+    return buf;
+  };
+
+  const cases: Array<{
+    name: string;
+    ascii: number[];
+    utf16: number[];
+    scriptCount?: number;
+    expectedError?: RegExp;
+  }> = [
+    {
+      name: 'valid ASCII + UTF-16BE surrogate pair + scriptCount 0',
+      ascii: [0x41, 0x00],
+      utf16: [0xd83d, 0xde00],
+      scriptCount: 0,
+    },
+    {
+      name: 'non-ASCII byte (0x80) in ASCII field',
+      ascii: [0x80, 0x00],
+      utf16: [],
+      expectedError: /7-bit ASCII/,
+    },
+    {
+      name: 'non-ASCII byte (0xFF) in ASCII field',
+      ascii: [0xff, 0x00],
+      utf16: [],
+      expectedError: /7-bit ASCII/,
+    },
+    {
+      name: 'missing NUL terminator in ASCII field',
+      ascii: [0x41, 0x42],
+      utf16: [],
+      expectedError: /NUL-terminated/,
+    },
+    {
+      name: 'unpaired high UTF-16BE surrogate (0xD800)',
+      ascii: [0x41, 0x00],
+      utf16: [0xd800],
+      expectedError: /UTF-16BE surrogate/,
+    },
+    {
+      name: 'unpaired low UTF-16BE surrogate (0xDC00)',
+      ascii: [0x41, 0x00],
+      utf16: [0xdc00],
+      expectedError: /UTF-16BE surrogate/,
+    },
+    {
+      name: 'scriptCount > 67',
+      ascii: [0x41, 0x00],
+      utf16: [],
+      scriptCount: 68,
+      expectedError: /exceeds maximum 67/,
+    },
+  ];
+
+  for (const tc of cases) {
+    it(`top-level desc & pseq embedded desc agree: ${tc.name}`, () => {
+      const payload = buildV2DescBytes(tc.ascii, tc.utf16, tc.scriptCount ?? 0);
+      const topLevel = buildTopLevelDescIcc(payload);
+      const pseq = buildPseqDescIcc(payload);
+      if (tc.expectedError) {
+        expect(() => inspectIccProfile(topLevel)).toThrow(tc.expectedError);
+        expect(() => inspectIccProfile(pseq)).toThrow(tc.expectedError);
+      } else {
+        expect(() => inspectIccProfile(topLevel)).not.toThrow();
+        expect(() => inspectIccProfile(pseq)).not.toThrow();
+      }
+    });
+  }
+});

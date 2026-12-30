@@ -583,6 +583,26 @@ const snapshotAndValidateCmyk = (
   };
 };
 
+/**
+ * Snapshots a dense array in a single index-ordered pass without skipping
+ * sparse holes (unlike `Array.prototype.map`). Sparse holes are passed as
+ * `undefined` to `mapItem` so validators deterministically throw `INVALID_INPUT`.
+ */
+const snapshotDenseArray = <T, R>(
+  items: readonly T[],
+  mapItem: (item: T, index: number) => R,
+): R[] => {
+  const len = items.length;
+  const out = new Array<R>(len);
+  for (let index = 0; index < len; index += 1) {
+    const item = Object.prototype.hasOwnProperty.call(items, index)
+      ? items[index]
+      : undefined;
+    out[index] = mapItem(item as T, index);
+  }
+  return out;
+};
+
 /** Encodes one Lab pixel for ImageMagick's ICC bridge in the detected transport mode. */
 const writeEncodedLabPixel = (
   view: DataView,
@@ -635,13 +655,15 @@ export const encodeLabInput = (
   labs: readonly LabColor[],
   config: LabTransportConfig,
 ): Uint8Array => {
+  const snapshots = snapshotDenseArray(labs, (lab, index) =>
+    snapshotAndValidateLab(lab, index, '<encodeLabInput>'),
+  );
   const pixelBytes =
     config.mode === 'hdri-float' ? LAB_FLOAT_PIXEL_BYTES : LAB_Q16_PIXEL_BYTES;
-  const buffer = new Uint8Array(labs.length * pixelBytes);
+  const buffer = new Uint8Array(snapshots.length * pixelBytes);
   const view = new DataView(buffer.buffer);
-  for (let index = 0; index < labs.length; index += 1) {
-    const snapshot = snapshotAndValidateLab(labs[index] as LabColor, index, '<encodeLabInput>');
-    writeEncodedLabPixel(view, index * pixelBytes, snapshot, config);
+  for (let index = 0; index < snapshots.length; index += 1) {
+    writeEncodedLabPixel(view, index * pixelBytes, snapshots[index]!, config);
   }
   return buffer;
 };
@@ -654,13 +676,12 @@ export const encodeLabInput = (
  * @throws This function does not throw.
  */
 const encodeCmykInput = (cmyks: readonly CMYKColor[]): Uint8Array => {
-  const buffer = new Uint8Array(cmyks.length * CMYK_CHANNELS * BYTES_PER_QUANTUM);
-  for (let index = 0; index < cmyks.length; index += 1) {
-    const snapshot = snapshotAndValidateCmyk(
-      cmyks[index] as CMYKColor,
-      index,
-      '<encodeCmykInput>',
-    );
+  const snapshots = snapshotDenseArray(cmyks, (cmyk, index) =>
+    snapshotAndValidateCmyk(cmyk, index, '<encodeCmykInput>'),
+  );
+  const buffer = new Uint8Array(snapshots.length * CMYK_CHANNELS * BYTES_PER_QUANTUM);
+  for (let index = 0; index < snapshots.length; index += 1) {
+    const snapshot = snapshots[index]!;
     const offset = index * CMYK_CHANNELS * BYTES_PER_QUANTUM;
     const channels = [snapshot.c, snapshot.m, snapshot.y, snapshot.k];
     for (let channelIndex = 0; channelIndex < CMYK_CHANNELS; channelIndex += 1) {
@@ -1173,8 +1194,8 @@ export const transformLabToCmykWithIcc = async (
   }
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
-  const snapshots = Array.from({ length: labs.length }, (_, index) =>
-    snapshotAndValidateLab(labs[index] as LabColor, index, iccProfilePath),
+  const snapshots = snapshotDenseArray(labs, (lab, index) =>
+    snapshotAndValidateLab(lab, index, iccProfilePath),
   );
   const profile = await loadCmykProfile(iccProfilePath);
 
@@ -1265,8 +1286,8 @@ export const transformCmykToLabWithIcc = async (
   }
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
   const bpc = resolveBpcFlag(options, iccProfilePath);
-  const snapshots = Array.from({ length: cmyks.length }, (_, index) =>
-    snapshotAndValidateCmyk(cmyks[index] as CMYKColor, index, iccProfilePath),
+  const snapshots = snapshotDenseArray(cmyks, (cmyk, index) =>
+    snapshotAndValidateCmyk(cmyk, index, iccProfilePath),
   );
   const profile = await loadCmykProfile(iccProfilePath);
 
