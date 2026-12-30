@@ -1729,3 +1729,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 **무변경**(`C-14` 슬래시 키 허용 계약 유지).
 * **검증 결과**: `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts` → **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 53 로그 참조.
+
+---
+
+## Patch 53.1 연동 검증 로그 — `packages/core` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 **무변경**.
+* **검증 결과**: `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts` → **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 53.1 로그 참조.

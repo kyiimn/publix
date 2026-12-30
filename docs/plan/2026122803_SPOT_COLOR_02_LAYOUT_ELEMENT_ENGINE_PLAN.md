@@ -1322,3 +1322,23 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인)
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
   * 커밋/푸시 미수행.
+
+---
+
+## Patch 53.1 검증/패치 로그 — 신규 회귀 2건 · 잔여 누락 2건 근본 해소 + 공개 계약 테스트 행렬 완성 (2026-12-31)
+
+* **기준**: 메인 `f3996b05` / 서브모듈 `packages/layout-element` `4849799`
+* **수정 내용 (`WU-P53.1-01` ~ `WU-P53.1-05`)**:
+  * `WU-P53.1-01` (`REG-53-01`, High): `src/engine/book-sync.ts` `planInkManager` — `source === undefined`여도 `target.inks` 키 또는 `aliasTo`에 `deletedMixedKeys`가 있으면 정리·이벤트를 방출하고(`hasDeletedMixedInTarget`), `isAllowedAlias`에 `!deletedMixedKeys?.has(aliasTo)` 조건을 추가해 삭제된 혼합 잉크의 `inks` 부활 및 `aliasTo` 잔존을 원천 차단(`source?.inks`, `source !== undefined ? sanitizeInkManagerScalars(source) : {}`).
+  * `WU-P53.1-02` (`REG-53-02`, Low): `src/engine/document-normalize.ts` `cleanParagraphBlocksColorDefaults` — `if (cleanedText !== block.textStyle)` 가드로 감싸 `paragraphStyle`만 변경된 블록의 빈 `textStyle: {}` 오삭제 방지.
+  * `WU-P53.1-03` (`RES-53-01`, Low): `color-references.ts` `visitStyle` 및 `document-normalize.ts` `cleanStyleColorDefaults`에 `typeof !== "object"` 가드, `cleanupMixedInkGroupsAfterReplacement`에 `Array.isArray`/`null` 가드, `text-edit-controller.ts:3510` `colorName.trim() !== ''` 트림 통일.
+  * `WU-P53.1-04` (`RES-53-02` 엔진 행렬, Medium): `public-contract-matrix.test.ts` — `P53-T09`(`TextFrameEngine.drawList` 캐시 무효화/`defaultMainPaintKey`), `P53-T11` 보강(동기화 전 드리프트 + `source.inkManager === undefined` 케이스), `P53-T13`(저수준 API 7종 + `cleanupMixedInkGroups`), `P53.1-T01`, `P53.1-T02` 추가 (**65/65 PASS**).
+  * `WU-P53.1-05` (`RES-53-02` DOM 행렬, Medium): `spot-color-dom.test.ts` — `P53-D02`(선 프레임 `BrokenMixed`/`SpotA`), `P53-D03`(각주 0mm 구분선/투명 텍스트), `P53-D04` 보강(투명 `BrokenMixed` 셀 배경), `P53-D06`(`_renderColumnRules`), `P53-D07`(공백 전용 색상), `P53-D08`(낙관적 편집 스팬) 추가 (**31/31 PASS**).
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * Spot Color 12개 스위트 전수: **100% PASS** (`color-resolver` 46/46, `public-contract-matrix` 65/65, `spot-color-dom` 31/31, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `book-normalize` 9/9, `ink-alias` 1/1, `tint` 2/2, `text-color-inheritance` 9/9, `long-doc-byte-identity` 3/3, `paragraph-canvas-marker-reuse` 2/2, `style-override-ops` PASS)
+  * `git status --short packages/core`: **출력 0줄** (`packages/core` 무변경 동결 확인)
+  * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인)
+  * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
+  * 커밋/푸시 미수행.
