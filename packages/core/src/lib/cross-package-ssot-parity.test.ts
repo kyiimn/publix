@@ -1523,4 +1523,56 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(dupSpec.kind).toBe('devicen');
     expect(dupSpec.colorants).toHaveLength(1);
   });
+
+  it('P50 matrix A-10: enforces mixed-ink 5 invariants, base systemRole 2 invariants, and non-enumerable legacy parity', () => {
+    const cases: unknown[] = [
+      { kind: 'mixed-ink', components: [{ name: 'Cyan', type: 'process', tint: 50 }] },
+      {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 30 },
+          { name: 'SpotA', type: 'spot', tint: 60 },
+        ],
+      },
+      {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Red', type: 'process', tint: 30 },
+          { name: 'SpotA', type: 'spot', tint: 60 },
+        ],
+      },
+      { kind: 'mixed-ink', components: [{ name: '[Black]', type: 'spot', tint: 50 }] },
+      {
+        kind: 'base',
+        colorType: 'process',
+        colorModel: 'cmyk',
+        systemRole: 'registration',
+        cmyk: { c: 255, m: 255, y: 255, k: 255 },
+      },
+      {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        systemRole: 'black',
+        cmyk: { c: 0, m: 0, y: 0, k: 255 },
+      },
+    ];
+    for (const bad of cases) {
+      expect(() => sanitizeSwatchForSerialization(bad as ColorSwatchEntry)).toThrow(RangeError);
+      expect(() => layoutSanitizeSwatchForSerialization(bad as ColorSwatchEntry)).toThrow(
+        RangeError,
+      );
+    }
+
+    const nonEnumExtra: Record<string, unknown> = { c: 0, m: 255, y: 0, k: 0 };
+    Object.defineProperty(nonEnumExtra, 'extra', { value: 1, enumerable: false });
+    expect(isLegacyCmykColor(nonEnumExtra as unknown as ColorSwatchEntry)).toBe(false);
+    expect(layoutIsLegacyCmykColor(nonEnumExtra as unknown as ColorSwatchEntry)).toBe(false);
+    expect(() =>
+      sanitizeSwatchForSerialization(nonEnumExtra as unknown as ColorSwatchEntry),
+    ).toThrow(RangeError);
+    expect(() =>
+      layoutSanitizeSwatchForSerialization(nonEnumExtra as unknown as ColorSwatchEntry),
+    ).toThrow(RangeError);
+  });
 });

@@ -1087,7 +1087,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
     * `WU-P49-05` (`H-07`, `M-06`): `resolveFootnoteEffectiveStylesFromBase`를 `resolveNamedStyle(..., "paragraph")` + `mergeCoupledTextColorLayer`로 통일; `text-frame-engine.ts` `getEffectiveStyleAt` 결합 병합 통일.
     * `WU-P49-06` (`H-08`, `M-07`): `src/utils/note-band-dom.ts` 각주 글리프 페인트 해석(`resolveTextRunPaint`) 및 외곽선(`webkitTextStroke` + `data-overprint`) 렌더링 추가.
     * `WU-P49-07` (`M-08`, `L-12`): `column.element.ts` 본문 외곽선 색 상속 시 인라인 `color`/`colorTint`/`colorOverprint` 갱신 반영, `text-frame-engine.ts`·`column.element.ts` 빈/`[None]` `outlineColorName` CSS 가드.
-    * `WU-P49-08` (`L-09`, `L-10`, `L-13`, `L-14`): `note-band-dom.ts` 빈 구분선/장식선 색 상속, `note-text-controller.ts` 캐럿 `colorTint` 반영, `ResolvedLineStyle` / `resolveLineStyle`에 `strokeTint`/`strokeOverprint` 추가.
+    * `WU-P49-08` (`L-09`, `L-10`, `L-13`, `L-14`): `note-band-dom.ts` 빈 구분선/장식선 색 상속, `note-text-controller.ts` 캐럿 `colorTint` 반영, `ResolvedLineStyle` / `resolveLineStyle`에 `strokeTint`/`strokeOverprint` 추가. *(보정: `paragraph-canvas.ts`/`canvas.element.ts` 빈 `colorName` 상속 및 `#000000` 하드코딩 제거는 Patch 50 `WU-P50-08`에서 완료)*
   * **축 3 (`color-references.ts` DAG SSOT)**:
     * `WU-P49-09` (`M-01`): `assertValidMutationTargetName` 도입 및 `rename`/`replace`/`merge` 통합.
     * `WU-P49-10` (`H-03`, `H-04`, `H-05`): `assertReplacementTargetSafe` 사전 자기 의존/종속 MixedInk 차단, `cleanupTintsAfterReplacement` 사후 Tint 평탄화/제거, `mergeColorsInDocumentData` 결정론적 Base 우선 선정.
@@ -1112,3 +1112,33 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **검증 대상 (In-Scope)**: 외부 문서 JSON 역직렬화·스와치/DAG 변이·7층 스타일 결합 병합·DOM/Canvas/Print 페인트 패리티·북 동기화 드리프트/사이클 방어.
 * **비대상 (Non-Goals)**: 신뢰된 동일 프로세스 내 `Array.prototype`/`Object.prototype` 글로벌 오염, 의도적 악성 `Proxy` 트랩, 멀티스레드 `SharedArrayBuffer` 동시 변조에 대한 추가 방어.
+
+---
+
+## Patch 50 검증/패치 로그 — 재검증 결함·신규 회귀 `R-01` 근본 해소 및 계약 행렬 A–E 완결 (2026-12-31)
+
+* **기준**: 메인 `e954f8a5` / 서브모듈 `packages/layout-element` `156c65f` (`dist/` 미빌드)
+* **작업 단위 (`WU-P50-01` ~ `WU-P50-12`)**:
+  * **축 1 (`color-references.ts`)**:
+    * `WU-P50-01` (`M-01`, `R-02`): `assertValidMutationSourceName` 추가(`rename`/`replace`/`merge` 비문자열·비배열 `Error` 차단, 레거시 공백 포함 이름 마이그레이션 보존), `countSwatchReferences` 비문자열/금지 키 `0` 반환.
+    * `WU-P50-02` (`R-01`, `H-03`, `H-04`): 전이적(DFS, cycle-safe) 조상 검사 `dependsTransitivelyOnAny` 도입 및 `assertReplacementTargetSafe`·`mergeColorsInDocumentData` `pickPriority` 통합 → 2-hop(`SpotA ← TintA ← TintB`) 자기 순환 회귀 근본 차단.
+    * `WU-P50-03` (`R-03`, `R-04`): `cleanupTintsAfterReplacement` 평탄화 `composedTint` `clampTintPercent` 클램핑 및 `tintKey === targetName` 가드, `mergeColorsInDocumentData` 키 기반(`key === selectedSourceName`) 삽입.
+  * **축 2 (`book-sync.ts`)**:
+    * `WU-P50-04` (`M-04`): `planMixedInkGroups` 조기 반환 제거(`source.mixedInkGroups` 부재 시에도 `target` 정리, 무변경 시 `target` 참조 보존 및 이벤트 0건).
+    * `WU-P50-05` (`M-03`): `planInkManager`에서 `target !== undefined`이고 정제 후 빈 `{}`인 경우 `next: undefined` 수렴.
+    * `WU-P50-06` (`M-05`): `synchronizeBook` JSDoc `@throws {Error}` 정정.
+  * **축 3 (상속/DOM/Canvas/정적 감시)**:
+    * `WU-P50-07` (`H-06` 엣지): `text-color-inheritance.ts` `mergeCoupledTextColorLayer` — `override.color` 변경 시 `base`/`override` 모두에 명시 `*Color`가 없는 보조 채널(`outline`/`underline`/`breakline`)의 하위 tint/overprint 함께 초기화(명시 `*Color` 존재 시 보존).
+    * `WU-P50-08` (`L-10`): `paragraph-canvas.ts`에서 빈 `colorName` 장식선·각주 구분선을 `resolveTextRunPaint`로 사전 해석, `canvas.element.ts` `#000000` 하드코딩을 `colorRegistry.getCSSColor(SYSTEM_SWATCH_BLACK, ...)`로 교체.
+    * `WU-P50-09` (`H-08`, `M-07`, `L-09`, `M-08`): `text-frame.element.ts`/`table.element.ts` `fallbackInheritStyle` 전달, `note-band-dom.ts` 빈 `rule`/`deco` `overprint` 및 `fallbackInheritStyle?.outline` 상속, `column.element.ts` `outlineColor?.trim()` 공백 가드.
+    * `WU-P50-10` (`L-08`): `scripts/verify-engine-dom-free.mjs` 정규식 `/(?<![.\w$])(?:window|document)(?!\s*\?:|\s*:|\w|\$)/` 보강(5/5 단위 검증 통과: `window?:`·`{ document: }` 허용, `window ?`·`window?.`·bare `document` 차단).
+  * **축 4 (계약 행렬 A–E & 검증 게이트)**:
+    * `WU-P50-11`: `color-resolver.test.ts`(A-01/A-09), `cross-package-ssot-parity.test.ts`(A-10), `color-references.test.ts`(B-01/B-05/B-09/B-10), `text-color-inheritance.test.ts`(C-03), `book-sync.test.ts`(D-01~D-04), `image-engine.test.ts`(E-01), `note-band-dom.test.ts`(E-02), `line-geometry.test.ts`(E-05) 전수 추가.
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (오탐 0건, 미탐 0건)**
+  * `packages/layout-element` `tsc --noEmit`: **PASS (0 errors)**
+  * `packages/layout-element` `vitest run -t "P50 matrix|P49|WU-P49"`: **PASS (17/17 tests)**
+  * `packages/layout-element` 영향 테스트 8개 파일(`image-engine`, `line-geometry`, `long-doc-byte-identity`, `book-sync-drift`, `text-color-inheritance`, `note-band-dom`, `canvas.element`, `spot-color-dom`): **PASS (8/8 files, 59/59 tests)**
+  * `@publix/core` `cross-package-ssot-parity.test.ts`: **PASS (24/24 tests)**
+  * **기존(pre-existing) 구 기대값 불일치 (Patch 50 미변경 영역)**: `color-resolver.test.ts` 5건(`'#FFFFFF'` vs Patch 37 `'transparent'`), `book-sync.test.ts` 4건 및 `color-references.test.ts` 1건(Patch 40/42 비별색/예약어 `aliasTo` 제거).
+  * `packages/layout-element/dist/`: **미변경(미빌드 확인)**.
