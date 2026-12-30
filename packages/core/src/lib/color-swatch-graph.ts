@@ -19,6 +19,7 @@ import {
   createDefaultSystemSwatches,
   getEncodedPdfNameByteLength,
   getPdfNameInternalByteLength,
+  hasControlChar,
   hasLoneUtf16Surrogate,
   hasOnlyAllowedLegacyKeys,
   isLegacyCmykColor,
@@ -43,6 +44,7 @@ export {
   MAX_PDF_NAME_ENCODED_BYTES,
   getEncodedPdfNameByteLength,
   getPdfNameInternalByteLength,
+  hasControlChar,
   hasLoneUtf16Surrogate,
   isValidSpotPlateName,
 };
@@ -942,6 +944,13 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
         'invalid-swatch-entry',
         swatchName,
         `Swatch key "${swatchName}" must not be empty or have leading/trailing whitespace`,
+      );
+    } else if (hasControlChar(swatchName) || hasLoneUtf16Surrogate(swatchName)) {
+      pushIssue(
+        issues,
+        'invalid-swatch-entry',
+        swatchName,
+        `Swatch key "${swatchName}" must not contain control characters or lone UTF-16 surrogates`,
       );
     }
 

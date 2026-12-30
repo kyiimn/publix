@@ -12,6 +12,7 @@ import {
   hasOnlyAllowedLegacyKeys,
   isLegacyCmykColor,
   isSystemSwatchName,
+  isValidIdentifierString,
   normalizeSwatchEntry,
   sanitizeSwatchForSerialization,
   type BaseColorSwatch,
@@ -956,5 +957,23 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     expect(() => normalizeSwatchEntry({ c: 256, m: 0, y: 0, k: 0 })).toThrow(
       'normalizeSwatchEntry requires finite CMYK channels in 0–255, got (256, 0, 0, 0)',
     );
+  });
+
+  it('rejects ASCII control characters in isValidIdentifierString and sanitizeSwatchForSerialization (P43 / CORE-01)', () => {
+    for (const bad of ['A\x00B', 'A\nB', 'A\tB', 'A\x7fB']) {
+      expect(isValidIdentifierString(bad)).toBe(false);
+      expect(() =>
+        sanitizeSwatchForSerialization({ kind: 'tint', parentName: bad, tint: 50 }),
+      ).toThrow(RangeError);
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'mixed-ink',
+          components: [{ name: bad, type: 'spot', tint: 50 }],
+        }),
+      ).toThrow(RangeError);
+    }
+    expect(isValidIdentifierString('Brand/Red')).toBe(true);
+    expect(isValidIdentifierString('Pantone 185 C')).toBe(true);
+    expect(isValidIdentifierString('별색 😀')).toBe(true);
   });
 });

@@ -1570,3 +1570,15 @@ pnpm --dir packages/pdf-renderer test
   * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (182/182 tests) PASS**.
   * `packages/layout-element`: `tsc --noEmit` **PASS**.
   * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **40/40 files (707 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 43 검증/패치 로그 — ACB `Buffer` 복사 격리 및 제어문자/고립 서로게이트 가드 (2026-12-30)
+
+* **기준**: 메인 `4fbbb665` / 서브모듈 `packages/layout-element` `badceb3`
+* **작업 단위 (`WU-P43-01` ~ `WU-P43-05`, 확정 결함 3건: Medium 1 · Low 2)**
+  * `WU-P43-01` (`ACB-01`, Medium): `packages/imaging/src/acb/acb-parser.ts` `readBytes` — `state.bytes.slice(...)`를 `new Uint8Array(state.bytes.subarray(...))`로 교체해 Node.js `Buffer` 입력 시 zero-copy 메모리 공유로 인한 `rawCode` 오염 차단.
+  * `WU-P43-02` (`CORE-01`, Low): `packages/core/src/lib/color-swatch.ts` — `hasControlChar` export 전환 및 `isValidIdentifierString`에 `!hasControlChar(value)` 추가.
+  * `WU-P43-03` (`CORE-01` SSOT 미러, Low): `packages/layout-element/src/engine/color-resolver.ts` — `hasControlChar`를 `isValidIdentifierString` 상단으로 이동(TDZ 방지)하고 `!hasControlChar(value)` 동기화.
+  * `WU-P43-04` (`CORE-02`, Low): `packages/core/src/lib/color-swatch-graph.ts` — `hasControlChar` import/재내보내기 및 `validateSwatchGraph` 최상위 키에 `hasControlChar(swatchName) || hasLoneUtf16Surrogate(swatchName)` 차단 추가(`invalid-swatch-entry`).
+  * `WU-P43-05`: `acb-parser.test.ts`, `color-swatch.test.ts`, `color-swatch-graph.test.ts`, `cross-package-ssot-parity.test.ts` 회귀/패리티 테스트 추가.

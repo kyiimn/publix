@@ -1038,3 +1038,12 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P42-06` (`LAYOUT-B7`, Low): `src/components/layout/frame.element.ts` `data` setter — 색상·틴트·오버프린트 조건부 갱신 계약 일치.
   * `WU-P42-07` (`LAYOUT-B8`, Low): `src/components/layout/frame.element.ts`, `src/components/layout/td.element.ts` — `'transparent'` 반환 시 opacity hex 결합 방지 및 타원 배경 판정 통일.
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`LAYOUT-B1`~`B5` 포함) **21/21 PASS**.
+
+---
+
+## Patch 43 검증/패치 로그 — `isValidIdentifierString` 제어문자 가드 SSOT 동기화 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `badceb3`
+* **수정 내용**:
+  * `WU-P43-03` (`CORE-01` SSOT 미러, Low): `src/engine/color-resolver.ts` — `hasControlChar` 선언을 `isValidIdentifierString` 위로 이동(TDZ 방지)하고 `!hasControlChar(value)`를 추가해 `@publix/core`와 1:1 동기화.
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`cross-package-ssot-parity.test.ts`) **21/21 PASS**.

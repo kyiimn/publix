@@ -1333,5 +1333,16 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(normDoc.inkManager?.inks?.SpotB?.aliasTo).toBeUndefined();
     expect(normDoc.inkManager?.inks?.SpotC?.aliasTo).toBeUndefined();
     expect(normDoc.inkManager?.inks?.SpotD?.aliasTo).toBe('ExternalSpot');
+
+    // Patch 43 (CORE-01): control characters must be rejected identically by layout-element
+    for (const bad of ['Spot\x001', 'Spot\n1', 'Spot\x7f1']) {
+      const badDoc = layoutNormalizeDocumentData({
+        colors: {
+          SpotA: makeSpot('SpotA'),
+          BadTint: { kind: 'tint', parentName: bad, tint: 50 },
+        },
+      });
+      expect(badDoc.colors?.BadTint).toBeUndefined();
+    }
   });
 });

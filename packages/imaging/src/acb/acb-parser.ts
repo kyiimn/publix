@@ -158,7 +158,9 @@ const readUint32 = (state: AcbReadState): number => {
  */
 const readBytes = (state: AcbReadState, length: number): Uint8Array => {
   ensureRemaining(state, length);
-  const slice = state.bytes.slice(state.offset, state.offset + length);
+  // Use `new Uint8Array(subarray)` instead of `.slice()` because Node.js
+  // `Buffer.prototype.slice()` returns a zero-copy view aliasing caller memory.
+  const slice = new Uint8Array(state.bytes.subarray(state.offset, state.offset + length));
   state.offset += length;
   return slice;
 };

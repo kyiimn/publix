@@ -1647,4 +1647,19 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(groupIssues.some((i) => i.message.includes('Invalid mixed ink group name'))).toBe(true);
     expect(groupIssues.some((i) => i.swatchName === 'Slash Key OK')).toBe(false);
   });
+
+  it('rejects control characters and lone UTF-16 surrogates in top-level non-spot swatch keys (P43 / CORE-02)', () => {
+    for (const badKey of ['A\x00B', 'A\nB', 'A\x7fB', 'A\uD800B', 'A\uDC00B']) {
+      const issues = validateSwatchGraph({
+        [badKey]: { c: 0, m: 255, y: 0, k: 0 },
+      });
+      expect(issues.some((i) => i.code === 'invalid-swatch-entry' && i.swatchName === badKey)).toBe(true);
+    }
+    // Valid Unicode surrogate pair remains allowed
+    expect(
+      validateSwatchGraph({
+        '별색 😀': { c: 0, m: 255, y: 0, k: 0 },
+      }),
+    ).toEqual([]);
+  });
 });

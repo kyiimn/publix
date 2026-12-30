@@ -354,7 +354,8 @@ export const isValidSpotPlateName = (name: string): boolean => {
   return !isReservedSpotNameInsensitive(trimmed);
 };
 
-const hasControlChar = (value: string): boolean => {
+/** Returns `true` when `value` contains ASCII control characters (`0x00`–`0x1F`, `0x7F`). */
+export const hasControlChar = (value: string): boolean => {
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
     if (code <= 0x1f || code === 0x7f) return true;
@@ -402,6 +403,7 @@ export const isValidIdentifierString = (value: unknown): value is string =>
   value === value.trim() &&
   value !== 'default' &&
   !FORBIDDEN_SWATCH_KEYS.has(value) &&
+  !hasControlChar(value) &&
   !hasLoneUtf16Surrogate(value);
 
 /** ISO 32000-1 Table 2 delimiter bytes (plus `#`) that must be `#XX`-escaped in PDF Names. */

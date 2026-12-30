@@ -460,4 +460,21 @@ describe('parseAcb — error codes', () => {
     const validEmoji = parseAcb(buildAcbBytes({ rawTitle: '😀' }));
     expect(validEmoji.title).toBe('😀');
   });
+
+  it('copies rawCode when parsing a Node.js Buffer so caller mutation cannot alias entry.rawCode (P43 / ACB-01)', () => {
+    const valid = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 1,
+      pageSelectorOffset: 0,
+      records: [{ name: 'Spot 1', codeBytes: codeBytes('S1'), channels: [1, 2, 3, 4] }],
+    });
+    const callerBuffer = Buffer.from(valid);
+    const parsed = parseAcb(callerBuffer);
+    const rawCode = parsed.entries[0]?.rawCode;
+    expect(rawCode).toBeDefined();
+    const before = Array.from(rawCode!);
+    callerBuffer.fill(0x5a);
+    expect(Array.from(rawCode!)).toEqual(before);
+    expect(rawCode!.buffer).not.toBe(callerBuffer.buffer);
+  });
 });
