@@ -851,3 +851,9 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/color-resolver.ts` (`sanitizeSwatchForSerialization`): `bookRef.bookId`/`bookName`/`code` 빈·공백 문자열 거부 및 `acbVersion` 정수 `>=1` 검증 동기화.
   * `src/engine/color-resolver.ts` (`ColorResolver.isSpot`): 앞뒤 공백/금지키 차단 및 `tint.parentName` 공백/`default`/금지키 차단 동기화(`_assertReadyName`의 `name === 'default'` 예외 계약 유지).
 * 검증 결과: `tsc --noEmit` **PASS**, `build` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
+
+---
+
+## Patch 25.1 검증/패치 로그 (2026-12-30)
+
+* **서브모듈 상태**: Patch 25.1(`P25.1-T01` ~ `P25.1-T05`)은 JSDoc 정렬 및 `spot-color-space.ts` 방어 엣지 마감으로 런타임 동작 변화가 없어 `packages/layout-element` (`7310b87`) 수정·리빌드 불필요.

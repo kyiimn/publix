@@ -314,11 +314,15 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
   );
 };
 
+/** Normalizes IEEE 754 negative zero (`-0`) to `+0`. */
+const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
+
 /**
  * Normalizes any color swatch entry into a discriminated swatch object.
  *
- * Legacy `{ c, m, y, k }` entries become a process/cmyk `BaseColorSwatch`;
- * already-normalized entries are returned unchanged.
+ * Legacy `{ c, m, y, k }` entries become a process/cmyk `BaseColorSwatch`
+ * (with `-0` normalized to `0`); already-normalized discriminated entries are
+ * returned unchanged by reference.
  *
  * @param entry - Legacy or discriminated swatch entry.
  * @returns Normalized `BaseColorSwatch`, `TintColorSwatch`, or `MixedInkColorSwatch`.
@@ -330,8 +334,6 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
  * // → { kind: 'base', colorType: 'process', colorModel: 'cmyk', cmyk: { c: 0, m: 255, y: 255, k: 0 } }
  * ```
  */
-const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
-
 export const normalizeSwatchEntry = (
   entry: ColorSwatchEntry,
 ): BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch => {

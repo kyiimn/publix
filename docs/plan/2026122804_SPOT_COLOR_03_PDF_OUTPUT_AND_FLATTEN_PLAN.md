@@ -1188,3 +1188,14 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 25 대상 8개 테스트 파일 **8/8 files (262/262 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
 
+---
+
+## Patch 25.1 검증/패치 로그 (2026-12-30)
+
+* `P25.1-T03`: `spot-color-space.ts` — `UTF8_FATAL_DECODER`를 `encodePdfSpotName` JSDoc 위로 이동하고 `@throws`를 NUL/비유효 UTF-8 동작에 맞게 정정.
+* `P25.1-T04`: `spot-color-space.ts` — `isValidLabTuple`·`canonicalizeCmykTuple` 배열 가드, `deviceNSignature` 비객체/배열 컬러런트 및 비배열 `def.colorants` 가드, `getDeviceNArray` `!Array.isArray(def.colorants)` 가드 추가 + `spot-color-space.test.ts` 회귀 테스트 추가.
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **69/69 PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+

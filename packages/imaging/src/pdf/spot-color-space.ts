@@ -213,16 +213,19 @@ const formatPsNumber = (value: number): string => {
   return out === '-0' ? '0' : out;
 };
 
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
+
 /**
- * Encodes a UTF-8 string as a raw PDF name token (PDF 1.7 §7.3.5) **without**
- * the leading `/`. Printable ASCII bytes (`0x21..0x7E`, excluding delimiters and
- * space) pass through; every other byte becomes `#XX` (uppercase hex).
+ * Encodes a UTF-8 string or validated UTF-8 bytes as a raw PDF name token
+ * (PDF 1.7 §7.3.5) **without** the leading `/`. Printable ASCII bytes
+ * (`0x21..0x7E`, excluding delimiters and space) pass through; every other
+ * byte becomes `#XX` (uppercase hex).
  *
  * Round-trips exactly with `decodePdfNameBytes` in `@publix/pdf-renderer`.
  *
- * @param name - UTF-8 spot/plate name.
+ * @param name - UTF-8 spot/plate name or UTF-8 byte array.
  * @returns Raw encoded name token text (no leading slash).
- * @throws This function does not throw.
+ * @throws {Error} When bytes contain a NUL byte (ISO 32000-1 §7.3.5) or an invalid RFC 3629 UTF-8 sequence (ISO 15930-7 §6.6).
  *
  * @example
  * ```ts
@@ -231,8 +234,6 @@ const formatPsNumber = (value: number): string => {
  * encodePdfSpotName('a(b)#c');          // 'a#28b#29#23c'
  * ```
  */
-const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
-
 export const encodePdfSpotName = (name: string | Uint8Array): string => {
   let bytes: Uint8Array;
   if (typeof name === 'string') {
@@ -576,7 +577,7 @@ const isValidOptionalInkType = (inkType: unknown): boolean =>
   inkType === undefined || (typeof inkType === 'string' && VALID_INK_TYPES.has(inkType));
 
 const isValidLabTuple = (lab: unknown): boolean => {
-  if (typeof lab !== 'object' || lab === null) return false;
+  if (typeof lab !== 'object' || lab === null || Array.isArray(lab)) return false;
   const rec = lab as { l?: unknown; a?: unknown; b?: unknown };
   return (
     typeof rec.l === 'number' && Number.isFinite(rec.l) && rec.l >= 0 && rec.l <= 100 &&
@@ -599,7 +600,9 @@ const canonicalizeCmykTuple = (
   cmyk: CMYKColor | undefined,
 ): [number | string, number | string, number | string, number | string] | string | null => {
   if (cmyk === undefined) return null;
-  if (typeof cmyk !== 'object' || cmyk === null) return `__invalid_cmyk__:${String(cmyk)}`;
+  if (typeof cmyk !== 'object' || cmyk === null || Array.isArray(cmyk)) {
+    return `__invalid_cmyk__:${String(cmyk)}`;
+  }
   return [
     serializeSignatureNumber(cmyk.c),
     serializeSignatureNumber(cmyk.m),
@@ -666,6 +669,9 @@ const deviceNSignature = (
         .sort()
         .map((name) => [name, serializeSignatureNumber(hints.solidities?.[name])]);
   const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
+    if (typeof c !== 'object' || c === null || Array.isArray(c)) {
+      return ['__invalid_colorant__', String(c)];
+    }
     if (profile !== "pdfx1a") {
       return [
         c.name,
@@ -721,8 +727,11 @@ const deviceNSignature = (
       null,
     ];
   };
+  const serializedColorants = Array.isArray(def.colorants)
+    ? def.colorants.map(colorantTuple)
+    : ['__invalid_colorants__', String(def.colorants)];
   return JSON.stringify([
-    def.colorants.map(colorantTuple),
+    serializedColorants,
     profile === "pdfx1a" ? null : (hints.printingOrder ?? null),
     solidities,
   ]);
@@ -801,7 +810,7 @@ export const createPdfColorSpaceFactory = (
   };
 
   const getDeviceNArray = (def: PdfDeviceNDefinition): PDFArray => {
-    if (def.colorants.length === 0) {
+    if (!Array.isArray(def.colorants) || def.colorants.length === 0) {
       throw new Error('DeviceN colour space must contain at least one colourant');
     }
     if (def.colorants.length > MAX_DEVICE_N_COLORANTS) {

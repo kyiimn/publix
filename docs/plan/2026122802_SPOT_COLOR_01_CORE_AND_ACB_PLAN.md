@@ -1060,3 +1060,21 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/imaging`: `tsc --noEmit` **PASS**, Patch 25 대상 8개 테스트 파일 **8/8 files (262/262 tests) PASS** (`spot-color-space.test.ts` 68/68 포함).
 * `packages/layout-element`: `tsc --noEmit` **PASS**, `build` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
 * `@publix/pdf-renderer`, `@publix/dto`, `@publix/dtp-api`: `tsc --noEmit` **PASS**.
+
+---
+
+## Patch 25.1 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `60cef178` (`packages/layout-element` 서브모듈 `7310b87`, 변경 없음)
+* **대상**: `packages/core/src/lib/color-swatch-graph.ts`, `packages/core/src/lib/color-swatch.ts`, `packages/imaging/src/pdf/spot-color-space.ts`, `packages/imaging/src/pdf/spot-color-space.test.ts`
+
+### 적용 내역 (`P25.1-T01` ~ `P25.1-T05`)
+* `P25.1-T01`: `color-swatch-graph.ts` — `isAllowedSpotLookupKey`를 `hasTintCycle` JSDoc 위로 이동해 JSDoc 연결 복구.
+* `P25.1-T02`: `color-swatch.ts` — `normalizeZero`를 `normalizeSwatchEntry` JSDoc 위로 이동 및 `-0` 정규화·참조 동일성 계약 명시.
+* `P25.1-T03`: `spot-color-space.ts` — `UTF8_FATAL_DECODER`를 `encodePdfSpotName` JSDoc 위로 이동하고 `@throws`를 NUL/비유효 UTF-8 동작에 맞게 정정.
+* `P25.1-T04`: `spot-color-space.ts` — `isValidLabTuple`·`canonicalizeCmykTuple` `!Array.isArray(...)` 가드, `deviceNSignature`의 `colorantTuple` 비객체/배열 및 `def.colorants` 비배열 가드, `getDeviceNArray` `!Array.isArray(def.colorants)` 가드 추가 + `spot-color-space.test.ts` 회귀 테스트 추가.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (146/146 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, `spot-color-space.test.ts` **69/69 PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.

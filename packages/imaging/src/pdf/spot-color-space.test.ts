@@ -1632,4 +1632,38 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       /Unsupported PdfSpotProfile/,
     );
   });
+
+  it('handles null/array colorants and array-shaped Lab in deviceNSignature without raw TypeError (P25.1-T04)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    for (const profile of ['pdfx4', 'pdfx1a'] as const) {
+      const d = await PDFDocument.create();
+      const p = d.addPage([100, 100]);
+      const r = createPdfColorSpaceRegistry(p, { profile });
+      expect(() => r.registerDeviceN({ colorants: [null as never] })).toThrow(
+        /DeviceN colorant entry must be a non-null plain object/,
+      );
+      expect(() => r.registerDeviceN({ colorants: [[] as never] })).toThrow(
+        /DeviceN colorant entry must be a non-null plain object/,
+      );
+    }
+
+    const doc1a = await PDFDocument.create();
+    const page1a = doc1a.addPage([100, 100]);
+    const reg1a = createPdfColorSpaceRegistry(page1a, { profile: 'pdfx1a' });
+    reg1a.registerDeviceN({
+      colorants: [{ name: 'SpotA', type: 'spot', cmyk: validCmyk }],
+    });
+    expect(() =>
+      reg1a.registerDeviceN({
+        colorants: [
+          {
+            name: 'SpotA',
+            type: 'spot',
+            alternate: { model: 'lab', lab: Object.assign([], { l: 50, a: 20, b: 10 }) as never },
+            cmyk: validCmyk,
+          },
+        ],
+      }),
+    ).toThrow(/Lab alternate must be a non-null object/);
+  });
 });

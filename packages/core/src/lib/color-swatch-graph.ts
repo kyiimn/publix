@@ -321,6 +321,15 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
   );
 };
 
+/** Returns true when `key` is a valid non-system, non-forbidden, unpadded swatch lookup key. */
+const isAllowedSpotLookupKey = (key: unknown): key is string =>
+  typeof key === 'string' &&
+  key.trim().length > 0 &&
+  key === key.trim() &&
+  !FORBIDDEN_SWATCH_KEYS.has(key) &&
+  key !== 'default' &&
+  !SYSTEM_SWATCH_SPEC_BY_NAME.has(key);
+
 /**
  * Detects whether a tint swatch's parent chain enters a cycle.
  *
@@ -333,14 +342,6 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
  * @returns `true` when following `parentName` links revisits any tint key.
  * @throws This function does not throw.
  */
-const isAllowedSpotLookupKey = (key: unknown): key is string =>
-  typeof key === 'string' &&
-  key.trim().length > 0 &&
-  key === key.trim() &&
-  !FORBIDDEN_SWATCH_KEYS.has(key) &&
-  key !== 'default' &&
-  !SYSTEM_SWATCH_SPEC_BY_NAME.has(key);
-
 const hasTintCycle = (startName: string, set: CMYKColorSet): boolean => {
   const visited = new Set<string>([startName]);
   let currentName = startName;
