@@ -864,3 +864,10 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **서브모듈 상태**: Patch 26(`WU-P26-01` ~ `WU-P26-12`)은 `publix` 메인 저장소의 `@publix/core`, `@publix/imaging`, `docs/plan`에만 한정되므로 `packages/layout-element` (`7310b87`) 수정·리빌드 불필요.
 * 교차 패키지 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **9/9 PASS**.
+
+---
+
+## Patch 26.2 검증/패치 로그 (2026-12-30)
+
+* **서브모듈 상태**: Patch 26.2(`WU-P26.2-01` ~ `WU-P26.2-06`)는 `publix` 메인 저장소의 `@publix/core`, `@publix/imaging`, `docs/plan`에만 한정되므로 `packages/layout-element` (`7310b87`) 수정·리빌드 불필요.
+* 교차 패키지 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **9/9 PASS**.

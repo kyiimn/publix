@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -748,6 +748,26 @@ describe('blackPointCompensation propagation and cache keys', () => {
       await expect(
         transformCmykToLabWithIcc(bad as never, '/nonexistent.icc'),
       ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    }
+  });
+
+  it('allows percent characters in PUBLIX_TEMP_DIR for ICC batch input temp files (P26.2-T05)', async () => {
+    const pctDir = join(tempDir, 'icc-temp%50dir');
+    await mkdir(pctDir, { recursive: true });
+    const prevTempDir = process.env.PUBLIX_TEMP_DIR;
+    process.env.PUBLIX_TEMP_DIR = pctDir;
+    try {
+      const [cmyk] = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC);
+      expect(cmyk).toBeDefined();
+      expect(cmyk!.c).toBeGreaterThanOrEqual(0);
+      expect(cmyk!.c).toBeLessThanOrEqual(255);
+    } finally {
+      if (prevTempDir === undefined) {
+        delete process.env.PUBLIX_TEMP_DIR;
+      } else {
+        process.env.PUBLIX_TEMP_DIR = prevTempDir;
+      }
+      await rm(pctDir, { recursive: true, force: true });
     }
   });
 });

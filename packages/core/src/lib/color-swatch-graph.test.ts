@@ -1178,4 +1178,25 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     );
     expect(badRamp.some((i) => i.code === 'invalid-mixed-ink-group' && i.message.includes('exceeds 100%'))).toBe(true);
   });
+
+  it('does not emit duplicate-component for multiple empty ink names in validateMixedInkGroups (P26.2-T06)', () => {
+    const swatches: CMYKColorSet = {
+      SpotA: makeSpotBase('SpotA'),
+    };
+    const issues = validateMixedInkGroups(
+      [
+        {
+          id: 'g-empty',
+          name: 'Empty Inks',
+          inks: [
+            { name: '', type: 'spot', initialPct: 10, repeat: 1, incrementPct: 10 },
+            { name: '', type: 'process', initialPct: 10, repeat: 1, incrementPct: 10 },
+          ],
+        },
+      ],
+      swatches,
+    );
+    expect(issues.some((i) => i.code === 'duplicate-component')).toBe(false);
+    expect(issues.some((i) => i.code === 'invalid-mixed-ink-group')).toBe(true);
+  });
 });

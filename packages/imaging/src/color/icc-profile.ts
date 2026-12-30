@@ -95,6 +95,7 @@ const ICC_MINOR_NIBBLE_SHIFT = 4;
 const ICC_BUGFIX_NIBBLE_MASK = 0x0f;
 
 const PARA_PARAM_COUNTS: readonly number[] = [1, 3, 4, 5, 7];
+const ICC_MAB_CURVE_SECTIONS: ReadonlySet<string> = new Set(['bCurve', 'mCurve', 'aCurve']);
 
 /**
  * Validates a single `curv` or `para` element starting at `absOffset` within a tag
@@ -508,7 +509,12 @@ export const inspectIccProfile = (
         const a = subRanges[i]!;
         for (let j = i + 1; j < subRanges.length; j += 1) {
           const b = subRanges[j]!;
-          if (a.start < b.end && b.start < a.end) {
+          const isIdenticalSharedCurve =
+            ICC_MAB_CURVE_SECTIONS.has(a.name) &&
+            ICC_MAB_CURVE_SECTIONS.has(b.name) &&
+            a.start === b.start &&
+            a.end === b.end;
+          if (!isIdenticalSharedCurve && a.start < b.end && b.start < a.end) {
             throw new Error(
               `ICC profile tag ${tagName} (${typeSig}) overlapping sub-sections ${a.name} [${a.start}, ${a.end}) and ${b.name} [${b.start}, ${b.end})`,
             );

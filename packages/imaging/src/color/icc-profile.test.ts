@@ -1364,16 +1364,38 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     clView.setUint32(clOff + 24, 68, false);
     expect(() => inspectIccProfile(clutOnly)).toThrow(/clutOffset and aCurveOffset must both be set or both be 0/);
 
-    // overlapping bCurve [32, 68) and mCurve [32, 68) -> throw
-    const overlap = buildMab(140);
-    const ovView = new DataView(overlap.buffer);
-    const ovIdx = findTagRecordIndex(overlap, 'A2B0');
-    const ovOff = ovView.getUint32(128 + 4 + ovIdx * 12 + 4, false);
-    ovView.setUint32(ovOff + 12, 32, false);
-    for (let ch = 0; ch < 3; ch += 1) writeAscii(overlap, ovOff + 32 + ch * 12, 'curv');
-    ovView.setUint32(ovOff + 20, 32, false);
-    ovView.setUint32(ovOff + 16, 68, false);
-    expect(() => inspectIccProfile(overlap)).toThrow(/overlapping sub-sections bCurve .* and mCurve/);
+    // P26.2-T01: identical shared curve offset between bCurve [32, 68) and mCurve [32, 68) is valid (ISO 15076-1 §10.10)
+    const sharedCurve = buildMab(140);
+    const scView = new DataView(sharedCurve.buffer);
+    const scIdx = findTagRecordIndex(sharedCurve, 'A2B0');
+    const scOff = scView.getUint32(128 + 4 + scIdx * 12 + 4, false);
+    scView.setUint32(scOff + 12, 32, false);
+    for (let ch = 0; ch < 3; ch += 1) writeAscii(sharedCurve, scOff + 32 + ch * 12, 'curv');
+    scView.setUint32(scOff + 20, 32, false);
+    scView.setUint32(scOff + 16, 68, false);
+    expect(() => inspectIccProfile(sharedCurve)).not.toThrow();
+
+    // P26.2-T02a: curve overlapping matrix (bCurve [32, 68) and matrix [60, 108)) -> throw
+    const curveMatrixOverlap = buildMab(140);
+    const cmoView = new DataView(curveMatrixOverlap.buffer);
+    const cmoIdx = findTagRecordIndex(curveMatrixOverlap, 'A2B0');
+    const cmoOff = cmoView.getUint32(128 + 4 + cmoIdx * 12 + 4, false);
+    cmoView.setUint32(cmoOff + 12, 32, false);
+    for (let ch = 0; ch < 3; ch += 1) writeAscii(curveMatrixOverlap, cmoOff + 32 + ch * 12, 'curv');
+    cmoView.setUint32(cmoOff + 20, 32, false);
+    cmoView.setUint32(cmoOff + 16, 60, false);
+    expect(() => inspectIccProfile(curveMatrixOverlap)).toThrow(/overlapping sub-sections bCurve .* and matrix/);
+
+    // P26.2-T02b: partial curve overlap (bCurve [32, 68) and mCurve [44, 80)) -> throw
+    const partialCurveOverlap = buildMab(140);
+    const pcoView = new DataView(partialCurveOverlap.buffer);
+    const pcoIdx = findTagRecordIndex(partialCurveOverlap, 'A2B0');
+    const pcoOff = pcoView.getUint32(128 + 4 + pcoIdx * 12 + 4, false);
+    pcoView.setUint32(pcoOff + 12, 32, false);
+    for (let ch = 0; ch < 4; ch += 1) writeAscii(partialCurveOverlap, pcoOff + 32 + ch * 12, 'curv');
+    pcoView.setUint32(pcoOff + 20, 44, false);
+    pcoView.setUint32(pcoOff + 16, 80, false);
+    expect(() => inspectIccProfile(partialCurveOverlap)).toThrow(/overlapping sub-sections bCurve .* and mCurve/);
 
     // desc unicodeCount exceeding tag length -> throw
     const badUnicode = buildSyntheticIcc({

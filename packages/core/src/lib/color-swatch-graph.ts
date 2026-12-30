@@ -1247,16 +1247,18 @@ export const validateMixedInkGroups = (
           inkName || undefined,
         );
       }
-      if (seenInkKeys.has(inkName)) {
-        pushIssue(
-          issues,
-          'duplicate-component',
-          groupName || groupId,
-          `Duplicate ink "${inkName}" in mixed ink group`,
-          inkName,
-        );
-      } else {
-        seenInkKeys.add(inkName);
+      if (inkName.length > 0) {
+        if (seenInkKeys.has(inkName)) {
+          pushIssue(
+            issues,
+            'duplicate-component',
+            groupName || groupId,
+            `Duplicate ink "${inkName}" in mixed ink group`,
+            inkName,
+          );
+        } else {
+          seenInkKeys.add(inkName);
+        }
       }
       if (ink.type === 'process') {
         if (!PDF_PROCESS_COLORANT_NAMES.has(inkName)) {

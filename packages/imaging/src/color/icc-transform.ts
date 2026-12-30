@@ -814,11 +814,6 @@ const runMagickBatch = async (
 let labTransportConfigSync: LabTransportConfig | undefined;
 
 /**
- * Synchronous mirror of {@link getLabTransportConfig} for the PSD spot parser.
- * Uses the same raw binary Lab pipeline and validates the actual channel layout
- * once via the reference sRGB white/cyan probe.
- */
-/**
  * Interprets the 2-pixel white+cyan Lab probe buffer emitted by ImageMagick
  * and resolves the active raw Lab transport layout (Q16 integer or HDRI float).
  */
@@ -873,6 +868,11 @@ export const interpretLabProbeOutput = (
   });
 };
 
+/**
+ * Synchronous mirror of {@link getLabTransportConfig} for the PSD spot parser.
+ * Uses the same raw binary Lab pipeline and validates the actual channel layout
+ * once via the reference sRGB white/cyan probe.
+ */
 const getLabTransportConfigSync = (profilePath: string): LabTransportConfig => {
   if (labTransportConfigSync !== undefined) return labTransportConfigSync;
   try {

@@ -1223,3 +1223,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
   3. `desc` 후행 Unicode/ScriptCode 섹션 경계 미검증 (ICC.1:2001-12 §6.5.17): `unicodeCount * 2`, `scriptCount <= 67` 및 잔여 바이트 검증 추가.
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `icc-profile.test.ts` **52/52 PASS**.
 
+---
+
+## Patch 26.2 검증/패치 로그 (2026-12-30)
+
+* `WU-P26.2-01` (High, Patch 26.1 신규 회귀): `icc-profile.ts` — `mAB `/`mBA ` 커브 섹션 간 동일 `[start, end)` 공유 허용, 부분 중첩 및 `matrix`/`clut` 중첩 계속 거부 (`P26.2-T01`, `P26.2-T02`).
+* `WU-P26.2-02` (Medium): `spot-color-space.ts` — `isPlainRecord` 프로토타입 검사 강화(`Object.prototype || null`), `createPdfColorSpaceFactory`/`createPdfColorSpaceRegistry` 초기 옵션 `printingOrder`/`solidities` `RangeError` 가드 (`P26.2-T03`, `P26.2-T04`).
+* `WU-P26.2-03` (Medium): `icc-transform.test.ts` — `PUBLIX_TEMP_DIR` `%` 경로 회귀 테스트(`P26.2-T05`) 추가.
+* `WU-P26.2-04` (Low): `icc-transform.ts` — `getLabTransportConfigSync` 분리 JSDoc 재부착 (런타임 변경 0).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (259/259 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+* `pnpm lint`: 루트 `package.json`에 `lint` 스크립트 미정의(`Command "lint" not found`).
+

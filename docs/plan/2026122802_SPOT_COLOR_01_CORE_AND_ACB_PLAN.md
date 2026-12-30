@@ -1121,3 +1121,24 @@ pnpm --dir packages/pdf-renderer test
 ### 검증 결과
 * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (149/149 tests) PASS**.
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `icc-profile.test.ts` **52/52 PASS** (번들 실물 ICC 4종 통과 포함).
+
+---
+
+## Patch 26.2 검증/패치 로그 (2026-12-30)
+
+* **기준 커밋**: `publix` `4fe068db` (`packages/layout-element` 서브모듈 `7310b87`, 변경 없음)
+* **대상**: `packages/imaging/src/color/icc-profile.ts` (+ `.test.ts`), `packages/imaging/src/pdf/spot-color-space.ts` (+ `.test.ts`), `packages/imaging/src/color/icc-transform.ts` (+ `.test.ts`), `packages/core/src/lib/color-swatch-graph.ts` (+ `.test.ts`)
+
+### 적용 내역 (`WU-P26.2-01` ~ `WU-P26.2-06`)
+* `WU-P26.2-01` (High, Patch 26.1 신규 회귀): `icc-profile.ts` — `ICC_MAB_CURVE_SECTIONS` 상수 추가, `mAB `/`mBA ` 중첩 검사에서 커브 섹션(`bCurve`/`mCurve`/`aCurve`) 간 **동일 `[start, end)` 공유 허용**, 부분 중첩 및 `matrix`/`clut` 중첩은 계속 거부. `icc-profile.test.ts` `P26.2-T01`, `P26.2-T02` 분리·갱신.
+* `WU-P26.2-02` (Medium): `spot-color-space.ts` — `isPlainRecord`에 프로토타입 검사(`Object.prototype || null`) 추가(`Map`/`Set`/`Date`/`Uint8Array` 거부, `Object.create(null)` 허용), `createPdfColorSpaceFactory` 및 `createPdfColorSpaceRegistry` 진입부에 `options.printingOrder`/`options.solidities` `RangeError` 가드 추가. `spot-color-space.test.ts` `P26.2-T03`, `P26.2-T04` 추가.
+* `WU-P26.2-03` (Medium): `icc-transform.test.ts` — `PUBLIX_TEMP_DIR`에 `%` 문자(`icc-temp%50dir`)를 포함한 임시 디렉터리 회귀 테스트(`P26.2-T05`) 추가 (`try/finally` 원복 및 삭제).
+* `WU-P26.2-04` (Low): `icc-transform.ts` — `interpretLabProbeOutput` 위에 분리되어 있던 `getLabTransportConfigSync` JSDoc을 해당 함수 선언 바로 위로 이동 (런타임 변경 0).
+* `WU-P26.2-05` (Low): `color-swatch-graph.ts` — `validateMixedInkGroups` 중복 검사에 `inkName.length > 0` 가드 추가(빈 `name`의 `duplicate-component` 오탐 제거). `color-swatch-graph.test.ts` `P26.2-T06` 추가.
+* `WU-P26.2-06`: 본 문서 및 `2026122803`, `2026122804`에 Patch 26.2 검증/패치 로그 기록.
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (150/150 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (259/259 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**.
+* `pnpm lint`: 루트 `package.json`에 `lint` 스크립트 미정의(`Command "lint" not found`).

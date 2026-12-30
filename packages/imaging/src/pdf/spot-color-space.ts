@@ -232,8 +232,11 @@ const hasLoneUtf16Surrogate = (value: string): boolean => {
   return false;
 };
 
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isPlainRecord = (value: unknown): value is Record<string, unknown> => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+};
 
 /**
  * Encodes a UTF-8 string or validated UTF-8 bytes as a raw PDF name token
@@ -795,6 +798,12 @@ export const createPdfColorSpaceFactory = (
       `Unsupported PdfSpotProfile "${String(options.profile)}" (expected "pdfx4" or "pdfx1a")`,
     );
   }
+  if (options.printingOrder !== undefined && !Array.isArray(options.printingOrder)) {
+    throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
+  }
+  if (options.solidities !== undefined && !isPlainRecord(options.solidities)) {
+    throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
+  }
   const defaultOptions: PdfMixingHintOptions = Object.freeze({
     ...(options.printingOrder !== undefined && { printingOrder: Object.freeze([...options.printingOrder]) }),
     ...(options.solidities !== undefined && { solidities: Object.freeze({ ...options.solidities }) }),
@@ -1175,6 +1184,12 @@ export const createPdfColorSpaceRegistry = (
         `PdfColorSpaceRegistry profile "${options.profile}" does not match shared factory profile "${factoryProfile}"`,
       );
     }
+  }
+  if (options.printingOrder !== undefined && !Array.isArray(options.printingOrder)) {
+    throw new RangeError('DeviceN MixingHints /PrintingOrder must be an array');
+  }
+  if (options.solidities !== undefined && !isPlainRecord(options.solidities)) {
+    throw new RangeError('DeviceN MixingHints /Solidities must be a non-null plain object');
   }
   const factory = options.factory ?? createPdfColorSpaceFactory(page.doc, {
     ...(options.printingOrder !== undefined && { printingOrder: options.printingOrder }),

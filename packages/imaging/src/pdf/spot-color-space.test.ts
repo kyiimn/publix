@@ -1699,4 +1699,50 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     // P26-T21: valid surrogate pair (U+1F3A8 artist palette) accepted
     expect(encodePdfSpotName('Spot 🎨')).toBe('Spot#20#F0#9F#8E#A8');
   });
+
+  it('rejects non-plain solidities prototypes and invalid factory/registry initial options (WU-P26.2-02)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page, { profile: 'pdfx4' });
+
+    // P26.2-T03: Map / Set / Date / Uint8Array rejected; Object.create(null) accepted
+    for (const badSolidities of [
+      new Map([['SpotA', 0.5]]),
+      new Set(['SpotA']),
+      new Date(),
+      new Uint8Array(4),
+    ]) {
+      expect(() =>
+        reg.registerDeviceN({
+          colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+          printingOrder: ['SpotA'],
+          solidities: badSolidities as never,
+        }),
+      ).toThrow(RangeError);
+    }
+    const nullProtoSolidities = Object.assign(Object.create(null), { SpotA: 0.5 });
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{ name: 'SpotA', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+        printingOrder: ['SpotA'],
+        solidities: nullProtoSolidities,
+      }),
+    ).not.toThrow();
+
+    // P26.2-T04: factory & registry initial option guards
+    expect(() =>
+      createPdfColorSpaceFactory(doc, { printingOrder: 'SpotA' as never }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createPdfColorSpaceFactory(doc, { solidities: null as never }),
+    ).toThrow(RangeError);
+    const sharedFactory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+    expect(() =>
+      createPdfColorSpaceRegistry(page, { factory: sharedFactory, printingOrder: 'SpotA' as never }),
+    ).toThrow(RangeError);
+    expect(() =>
+      createPdfColorSpaceRegistry(page, { factory: sharedFactory, solidities: new Map() as never }),
+    ).toThrow(RangeError);
+  });
 });
