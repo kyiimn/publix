@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cmykByteToPercent, type CMYKColor, type LabColor } from '@publix/core';
 import { getStandardSrgbIccProfile } from '../icc/srgb-profile.js';
 import {
@@ -890,6 +890,30 @@ describe('blackPointCompensation propagation and cache keys', () => {
       } else {
         process.env.PUBLIX_TEMP_DIR = prevTempDir;
       }
+    }
+  });
+
+  it('wraps runMagickBatch getTempDir() rejection as IccTransformError TEMP_FILE_FAILED (P29-T09)', async () => {
+    vi.resetModules();
+    vi.doMock('@publix/core', async () => {
+      const actual = await vi.importActual<typeof import('@publix/core')>('@publix/core');
+      return {
+        ...actual,
+        getTempDir: vi.fn().mockRejectedValue(new Error('temp dir unavailable')),
+      };
+    });
+    try {
+      const isolated = await import('./icc-transform.js');
+      isolated.clearIccTransformCache();
+      await expect(
+        isolated.transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC),
+      ).rejects.toMatchObject({
+        name: 'IccTransformError',
+        code: 'TEMP_FILE_FAILED',
+      });
+    } finally {
+      vi.doUnmock('@publix/core');
+      vi.resetModules();
     }
   });
 });
