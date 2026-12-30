@@ -343,6 +343,10 @@ export const getEncodedPdfNameByteLength = (rawName: string): number => {
  * control characters, lone UTF-16 surrogates, PDF Name delimiters (`/` and `#`),
  * and strings whose ISO 32000-1 §7.3.5 internal UTF-8 byte length exceeds 127 bytes.
  */
+/** Canonical comparison key for case- and Unicode-normalization-insensitive spot plate collision detection. */
+export const normalizeSpotPlateKey = (name: string): string =>
+  name.normalize('NFC').trim().toLowerCase();
+
 export const isValidSpotPlateName = (name: string): boolean => {
   if (typeof name !== 'string') return false;
   const trimmed = name.trim();
@@ -699,6 +703,7 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
       throw new RangeError('Mixed-ink swatch description must be a string');
     }
     const seenNames = new Set<string>();
+    const seenSpotPlateKeys = new Set<string>();
     let hasSpotComponent = false;
     const sanitizedComponents: MixedInkComponent[] = Array.from({ length: componentCount }, (_, i) => {
       if (!Object.prototype.hasOwnProperty.call(components, i)) {
@@ -736,6 +741,11 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
             `Mixed-ink spot component "${name}" must not reference a system swatch`,
           );
         }
+        const plateKey = normalizeSpotPlateKey(name);
+        if (seenSpotPlateKeys.has(plateKey)) {
+          throw new RangeError(`Mixed-ink swatch contains duplicate spot plate "${name}"`);
+        }
+        seenSpotPlateKeys.add(plateKey);
         hasSpotComponent = true;
       }
       return {

@@ -1686,3 +1686,16 @@ pnpm --dir packages/pdf-renderer test
 * **검증 결과**:
   * `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (199/199 tests) PASS**.
   * `@publix/imaging`: `tsc --noEmit` **PASS**, Spot Color 01 대상 6개 테스트 파일(`icc-profile`, `acb-writer`, `acb-parser`, `spot-color-space`, `lab-conversion`, `icc-transform`) **6/6 files (336/336 tests) PASS**.
+
+---
+
+## Patch 51 동반 패치 로그 — `P1A-06` `normalizeSpotPlateKey` SSOT 통합 및 `sanitizeSwatchForSerialization` 중복 별색판 차단 (2026-12-31)
+
+* **배경**: Patch 51 (`WU-P51-05`)에서 `packages/layout-element/src/engine/color-resolver.ts`에 추가된 `normalizeSpotPlateKey` 중복 별색판 차단을 `@publix/core`와 1:1 SSOT 정합(사용자 명시 승인).
+* **수정 내용**:
+  * `packages/core/src/lib/color-swatch.ts`: `normalizeSpotPlateKey` export 추가(NFC + trim + lowercase 단일 소스) 및 `sanitizeSwatchForSerialization` `mixed-ink` 루프에 `seenSpotPlateKeys` 검사 추가(대소문자·NFC/NFD 동일 별색판 `RangeError` 차단).
+  * `packages/core/src/lib/color-swatch-graph.ts`: 로컬 중복 `normalizeSpotPlateKey` 제거 및 `color-swatch.ts`에서 import.
+  * `packages/core/src/lib/cross-package-ssot-parity.test.ts`: `type ColorSwatchEntry` import 보완(기존 TS2304 해소) 및 `P51 (P1A-06)` 대소문자/NFC·NFD 중복 별색판 양 패키지 1:1 거부 테스트 추가.
+* **검증 결과**:
+  * `@publix/core`: `tsc --noEmit` **PASS (0 errors)**, `vitest run` **14/14 files (201/201 tests) PASS**.
+  * `cross-package-ssot-parity.test.ts`: **25/25 tests PASS**.

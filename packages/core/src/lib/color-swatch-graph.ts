@@ -28,6 +28,7 @@ import {
   isValidBookRefText,
   isValidIdentifierString,
   isValidSpotPlateName,
+  normalizeSpotPlateKey,
   type BaseColorSwatch,
   type CMYKColorSet,
   type ColorSwatchEntry,
@@ -54,10 +55,6 @@ export {
  * for a single `MixedInkGroupDef` to prevent unbounded OOM/CPU expansion.
  */
 export const MAX_MIXED_INK_GROUP_COMBINATIONS = 4096;
-
-/** Canonical comparison key for case- and Unicode-normalization-insensitive spot plate collision detection. */
-const normalizeSpotPlateKey = (name: string): string =>
-  name.normalize('NFC').trim().toLowerCase();
 
 /**
  * Reads an own, enumerable property without walking the prototype chain or

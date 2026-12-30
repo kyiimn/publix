@@ -11,6 +11,7 @@ import {
   sanitizeSwatchForSerialization,
   type BaseColorSwatch,
   type CMYKColorSet,
+  type ColorSwatchEntry,
 } from './color-swatch.js';
 import { isSpotSwatch, isValidMixedInkSpotComponent, isValidSpotPlateName, validateSwatchGraph } from './color-swatch-graph.js';
 import {
@@ -1488,10 +1489,10 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(resolver.isSpot('Mix16')).toBe(true);
     expect(isSpotSwatch('Mix17', channelSet)).toBe(false);
     expect(resolver.isSpot('Mix17')).toBe(false);
-    // Patch 46 (WU-P46-03): core isSpotSwatch is now fail-closed matching
-    // validateMixedInkSwatch (rejects raw length > 16 and duplicate component 'S1').
+    // Patch 46 (WU-P46-03) + Patch 51 (WU-P51-02): both core isSpotSwatch and
+    // layout-element ColorResolver.isSpot are fail-closed 1:1 (reject raw length > 16).
     expect(isSpotSwatch('Mix17To16', channelSet)).toBe(false);
-    expect(resolver.isSpot('Mix17To16')).toBe(true);
+    expect(resolver.isSpot('Mix17To16')).toBe(false);
     expect(isSpotSwatch('Mix13Plus4', channelSet)).toBe(false);
     expect(resolver.isSpot('Mix13Plus4')).toBe(false);
 
@@ -1516,12 +1517,12 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     resolver.getSwatch('GetterSwatch');
     expect(cmykReads).toBe(1);
 
-    // P45-T07: 500 duplicate spot components merge into 1 colorant
+    // P45-T07 / Patch 51 (P1A-03): raw components.length > MAX_DEVICEN_CHANNELS (16)
+    // is rejected fail-closed with `{ kind: 'none' }` rather than merging 500 entries.
     const dup500 = Array.from({ length: 500 }, () => ({ name: 'S1', type: 'spot' as const, tint: 1 }));
     resolver.init({ S1: makeSpot('S1'), Dup500: { kind: 'mixed-ink', components: dup500 } });
     const dupSpec = resolver.getPrintColorSpec('Dup500');
-    expect(dupSpec.kind).toBe('devicen');
-    expect(dupSpec.colorants).toHaveLength(1);
+    expect(dupSpec.kind).toBe('none');
   });
 
   it('P50 matrix A-10: enforces mixed-ink 5 invariants, base systemRole 2 invariants, and non-enumerable legacy parity', () => {
@@ -1574,5 +1575,30 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(() =>
       layoutSanitizeSwatchForSerialization(nonEnumExtra as unknown as ColorSwatchEntry),
     ).toThrow(RangeError);
+  });
+
+  it('P51 (P1A-06): rejects case- and Unicode-normalization-duplicate spot plates identically in sanitizeSwatchForSerialization', () => {
+    const dupPlates = [
+      {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 50 },
+          { name: 'spota', type: 'spot', tint: 30 },
+        ],
+      },
+      {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'Cafe\u0301', type: 'spot', tint: 50 },
+          { name: 'Caf\u00e9', type: 'spot', tint: 30 },
+        ],
+      },
+    ];
+    for (const bad of dupPlates) {
+      expect(() => sanitizeSwatchForSerialization(bad as ColorSwatchEntry)).toThrow(RangeError);
+      expect(() => layoutSanitizeSwatchForSerialization(bad as ColorSwatchEntry)).toThrow(
+        RangeError,
+      );
+    }
   });
 });

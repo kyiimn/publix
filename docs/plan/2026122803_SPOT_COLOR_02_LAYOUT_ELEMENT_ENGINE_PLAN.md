@@ -1166,3 +1166,42 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec vitest run color-resolver.test.ts color-references.test.ts book-sync.test.ts -t "P50 matrix|P49"`: **PASS (3/3 files, 13/13 tests)**
   * `packages/layout-element/dist/`: **미변경(미빌드 확인)**.
   * 수정 파일: 총 11개 (`423 insertions(+), 87 deletions(-)`), 커밋/푸시 미수행.
+
+---
+
+## Patch 51 검증/패치 로그 — 3단계 전수조사 확정 32건 근본 해소 + 공개 함수 공통 계약 테스트 행렬 (2026-12-31)
+
+* **기준**: 메인 `ee10af8f` / 서브모듈 `packages/layout-element` `06f08ed` (`dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P51-01` ~ `WU-P51-20`)**:
+  * **Group A (색상 엔진 · 잉크 별칭 · 레지스트리)**:
+    * `WU-P51-01` (`P1A-02` High): `color-resolver.ts` `_resolveProcessSpec`에 `suppressAutoOverprint = false` 추가; 오류 폴백 K100 4경로(순환·미등록·Tint 부모 누락·무효 `spotName`)에 `true` 전달해 자동 오버프린트 오발동 차단(명시 `options.overprint` 및 정상 `[Black]` 유지).
+    * `WU-P51-02` (`P1A-01` Medium, `P1A-03` Low): `_collectMergedMixedInkComponents`·`_resolveMixedInkPrintSpec` 진입부 raw `components.length > MAX_DEVICEN_CHANNELS(16)` 가드 추가(`'transparent'` / `{ kind: "none" }` 유지), `isSpot` `mixed-ink` 분기를 `@publix/core` `isSpotSwatch`와 1:1 fail-closed 정합(희소 배열·비객체·비유한 tint·중복 name/spotPlate·무효 process/spot 차단).
+    * `WU-P51-03` (`P2A-01` Medium, `P1A-09` Low): `rawEntry`에 `SYSTEM_SWATCH_NAMES` 격리 가드 추가, `color-registry.ts` `colorMap`에 `raw !== null && !Array.isArray(raw)` 가드 추가.
+    * `WU-P51-04` (`P1A-04` Low, `P1A-08` Low): `resolveEffectiveSpotName` export 공유(`ink-alias.ts` `spotName: null` 차단), `MAX_DEVICEN_CHANNELS`·`FORBIDDEN_ALIAS_TARGETS` `@/types` SSOT 재사용(`INVALID_ALIAS_TARGETS` 별칭 유지).
+    * `WU-P51-05` (`P1A-06` Low): `sanitizeSwatchForSerialization` `mixed-ink` 루프에 `normalizeSpotPlateKey` 중복 별색판 차단 추가. *(사용자 승인 후 `packages/core/src/lib/color-swatch.ts`·`color-swatch-graph.ts` SSOT 통합 및 1:1 패리티 검증 완료 — `2026122802` 로그 참조)*
+    * `WU-P51-06` (`P1A-07` Low, `P1A-10` Low): `resolveValidOverprintMode` 헬퍼로 5개 `defaultOverprintMode` 방출 지점 `0 | 1` 정규화 통일, `_resolveSpotBaseAndTint` stale JSDoc 정정.
+  * **Group B (참조 DAG · Book Sync · 문서 정규화)**:
+    * `WU-P51-07` (`P2A-02` High): `cleanupTintsAfterReplacement`가 `Set<string>` 삭제 키 반환, `expandTintDependents`로 Tint 경유 전이 의존 Mixed Ink까지 `affectedMixed`에 포함(`replace`/`merge` 모두 적용).
+    * `WU-P51-08` (`P1C-04` Medium): `planMixedInkGroups`에서 신규 유입 후 Loop 2에서 drop되는 무효 그룹의 `eventByKey.delete(key)`로 영구 팬텀 `added` 드리프트 제거.
+    * `WU-P51-09` (`P2A-05` Medium, `P2A-06` Medium): `planColors` `demotedSpotKeys`에 `spot → tint/mixed-ink` 전환 포함, 퇴화 `MixedLocal` 삭제 시 `deletedMixedKeys` 반환 및 `remapDocumentColorNamesInPlace`로 `SYSTEM_SWATCH_BLACK` 치환해 dangling reference 제거.
+    * `WU-P51-10` (`P1C-05` Low, `P2A-04` Low): `normalizeDocumentData` `tableStories` 배열 검증을 `cleanDocumentColorDefaults` 이전으로 이동, `pages` `null`/비객체 필터링 및 `clean*`·`visitDocumentColorSlots` 배열/`null` 가드 추가.
+    * `WU-P51-11` (`P2A-07` Low, `P2A-09` Low): `renameColorInDocumentData` 후 `mixedInkGroups[].inks` 동일 색판 중복 제거, `stripForbiddenColorKeys` 추출로 `rename`/`replace`/`merge` `from === to` 조기 반환 대칭화.
+  * **Group C (렌더링 · 7계층 상속 · 편집 · 선 기하학)**:
+    * `WU-P51-12` (`P1B-01` Medium, `P1B-02` Medium): `text-color-inheritance.ts` `resolveInheritedSlotPaint` SSOT 추출 및 `paragraph-canvas.ts`(3곳)·`note-band-dom.ts`(2곳) 통합(빈 `colorName` + 명시 `tint` 보존).
+    * `WU-P51-13` (`P1B-03` Medium, `P1B-08` Low): `canvas.element.ts` `_paintCharGlyph`/`_paintChar` 빈 이름 `SYSTEM_SWATCH_BLACK`+`tint` 위임, `utils/css-color.ts` `resolveCssColorName("", tint)` `ColorRegistry` 경유(미초기화 시 `#000000` 폴백).
+    * `WU-P51-14` (`P1B-09` Medium): `note-text-controller.ts` IME `insertionColor`에 각주 선언 스타일 및 호스트 프레임 상속 스타일 전달.
+    * `WU-P51-15` (`P1C-01` Medium, `P1C-02` Medium): `edit-manager.ts` 비포커스 `extractStyleOverrideForRedefine('paragraph')` 및 `text-edit-controller.ts` `_clearParagraphStyleOverrides` 비선택 블록에 `mergeCoupledTextColorLayer` 적용.
+    * `WU-P51-16` (`P2B-03` Medium): `line-geometry.ts` `resolveLineStyle`/`normalizeLineStyle`에 `tint.ts` SSOT(`clampTintPercent`/`normalizeOptionalTint`) 적용 및 `line-geometry.test.ts` `E-05` 비유한 기대값 `0` 교정.
+    * `WU-P51-17` (`P1B-04`, `P1B-05`, `P1B-06`, `P1B-07`, `P1B-10`, `P2B-06` Low 6건): `css-color.ts`에 `isVisibleColorOverprint`/`isTextFillOverprintActive` 공용 가드 추가 후 7개 DOM 표면(`column`, `text-frame`, `table`, `frame`, `td`, `image`, `note-band-dom`) 횡적 적용 및 `[None]` 투명 요소/대각선/보더/구분선 생성 생략, 유효 선 SVG 프리미티브 `data-overprint` 부여.
+  * **Group D (공개 함수 공통 계약 테스트 행렬 · 교차 패리티)**:
+    * `WU-P51-18`: `packages/layout-element/src/engine/public-contract-matrix.test.ts` 신설(M-01~M-08 8대 축, 32 tests).
+    * `WU-P51-19`: `packages/core/src/lib/cross-package-ssot-parity.test.ts` — `Mix17To16` `resolver.isSpot` 기대값 `false`(1:1 일치) 및 `Dup500` `getPrintColorSpec` 기대값 `{ kind: 'none' }`(raw >16 차단) 갱신.
+    * 기존 테스트 동기화: `book-sync.test.ts` `D-05`(신규 무효 그룹 팬텀 `added` 제거 → `0`건), `color-resolver.test.ts` `NullEntry`(`isSpot` fail-closed → `false`), `note-band-dom.test.ts`(`[None]` rule/deco 생략), `spot-color-dom.test.ts`(`diagonals`/`diagonalColor` 설정 및 `[None]` 가드).
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `pnpm --dir packages/layout-element exec vitest run` (8개 파일: `public-contract-matrix`, `line-geometry`, `long-doc-byte-identity`, `book-sync-drift`, `text-color-inheritance`, `note-band-dom`, `canvas.element`, `spot-color-dom`): **PASS (8/8 files, 89/89 tests)**
+  * `pnpm --dir packages/core exec vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (24/24 tests)**
+  * `book-sync.test.ts` (`D-05`), `color-resolver.test.ts` (`WU-P18-01`): **PASS**
+  * **기존(pre-existing) 구 기대값 불일치 (Patch 51 미변경 영역)**: `color-resolver.test.ts` 5건(`'#FFFFFF'` vs Patch 37 `'transparent'`), `book-sync.test.ts` 7건 / `color-references.test.ts` 1건(Patch 40/42/50 `aliasTo` 제거 및 빈 `inkManager` 정규화).
+  * `packages/layout-element/dist/`: **미변경(미빌드 확인)**. 커밋/푸시 미수행.
