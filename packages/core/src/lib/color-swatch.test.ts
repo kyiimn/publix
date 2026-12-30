@@ -976,4 +976,11 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
     expect(isValidIdentifierString('Pantone 185 C')).toBe(true);
     expect(isValidIdentifierString('별색 😀')).toBe(true);
   });
+
+  it('rejects out-of-range legacy CMYK values in isLegacyCmykColor (P45-T08)', () => {
+    expect(isLegacyCmykColor({ c: -1, m: 0, y: 0, k: 0 })).toBe(false);
+    expect(isLegacyCmykColor({ c: 256, m: 0, y: 0, k: 0 })).toBe(false);
+    expect(isLegacyCmykColor({ c: 0, m: 0, y: 0, k: -0.001 })).toBe(false);
+    expect(isLegacyCmykColor({ c: 0, m: 255, y: 0.5, k: -0 })).toBe(true);
+  });
 });

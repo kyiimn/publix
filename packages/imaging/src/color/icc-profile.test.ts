@@ -52,6 +52,7 @@ const buildSyntheticIcc = (options: {
   const defaultTagLength = (sig: string, typeSig: string): number => {
     if (typeSig === 'XYZ ') return 20;
     if (typeSig === 'desc') return 16;
+    if (typeSig === 'curv') return 12;
     if (typeSig === 'mft1') {
       const inCh = sig.startsWith('B2A') ? pcsCh : dataCh;
       const outCh = sig.startsWith('B2A') ? dataCh : pcsCh;
@@ -361,7 +362,13 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       const off = dv.getUint32(128 + 4 + idx * 12 + 4, false);
       dv.setUint32(off + 8, 1, false);
       writeAscii(buf, off + 32, 'desc');
-      writeAscii(buf, off + 122, 'desc');
+      dv.setUint32(off + 40, 2, false);
+      buf[off + 44] = 0x41;
+      buf[off + 45] = 0x00;
+      writeAscii(buf, off + 124, 'desc');
+      dv.setUint32(off + 132, 2, false);
+      buf[off + 136] = 0x42;
+      buf[off + 137] = 0x00;
     };
     const linkProfile = buildSyntheticIcc({
       deviceClass: 'link',
@@ -370,7 +377,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -436,7 +443,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -450,7 +457,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B1', typeSig: 'mft1' },
       ],
     });
@@ -492,7 +499,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B0', typeSig: 'mft1', payloadLength: 32 },
       ],
     });
@@ -506,7 +513,7 @@ describe('inspectIccProfile — ICC 헤더·태그 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B0', typeSig: 'mft2', payloadLength: 48 },
       ],
     });
@@ -763,7 +770,7 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -772,7 +779,13 @@ describe('inspectIccProfile — 경계값 및 뷰 오프셋 검사', () => {
     const bpOff = bv.getUint32(128 + 4 + bpIdx * 12 + 4, false);
     bv.setUint32(bpOff + 8, 1, false);
     writeAscii(boundaryOk, bpOff + 32, 'desc');
-    writeAscii(boundaryOk, bpOff + 122, 'desc');
+    bv.setUint32(bpOff + 40, 2, false);
+    boundaryOk[bpOff + 44] = 0x41;
+    boundaryOk[bpOff + 45] = 0x00;
+    writeAscii(boundaryOk, bpOff + 124, 'desc');
+    bv.setUint32(bpOff + 132, 2, false);
+    boundaryOk[bpOff + 136] = 0x42;
+    boundaryOk[bpOff + 137] = 0x00;
     const view = new DataView(boundaryOk.buffer);
     const tagTableEnd = 128 + 4 + 4 * 12;
     expect(view.getUint32(132 + 4, false)).toBe(tagTableEnd);
@@ -1995,7 +2008,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text', payloadLength: 16 },
         { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 20 },
-        { sig: 'kTRC', typeSig: 'curv', payloadLength: 16 },
+        { sig: 'kTRC', typeSig: 'curv' },
       ],
     });
     const extraCount = 20_000;
@@ -2709,7 +2722,7 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
       tags: [
         { sig: 'desc', typeSig: 'desc' },
         { sig: 'cprt', typeSig: 'text' },
-        { sig: 'pseq', typeSig: 'pseq', payloadLength: 212 },
+        { sig: 'pseq', typeSig: 'pseq', payloadLength: 216 },
         { sig: 'A2B0', typeSig: 'mft1' },
       ],
     });
@@ -2717,8 +2730,14 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     const bsOff = bsDv.getUint32(128 + 4 + findTagRecordIndex(badScript, 'pseq') * 12 + 4, false);
     bsDv.setUint32(bsOff + 8, 1, false);
     writeAscii(badScript, bsOff + 32, 'desc');
-    badScript[bsOff + 32 + 12 + 8 + 2] = 68;
-    writeAscii(badScript, bsOff + 122, 'desc');
+    bsDv.setUint32(bsOff + 40, 2, false);
+    badScript[bsOff + 44] = 0x41;
+    badScript[bsOff + 45] = 0x00;
+    badScript[bsOff + 32 + 12 + 2 + 8 + 2] = 68;
+    writeAscii(badScript, bsOff + 124, 'desc');
+    bsDv.setUint32(bsOff + 132, 2, false);
+    badScript[bsOff + 136] = 0x42;
+    badScript[bsOff + 137] = 0x00;
     expect(() => inspectIccProfile(badScript)).toThrow(/scriptCount 68 exceeds maximum 67/);
 
     // ICC-A4: DeviceLink pseq count = 0 rejected; optional prtr pseq count = 0 accepted
@@ -2907,5 +2926,93 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     writeLocalMluc('cprt');
     dv.setUint32(descOff + 4, 0xdeadbeef, false);
     expect(() => inspectIccProfile(badMluc)).toThrow(/reserved bytes 4\.\.7 must be 0/);
+  });
+
+  it('enforces reserved zero bytes, desc/text NUL termination, curv/para trailing bytes, and hasIccTag overlap (P45-T12..T21)', () => {
+    // P45-T12: non-zero reserved bytes 4..7 on desc/text
+    const badDescRes = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const brDv = new DataView(badDescRes.buffer);
+    const brDescOff = brDv.getUint32(128 + 4 + findTagRecordIndex(badDescRes, 'desc') * 12 + 4, false);
+    brDv.setUint32(brDescOff + 4, 1, false);
+    expect(() => inspectIccProfile(badDescRes)).toThrow(/reserved bytes 4\.\.7 must be 0/);
+
+    // P45-T14 & P45-T16: missing NUL terminator on desc and text
+    const noNulDesc = new Uint8Array(badDescRes);
+    const ndDv = new DataView(noNulDesc.buffer);
+    ndDv.setUint32(brDescOff + 4, 0, false);
+    noNulDesc[brDescOff + 12] = 0x41; // 'A' without NUL
+    expect(() => inspectIccProfile(noNulDesc)).toThrow(/NUL-terminated/);
+
+    const noNulText = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 12 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const ntDv = new DataView(noNulText.buffer);
+    const cprtOff = ntDv.getUint32(128 + 4 + findTagRecordIndex(noNulText, 'cprt') * 12 + 4, false);
+    noNulText[cprtOff + 11] = 0x41;
+    expect(() => inspectIccProfile(noNulText)).toThrow(/NUL-terminated/);
+
+    // P45-T18: curv trailing garbage rejected
+    const badCurv = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv', payloadLength: 20 },
+      ],
+    });
+    const bcDv = new DataView(badCurv.buffer);
+    const ktrcOff = bcDv.getUint32(128 + 4 + findTagRecordIndex(badCurv, 'kTRC') * 12 + 4, false);
+    badCurv[ktrcOff + 19] = 0xee;
+    expect(() => inspectIccProfile(badCurv)).toThrow(/unexpected trailing bytes/);
+
+    // P45-T20 & P45-T21: hasIccTag rejects partial overlap, allows identical sharing
+    const shareOk = buildSyntheticIcc({
+      versionMajor: 2,
+      deviceClass: 'mntr',
+      colorSpace: 'RGB ',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc' },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'rTRC', typeSig: 'curv' },
+        { sig: 'gTRC', typeSig: 'curv' },
+      ],
+    });
+    const soDv = new DataView(shareOk.buffer);
+    const rTrcIdx = findTagRecordIndex(shareOk, 'rTRC');
+    const gTrcIdx = findTagRecordIndex(shareOk, 'gTRC');
+    const rTrcOff = soDv.getUint32(128 + 4 + rTrcIdx * 12 + 4, false);
+    soDv.setUint32(128 + 4 + gTrcIdx * 12 + 4, rTrcOff, false);
+    soDv.setUint32(128 + 4 + gTrcIdx * 12 + 8, 12, false);
+    expect(hasIccTag(shareOk, 'rTRC')).toBe(true);
+
+    const partialOverlap = new Uint8Array(shareOk);
+    const poDv = new DataView(partialOverlap.buffer);
+    const wtptIdx = findTagRecordIndex(partialOverlap, 'wtpt');
+    const wtptOff = poDv.getUint32(128 + 4 + wtptIdx * 12 + 4, false);
+    poDv.setUint32(128 + 4 + rTrcIdx * 12 + 4, wtptOff + 4, false);
+    expect(hasIccTag(partialOverlap, 'rTRC')).toBe(false);
   });
 });

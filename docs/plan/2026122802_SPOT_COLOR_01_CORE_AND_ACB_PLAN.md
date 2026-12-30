@@ -1597,3 +1597,19 @@ pnpm --dir packages/pdf-renderer test
   * `WU-P44-06` (`CORE-LE-03`, `CORE-LE-04`, Low): `color-resolver.ts` — `init(colorSet)` 비-plain 객체 `{}` 폴백, `_resolveBaseRgb` 무효 Lab 별색(`All` 등) K100/`cmyk` 폴백 통일.
   * `WU-P44-07` (`ACB-01`, `ACB-02`, Low): `packages/imaging/src/acb/acb-writer.ts` — `encodeColorCode`·`serializeAcb` 프로퍼티 단일 스냅샷 및 pass 1 `encodeEntryChannels` 사전 인코딩으로 TOCTOU 제거.
   * `WU-P44-08`: `icc-profile.test.ts`, `icc-transform.test.ts`, `acb-writer.test.ts`, `color-resolver.test.ts`, `cross-package-ssot-parity.test.ts` 회귀 테스트 추가 및 합성 ICC 픽스처(`icc-profile.test.ts`, `icc-fixture.ts`) `desc`/`mft1` 규격 정합.
+
+---
+
+## Patch 45 검증/패치 로그 — 금지/비문자열 키 가드, `getSwatch` 안전 클론, 16채널 `isSpot`, ACB TOCTOU, ICC 예약/NUL/후행/중첩 가드 (2026-12-30)
+
+* **기준**: 메인 `9410cd19` / 서브모듈 `packages/layout-element` `a456861`
+* **작업 단위 (`WU-P45-01` ~ `WU-P45-09`, 확정 결함 13건: High 1 · Medium 5 · Low 7)**
+  * `WU-P45-01` (`CORE-LE-01`, `CORE-LE-04`, High/Low): `packages/layout-element/src/engine/color-resolver.ts` — `_resolveEntry`·`has`·`rawEntry`에 `typeof name !== 'string'` 및 `FORBIDDEN_SWATCH_KEYS` 가드 일원화.
+  * `WU-P45-02` (`CORE-LE-02`, Medium): `color-resolver.ts` — `_snapshotNormalizedSwatch`로 `getSwatch` 중첩 필드 안전 클론(`components`/`cmyk`/`lab`/`bookRef` 비정상 값 `{}` 오염·`TypeError` 방지).
+  * `WU-P45-03` (`CORE-LE-03`, Medium): `color-resolver.ts` `isSpot` 및 `packages/core/src/lib/color-swatch-graph.ts` `isSpotEntry` — 병합 고유 채널 수 기준 `MAX_DEVICEN_CHANNELS(16)` 상한 1:1 SSOT 정합.
+  * `WU-P45-04` (`CORE-LE-05`, Low): `color-resolver.ts` — `_resolveMixedInkPrintSpec` O(N) `Map` 전환 및 `_resolveEntry` 단일 스냅샷 캐싱.
+  * `WU-P45-05` (`CORE-01`, Low): `packages/core/src/lib/color-swatch.ts` 및 `color-resolver.ts` — `isLegacyCmykColor`에 기존 `isValidCmykByte`(`0..255`) 범위 검증 적용.
+  * `WU-P45-06` (`ACB-01`~`03`, Medium/Low): `packages/imaging/src/acb/acb-writer.ts` — Pass 1 `i < colorCount` 고정, `raw*` 4필드 단일 읽기(`readOptionalRawString`), `resolveEntryName` `isSpacer` 단일 읽기.
+  * `WU-P45-07` (`ICC-01`, `ICC-02`, Medium): `packages/imaging/src/color/icc-profile.ts` — 전 태그 `4..7 === 0` 및 `para`/`mft1`/`mft2`/`mAB `/`mBA `/CLUT 예약 바이트 검증, 최상위/내장 `desc` 및 `text`(`cprt`, 최소 9B) NUL 종단 검증, `pseq` 내장 `desc` `asciiCount >= 1` 검증.
+  * `WU-P45-08` (`ICC-03`, `ICC-04`, Low): `icc-profile.ts` — 최상위 `curv`/`para` 후행 가비지 거부(4B 미만 제로 패딩만 허용), `hasIccTag` 부분 중첩 거부(동일 `(offset, length)` 공유 허용).
+  * `WU-P45-09`: `color-swatch.test.ts`, `cross-package-ssot-parity.test.ts`, `color-resolver.test.ts`, `acb-writer.test.ts`, `icc-profile.test.ts` 회귀 테스트 추가 및 합성 v2 `pseq`(216B)/`curv`(12B) 픽스처 정합.

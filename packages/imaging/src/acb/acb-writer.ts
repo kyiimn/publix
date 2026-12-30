@@ -277,13 +277,14 @@ const resolveLocalizedWriteText = (display: string, raw: string | undefined): st
  */
 const resolveEntryName = (entry: { name: unknown; isSpacer?: boolean }): string => {
   const name = assertStringField(entry.name, 'entry.name');
-  if (entry.isSpacer === true && name.length > 0) {
+  const isSpacer = entry.isSpacer;
+  if (isSpacer === true && name.length > 0) {
     throw new AcbError(
       'INVALID_BOOK_FIELD',
       `Spacer entry must have an empty name (got "${name}")`,
     );
   }
-  if (entry.isSpacer !== true && name.length === 0) {
+  if (isSpacer !== true && name.length === 0) {
     throw new AcbError(
       'INVALID_BOOK_FIELD',
       'Non-spacer entry must have a non-empty name (set isSpacer: true for spacer entries)',
@@ -503,23 +504,20 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
     throw new AcbError('INVALID_BOOK_FIELD', 'isSpot must be a boolean when specified');
   }
 
+  const readOptionalRawString = (value: unknown, field: string): string | undefined =>
+    value === undefined ? undefined : assertStringField(value, field);
+
   const title = assertStringField(book.title, 'title');
-  const rawTitle =
-    book.rawTitle === undefined ? undefined : assertStringField(book.rawTitle, 'rawTitle');
+  const rawTitle = readOptionalRawString(book.rawTitle, 'rawTitle');
   const titleText = resolveLocalizedWriteText(title, rawTitle);
   const prefix = assertStringField(book.prefix, 'prefix');
-  const rawPrefix =
-    book.rawPrefix === undefined ? undefined : assertStringField(book.rawPrefix, 'rawPrefix');
+  const rawPrefix = readOptionalRawString(book.rawPrefix, 'rawPrefix');
   const prefixText = resolveLocalizedWriteText(prefix, rawPrefix);
   const suffix = assertStringField(book.suffix, 'suffix');
-  const rawSuffix =
-    book.rawSuffix === undefined ? undefined : assertStringField(book.rawSuffix, 'rawSuffix');
+  const rawSuffix = readOptionalRawString(book.rawSuffix, 'rawSuffix');
   const suffixText = resolveLocalizedWriteText(suffix, rawSuffix);
   const description = assertStringField(book.description, 'description');
-  const rawDescription =
-    book.rawDescription === undefined
-      ? undefined
-      : assertStringField(book.rawDescription, 'rawDescription');
+  const rawDescription = readOptionalRawString(book.rawDescription, 'rawDescription');
   const descriptionText = resolveLocalizedWriteText(description, rawDescription);
 
   const channelByteCount =
@@ -543,7 +541,7 @@ export const serializeAcb = (book: AcbColorBook, options?: SerializeAcbOptions):
     );
   }
   const preparedEntries: Array<{ name: string; codeBytes: Uint8Array; channelBytes: Uint8Array }> = [];
-  for (let i = 0; i < entries.length; i++) {
+  for (let i = 0; i < colorCount; i++) {
     if (!(i in entries)) {
       throw new AcbError('INVALID_BOOK_FIELD', `entries[${i}] must be a defined color entry object`);
     }

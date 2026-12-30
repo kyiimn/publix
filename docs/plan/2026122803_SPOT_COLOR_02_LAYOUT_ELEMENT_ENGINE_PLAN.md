@@ -1058,3 +1058,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P44-05` (`CORE-LE-02`, Medium): `src/engine/color-resolver.ts` — `getSwatch()` 반환 깊은 복제로 `_normalizedCache` 오염 차단.
   * `WU-P44-06` (`CORE-LE-03`, `CORE-LE-04`, Low): `init(colorSet)` 비-plain 객체 `{}` 폴백 및 `_resolveBaseRgb` 무효 Lab 별색 K100/`cmyk` 폴백 통일.
 * **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`cross-package-ssot-parity.test.ts`) **22/22 PASS**.
+
+---
+
+## Patch 45 검증/패치 로그 — `ColorResolver` 금지/비문자열 키 가드, 안전 클론, 16채널 `isSpot`, O(N) 병합, 레거시 CMYK 범위 (2026-12-30)
+
+* **기준**: 서브모듈 `packages/layout-element` `a456861`
+* **수정 내용**:
+  * `WU-P45-01` (`CORE-LE-01`, `CORE-LE-04`): `src/engine/color-resolver.ts` `_resolveEntry`·`has`·`rawEntry`에 `typeof name !== "string"` 및 `FORBIDDEN_SWATCH_KEYS` 가드 일원화.
+  * `WU-P45-02` (`CORE-LE-02`): `_snapshotNormalizedSwatch` 안전 클론 도입(`getSwatch` 오염·크래시 차단).
+  * `WU-P45-03` (`CORE-LE-03`): `isSpot`에서 `_collectMergedMixedInkComponents` 재사용으로 16채널 상한 정합.
+  * `WU-P45-04` (`CORE-LE-05`): `_resolveMixedInkPrintSpec` O(N) `Map` 전환 및 `_resolveEntry` 단일 스냅샷 캐싱.
+  * `WU-P45-05` (`CORE-01`): `isLegacyCmykColor`에 `isValidCmykByte`(`0..255`) 적용.
+* **검증 결과**: `packages/layout-element` `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`cross-package-ssot-parity.test.ts`) **23/23 PASS**.

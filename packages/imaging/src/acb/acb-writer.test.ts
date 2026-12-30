@@ -884,4 +884,76 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
     expect(rawCodeReads).toBe(1);
     expect(parseAcb(out).entries[0]?.code).toBe('R1');
   });
+
+  it('locks Pass 1 to colorCount and reads raw* and isSpacer once (P45-T09..T11)', () => {
+    // P45-T09: entries.push inside getter does not desync header colorCount
+    const pushingEntries: AcbRgbColorBook['entries'] = [];
+    const pushingEntry: Record<string, unknown> = {
+      code: 'P1',
+      channels: { r: 10, g: 20, b: 30 },
+    };
+    let pushed = false;
+    Object.defineProperty(pushingEntry, 'name', {
+      enumerable: true,
+      get() {
+        if (!pushed) {
+          pushed = true;
+          pushingEntries.push({ name: 'Extra', code: 'E1', channels: { r: 1, g: 2, b: 3 } });
+        }
+        return 'First';
+      },
+    });
+    pushingEntries.push(pushingEntry as unknown as AcbRgbColorBook['entries'][number]);
+    const pushedBytes = serializeAcb({
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: pushingEntries,
+    });
+    expect(parseAcb(pushedBytes).entries).toHaveLength(1);
+
+    // P45-T10: raw* fields read exactly once each
+    const rawReads = { rawTitle: 0, rawPrefix: 0, rawSuffix: 0, rawDescription: 0 };
+    const bookWithRawGetters: Record<string, unknown> = {
+      ...baseMeta,
+      colorSpace: 'RGB',
+      isSpot: true,
+      entries: [{ name: 'Red', code: 'R1', channels: { r: 255, g: 0, b: 0 } }],
+    };
+    for (const key of Object.keys(rawReads) as Array<keyof typeof rawReads>) {
+      Object.defineProperty(bookWithRawGetters, key, {
+        enumerable: true,
+        get() {
+          rawReads[key] += 1;
+          return undefined;
+        },
+      });
+    }
+    serializeAcb(bookWithRawGetters as unknown as AcbRgbColorBook);
+    expect(rawReads).toEqual({ rawTitle: 1, rawPrefix: 1, rawSuffix: 1, rawDescription: 1 });
+
+    // P45-T11: entry.isSpacer read exactly once
+    let isSpacerReads = 0;
+    const spacerEntry: Record<string, unknown> = {
+      name: '',
+      code: '',
+      channels: { r: 0, g: 0, b: 0 },
+    };
+    Object.defineProperty(spacerEntry, 'isSpacer', {
+      enumerable: true,
+      get() {
+        isSpacerReads += 1;
+        return isSpacerReads === 1 ? true : false;
+      },
+    });
+    expect(() =>
+      serializeAcb({
+        ...baseMeta,
+        colorSpace: 'RGB',
+        isSpot: true,
+        entries: [spacerEntry as unknown as AcbRgbColorBook['entries'][number]],
+      }),
+    ).not.toThrow();
+    expect(isSpacerReads).toBe(1);
+  });
 });

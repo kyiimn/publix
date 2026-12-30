@@ -83,7 +83,7 @@ const ICC_TAG_RECORD_SIZE = 12;
 const ICC_TAG_OFFSET_FIELD_OFFSET = 4;
 const ICC_TAG_LENGTH_FIELD_OFFSET = 8;
 const ICC_DESC_MIN_BYTES = 12;
-const ICC_CPRT_TEXT_MIN_BYTES = 8;
+const ICC_CPRT_TEXT_MIN_BYTES = 9;
 const ICC_MLUC_MIN_BYTES = 16;
 const ICC_XYZ_MIN_BYTES = 20;
 const ICC_TRC_MIN_BYTES = 12;
@@ -123,6 +123,11 @@ const validateCurveElementBytes = (
     throw new Error(`${contextLabel} curve element is truncated (${remaining} < ${ICC_TRC_MIN_BYTES} bytes)`);
   }
   const curveSig = readSignature(bytes, absOffset);
+  if (view.getUint32(absOffset + 4, false) !== 0) {
+    throw new Error(
+      `${contextLabel} (${curveSig}) reserved bytes 4..7 must be 0 (ISO 15076-1 §10.1)`,
+    );
+  }
   if (curveSig === 'curv') {
     const count = view.getUint32(absOffset + 8, false);
     const minPayload = 12 + count * 2;
@@ -134,6 +139,11 @@ const validateCurveElementBytes = (
   if (curveSig === 'para') {
     if (remaining < ICC_PARA_MIN_BYTES) {
       throw new Error(`${contextLabel} (para) is truncated (${remaining} < ${ICC_PARA_MIN_BYTES} bytes)`);
+    }
+    if (view.getUint16(absOffset + 10, false) !== 0) {
+      throw new Error(
+        `${contextLabel} (para) reserved bytes 10..11 must be 0 (ISO 15076-1 §10.15)`,
+      );
     }
     const functionType = view.getUint16(absOffset + 8, false);
     const paramCount = PARA_PARAM_COUNTS[functionType];
@@ -593,10 +603,20 @@ export const inspectIccProfile = (
     if (tag.length < typeMinBytes) {
       throw new Error(`ICC profile tag ${tagName} (${typeSig}) is truncated (${tag.length} < ${typeMinBytes} bytes)`);
     }
+    if (view.getUint32(tag.offset + 4, false) !== 0) {
+      throw new Error(
+        `ICC profile tag ${tagName} (${typeSig}) reserved bytes 4..7 must be 0 (ISO 15076-1 §10.1)`,
+      );
+    }
     if (typeSig === 'mAB ' || typeSig === 'mBA ') {
       const isA2B = typeSig === 'mAB ';
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;
+      if (view.getUint16(tag.offset + 10, false) !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (${typeSig}) reserved bytes 10..11 must be 0 (ISO 15076-1 §10.10/§10.11)`,
+        );
+      }
       if (inCh < 1 || inCh > 16 || outCh < 1 || outCh > 16) {
         throw new Error(
           `ICC profile tag ${tagName} (${typeSig}) invalid channel count (${inCh} -> ${outCh})`,
@@ -696,6 +716,15 @@ export const inspectIccProfile = (
               `ICC profile tag ${tagName} (${typeSig}) clut precision ${precision} is invalid (expected 1 or 2)`,
             );
           }
+          if (
+            (bytes[tag.offset + sub.offset + 17] ?? 0) !== 0 ||
+            (bytes[tag.offset + sub.offset + 18] ?? 0) !== 0 ||
+            (bytes[tag.offset + sub.offset + 19] ?? 0) !== 0
+          ) {
+            throw new Error(
+              `ICC profile tag ${tagName} (${typeSig}) clut reserved bytes 17..19 must be 0 (ISO 15076-1 §10.10/§10.11)`,
+            );
+          }
           let clutEntries = 1;
           for (let d = 0; d < inCh; d += 1) {
             const gp = bytes[tag.offset + sub.offset + d] ?? 0;
@@ -750,6 +779,11 @@ export const inspectIccProfile = (
           `ICC profile tag ${tagName} (desc) asciiCount (${asciiCount}) exceeds tag length ${tag.length}`,
         );
       }
+      if (bytes[tag.offset + unicodeOffset - 1] !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (desc) ASCII string must be NUL-terminated (ICC.1:2001-12 §6.5.17)`,
+        );
+      }
       const isZeroAlignmentPad = (startOffset: number): boolean => {
         const trailing = tag.length - startOffset;
         return (
@@ -793,6 +827,17 @@ export const inspectIccProfile = (
           }
         }
       }
+    } else if (typeSig === 'text') {
+      if (tag.length < ICC_CPRT_TEXT_MIN_BYTES) {
+        throw new Error(
+          `ICC profile tag ${tagName} (text) is truncated (${tag.length} < ${ICC_CPRT_TEXT_MIN_BYTES} bytes, ISO 15076-1 §10.20)`,
+        );
+      }
+      if (bytes[tag.offset + tag.length - 1] !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (text) ASCII string must be NUL-terminated (ISO 15076-1 §10.20)`,
+        );
+      }
     } else if (typeSig === 'ncl2') {
       const count = view.getUint32(tag.offset + 12, false);
       const numDeviceCoords = view.getUint32(tag.offset + 16, false);
@@ -814,6 +859,11 @@ export const inspectIccProfile = (
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;
       const gridPoints = bytes[tag.offset + 10] ?? 0;
+      if ((bytes[tag.offset + 11] ?? 0) !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft1) reserved byte 11 must be 0 (ISO 15076-1 §10.9)`,
+        );
+      }
       if (inCh < 1 || outCh < 1 || gridPoints < 2) {
         throw new Error(
           `ICC profile tag ${tagName} (mft1) invalid channels/gridPoints (${inCh}, ${outCh}, ${gridPoints})`,
@@ -830,6 +880,11 @@ export const inspectIccProfile = (
       const inCh = bytes[tag.offset + 8] ?? 0;
       const outCh = bytes[tag.offset + 9] ?? 0;
       const gridPoints = bytes[tag.offset + 10] ?? 0;
+      if ((bytes[tag.offset + 11] ?? 0) !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (mft2) reserved byte 11 must be 0 (ISO 15076-1 §10.8)`,
+        );
+      }
       if (inCh < 1 || outCh < 1 || gridPoints < 2) {
         throw new Error(
           `ICC profile tag ${tagName} (mft2) invalid channels/gridPoints (${inCh}, ${outCh}, ${gridPoints})`,
@@ -850,13 +905,27 @@ export const inspectIccProfile = (
         );
       }
     } else if (typeSig === 'curv' || typeSig === 'para') {
-      validateCurveElementBytes(
+      const rawLen = validateCurveElementBytes(
         bytes,
         view,
         tag.offset,
         tag.offset + tag.length,
         `ICC profile tag ${tagName}`,
       );
+      if (tag.length > rawLen) {
+        const trailing = tag.length - rawLen;
+        const isZeroAlignPad =
+          trailing < 4 &&
+          tag.length % 4 === 0 &&
+          bytes
+            .subarray(tag.offset + rawLen, tag.offset + tag.length)
+            .every((b) => b === 0);
+        if (!isZeroAlignPad) {
+          throw new Error(
+            `ICC profile tag ${tagName} (${typeSig}) has ${trailing} unexpected trailing bytes (expected ${rawLen}, ISO 15076-1 §10.5/§10.15)`,
+          );
+        }
+      }
     } else if (typeSig === 'XYZ ') {
       if ((tag.length - 8) % 12 !== 0) {
         throw new Error(
@@ -970,10 +1039,25 @@ const validatePseqTag = (
     if (cursor + ICC_DESC_MIN_BYTES > end) {
       throw new Error(`ICC profile tag pseq ${label} (desc) is truncated`);
     }
+    if (view.getUint32(cursor + 4, false) !== 0) {
+      throw new Error(
+        `ICC profile tag pseq ${label} (desc) reserved bytes 4..7 must be 0 (ISO 15076-1 §10.1)`,
+      );
+    }
     const asciiCount = view.getUint32(cursor + 8, false);
+    if (asciiCount < 1) {
+      throw new Error(
+        `ICC profile tag pseq ${label} (desc) asciiCount (${asciiCount}) must be >= 1 including NUL terminator (ICC.1:2001-12 §6.5.17)`,
+      );
+    }
     const unicodeOffset = ICC_DESC_MIN_BYTES + asciiCount;
     if (!Number.isSafeInteger(unicodeOffset) || cursor + unicodeOffset + 8 > end) {
       throw new Error(`ICC profile tag pseq ${label} (desc) exceeds tag length`);
+    }
+    if (bytes[cursor + unicodeOffset - 1] !== 0) {
+      throw new Error(
+        `ICC profile tag pseq ${label} (desc) ASCII string must be NUL-terminated (ICC.1:2001-12 §6.5.17)`,
+      );
     }
     const unicodeCount = view.getUint32(cursor + unicodeOffset + 4, false);
     const scriptOffset = unicodeOffset + 8 + unicodeCount * 2;
@@ -1189,26 +1273,38 @@ export const hasIccTag = (profile: Uint8Array, tag: string): boolean => {
   const tagTableEnd = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + tagCount * ICC_TAG_RECORD_SIZE;
   if (tagCount === 0 || tagTableEnd > declaredSize) return false;
   const seen = new Set<string>();
-  let matchedValid = false;
+  const allBounds: Array<{ signature: string; offset: number; length: number; valid: boolean }> = [];
+  let targetRecord: { offset: number; length: number } | undefined;
   for (let i = 0; i < tagCount; i++) {
     const recordOffset = ICC_TAG_TABLE_OFFSET + ICC_TAG_COUNT_BYTES + i * ICC_TAG_RECORD_SIZE;
     const signature = readSignature(profile, recordOffset);
     if (seen.has(signature)) return false;
     seen.add(signature);
-    if (signature !== tag) continue;
     const offset = view.getUint32(recordOffset + ICC_TAG_OFFSET_FIELD_OFFSET, false);
     const length = view.getUint32(recordOffset + ICC_TAG_LENGTH_FIELD_OFFSET, false);
-    if (
-      offset % ICC_TAG_ALIGNMENT_BYTES !== 0 ||
-      offset < tagTableEnd ||
-      length === 0 ||
-      offset + length > declaredSize
-    ) {
+    const valid =
+      offset % ICC_TAG_ALIGNMENT_BYTES === 0 &&
+      offset >= tagTableEnd &&
+      length > 0 &&
+      offset + length <= declaredSize;
+    allBounds.push({ signature, offset, length, valid });
+    if (signature === tag) {
+      if (!valid) return false;
+      targetRecord = { offset, length };
+    }
+  }
+  if (targetRecord === undefined) return false;
+  const targetEnd = targetRecord.offset + targetRecord.length;
+  for (const other of allBounds) {
+    if (other.signature === tag || !other.valid) continue;
+    const otherEnd = other.offset + other.length;
+    const overlaps = other.offset < targetEnd && targetRecord.offset < otherEnd;
+    const identicalShare = other.offset === targetRecord.offset && other.length === targetRecord.length;
+    if (overlaps && !identicalShare) {
       return false;
     }
-    matchedValid = true;
   }
-  return matchedValid;
+  return true;
 };
 
 /**

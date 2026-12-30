@@ -488,10 +488,10 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
   }
   const candidate = entry as Partial<CMYKColor>;
   return (
-    typeof candidate.c === 'number' && Number.isFinite(candidate.c) &&
-    typeof candidate.m === 'number' && Number.isFinite(candidate.m) &&
-    typeof candidate.y === 'number' && Number.isFinite(candidate.y) &&
-    typeof candidate.k === 'number' && Number.isFinite(candidate.k)
+    isValidCmykByte(candidate.c) &&
+    isValidCmykByte(candidate.m) &&
+    isValidCmykByte(candidate.y) &&
+    isValidCmykByte(candidate.k)
   );
 };
 

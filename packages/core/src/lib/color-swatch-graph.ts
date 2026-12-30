@@ -1455,15 +1455,35 @@ const isSpotEntry = (
     }
     case 'mixed-ink': {
       const mixedEntry = entry as unknown as MixedInkColorSwatch;
+      if (!Array.isArray(mixedEntry.components)) {
+        return false;
+      }
+      const uniqueColorantKeys = new Set<string>();
+      let hasSpot = false;
+      for (const component of mixedEntry.components) {
+        if (!isPlainObjectRecord(component) || typeof component.name !== 'string') {
+          continue;
+        }
+        if (component.type === 'spot') {
+          if (!isValidMixedInkSpotComponent(set, component.name)) {
+            continue;
+          }
+          const target = getOwnSwatch(set, component.name) as BaseColorSwatch;
+          const effectiveSpotName =
+            target.spotName !== undefined ? target.spotName : component.name;
+          uniqueColorantKeys.add(`spot:${normalizeSpotPlateKey(effectiveSpotName)}`);
+          hasSpot = true;
+        } else if (
+          component.type === 'process' &&
+          PDF_PROCESS_COLORANT_NAMES.has(component.name)
+        ) {
+          uniqueColorantKeys.add(`process:${component.name}`);
+        }
+      }
       return (
-        Array.isArray(mixedEntry.components) &&
-        mixedEntry.components.some(
-          (component) =>
-            isPlainObjectRecord(component) &&
-            component.type === 'spot' &&
-            typeof component.name === 'string' &&
-            isValidMixedInkSpotComponent(set, component.name),
-        )
+        hasSpot &&
+        uniqueColorantKeys.size > 0 &&
+        uniqueColorantKeys.size <= MAX_DEVICEN_CHANNELS
       );
     }
     case 'tint': {

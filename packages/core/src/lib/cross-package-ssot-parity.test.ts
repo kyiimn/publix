@@ -1409,4 +1409,116 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       cmyk: { c: 0, m: 0, y: 0, k: 255 },
     });
   });
+
+  it('enforces forbidden/non-string key guards, safe getSwatch clone, 16-ch isSpot parity, single getter snapshot, and O(N) merge (Patch 45 / P45-T01..T08)', () => {
+    const resolver = new ColorResolver() as unknown as {
+      init(cs: unknown): void;
+      has(name: unknown): boolean;
+      keys(): string[];
+      rawEntry(name: unknown): unknown;
+      isSpot(name: unknown): boolean;
+      get(name: unknown): { c: number; m: number; y: number; k: number };
+      getCSSColor(name: unknown): string;
+      getPrintColorSpec(name: unknown): { kind: string; colorants?: unknown[] };
+      getSwatch(name: unknown): Record<string, unknown> | undefined;
+    };
+    const protoSet = JSON.parse(
+      '{"__proto__":{"kind":"base","colorType":"spot","colorModel":"cmyk","cmyk":{"c":0,"m":255,"y":0,"k":0},"spotName":"Evil"},"123":{"c":0,"m":255,"y":0,"k":0},"null":{"c":0,"m":255,"y":0,"k":0},"undefined":{"c":0,"m":255,"y":0,"k":0},"TintOfProto":{"kind":"tint","parentName":"__proto__","tint":50}}',
+    );
+    resolver.init(protoSet);
+    // P45-T01: forbidden key
+    expect(resolver.has('__proto__')).toBe(false);
+    expect(resolver.keys()).not.toContain('__proto__');
+    expect(resolver.rawEntry('__proto__')).toBeUndefined();
+    expect(resolver.isSpot('__proto__')).toBe(false);
+    expect(resolver.getSwatch('__proto__')).toBeUndefined();
+    expect(resolver.get('__proto__')).toEqual({ c: 0, m: 0, y: 0, k: 255 });
+    expect(resolver.isSpot('TintOfProto')).toBe(false);
+    // P45-T02: non-string keys
+    expect(resolver.has(123)).toBe(false);
+    expect(resolver.rawEntry(null)).toBeUndefined();
+    expect(resolver.getSwatch(null)).toBeUndefined();
+    expect(resolver.get(123)).toEqual({ c: 0, m: 0, y: 0, k: 255 });
+    expect(resolver.getCSSColor(undefined)).toBe('#000000');
+    expect(resolver.getPrintColorSpec(123).kind).toBe('process');
+
+    // P45-T03: corrupted nested fields in getSwatch do not throw or coerce to {}
+    resolver.init({
+      BadNullComps: { kind: 'mixed-ink', components: null },
+      BadStrComps: { kind: 'mixed-ink', components: 'bad' },
+      BadElemComps: { kind: 'mixed-ink', components: [null] },
+      BadBase: { kind: 'base', colorType: 'spot', colorModel: 'lab', cmyk: null, lab: 42, bookRef: null, spotName: 'SBad' },
+    });
+    expect(resolver.getSwatch('BadNullComps')?.components).toBeNull();
+    expect(resolver.getSwatch('BadStrComps')?.components).toBe('bad');
+    expect(resolver.getSwatch('BadElemComps')?.components).toEqual([null]);
+    const badBase = resolver.getSwatch('BadBase');
+    expect(badBase?.cmyk).toBeNull();
+    expect(badBase?.lab).toBe(42);
+    expect(badBase?.bookRef).toBeNull();
+
+    // P45-T04 & P45-T05: 16-channel isSpot / isSpotSwatch parity
+    const spots: Record<string, BaseColorSwatch> = {};
+    const makeComps = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ name: `S${i + 1}`, type: 'spot' as const, tint: 50 }));
+    for (let i = 1; i <= 17; i += 1) {
+      spots[`S${i}`] = makeSpot(`S${i}`);
+    }
+    const channelSet: CMYKColorSet = {
+      ...spots,
+      Mix16: { kind: 'mixed-ink', components: makeComps(16) },
+      Mix17: { kind: 'mixed-ink', components: makeComps(17) },
+      Mix17To16: {
+        kind: 'mixed-ink',
+        components: [...makeComps(16), { name: 'S1', type: 'spot', tint: 20 }],
+      },
+      Mix13Plus4: {
+        kind: 'mixed-ink',
+        components: [
+          ...makeComps(13),
+          { name: 'Cyan', type: 'process', tint: 10 },
+          { name: 'Magenta', type: 'process', tint: 10 },
+          { name: 'Yellow', type: 'process', tint: 10 },
+          { name: 'Black', type: 'process', tint: 10 },
+        ],
+      },
+    };
+    resolver.init(channelSet);
+    expect(isSpotSwatch('Mix16', channelSet)).toBe(true);
+    expect(resolver.isSpot('Mix16')).toBe(true);
+    expect(isSpotSwatch('Mix17', channelSet)).toBe(false);
+    expect(resolver.isSpot('Mix17')).toBe(false);
+    expect(isSpotSwatch('Mix17To16', channelSet)).toBe(true);
+    expect(resolver.isSpot('Mix17To16')).toBe(true);
+    expect(isSpotSwatch('Mix13Plus4', channelSet)).toBe(false);
+    expect(resolver.isSpot('Mix13Plus4')).toBe(false);
+
+    // P45-T06: getter snapshot evaluated once per cached swatch
+    let cmykReads = 0;
+    const getterSwatch: Record<string, unknown> = {
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+    };
+    Object.defineProperty(getterSwatch, 'cmyk', {
+      enumerable: true,
+      get() {
+        cmykReads += 1;
+        return { c: 10, m: 20, y: 30, k: 40 };
+      },
+    });
+    resolver.init({ GetterSwatch: getterSwatch });
+    resolver.get('GetterSwatch');
+    resolver.getCSSColor('GetterSwatch');
+    resolver.getPrintColorSpec('GetterSwatch');
+    resolver.getSwatch('GetterSwatch');
+    expect(cmykReads).toBe(1);
+
+    // P45-T07: 500 duplicate spot components merge into 1 colorant
+    const dup500 = Array.from({ length: 500 }, () => ({ name: 'S1', type: 'spot' as const, tint: 1 }));
+    resolver.init({ S1: makeSpot('S1'), Dup500: { kind: 'mixed-ink', components: dup500 } });
+    const dupSpec = resolver.getPrintColorSpec('Dup500');
+    expect(dupSpec.kind).toBe('devicen');
+    expect(dupSpec.colorants).toHaveLength(1);
+  });
 });
