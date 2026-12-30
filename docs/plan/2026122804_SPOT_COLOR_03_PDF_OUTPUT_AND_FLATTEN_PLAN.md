@@ -1484,3 +1484,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
   * `WU-P42-12` (`PDF-B2`, Medium): `packages/imaging/src/pdf/ellipse-path.ts` — `x, y, width, height` 유한성 가드 추가.
   * `WU-P42-13` (`PDF-B3`, Low): `packages/imaging/src/pdf/rounded-rect-path.ts` — 좌표/치수 유한성, 음수/비유한 반지름 클램핑 및 인접 변 비례 축소 가드 추가(두 경로 함수 모두 반영).
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `vitest run` **40/40 files (707 passed, 1 skipped, 0 failed) PASS**.
+
+---
+
+## Patch 51.1 연동 참고 로그 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
+* **연동 사항**: Phase 2 `packages/layout-element` Patch 51.1(`WU-P51.1-01`~`09`)에서 `rawEntry` 스냅샷 격리, `isSpot` own-enumerable 패리티, `planColors` 다단계 Mixed Ink 고정점 정리, `canvas` 아웃라인 빈 이름 독립 `tint` 해석 및 `frame`/`text-frame` `data-overprint` 가드를 해소하여 Phase 3 출력 소비 전 입력 계약 일관성을 유지함. 상세 내역 및 검증 결과는 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 51.1 로그 참조.

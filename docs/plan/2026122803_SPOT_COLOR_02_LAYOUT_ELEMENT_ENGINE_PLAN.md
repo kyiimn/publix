@@ -1205,3 +1205,26 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `book-sync.test.ts` (`D-05`), `color-resolver.test.ts` (`WU-P18-01`): **PASS**
   * **기존(pre-existing) 구 기대값 불일치 (Patch 51 미변경 영역)**: `color-resolver.test.ts` 5건(`'#FFFFFF'` vs Patch 37 `'transparent'`), `book-sync.test.ts` 7건 / `color-references.test.ts` 1건(Patch 40/42/50 `aliasTo` 제거 및 빈 `inkManager` 정규화).
   * `packages/layout-element/dist/`: **미변경(미빌드 확인)**. 커밋/푸시 미수행.
+
+---
+
+## Patch 51.1 검증/패치 로그 — 신규 회귀 1건 · 잔여 결함 7건 근본 해소 + 공개 함수 공통 계약 테스트 행렬 완성 (2026-12-31)
+
+* **기준**: 메인 `8ecda11f` / 서브모듈 `packages/layout-element` `3426374`
+* **수정 내용 (`WU-P51.1-01` ~ `WU-P51.1-09`)**:
+  * `WU-P51.1-01` (`R-01`, 신규 회귀 Medium): `src/engine/color-resolver.ts` `rawEntry` — `SYSTEM_SWATCH_NAMES` 해당 시 `_snapshotNormalizedSwatch(resolved)` 클론 반환으로 `_normalizedCache` 외부 변이 오염 원천 차단.
+  * `WU-P51.1-02` (`R-02`, Low): `src/engine/color-resolver.ts` — 모듈 상단 `readOwnEnumerableProp` 헬퍼 추가 및 `isSpot` `mixed-ink` 루프에 `Object.prototype.hasOwnProperty.call(entry.components, i)` + `readOwnEnumerableProp` 적용(`@publix/core` 1:1 패리티).
+  * `WU-P51.1-03` (`R-03`, Medium): `src/engine/book-sync.ts` `planMixedInkGroups` — 무효 그룹 drop 처리를 `recordDroppedGroup` 단일 헬퍼로 통합(`!Array.isArray(group.inks)` 팬텀 `added` 제거) 및 구조적 무변이 반환 정합.
+  * `WU-P51.1-04` (`R-04`, Medium): `src/engine/book-sync.ts` `planColors` — 고정점 `while (changed)` 루프(`invalidatedKeys`/`deletedMixedKeys`/`recordedUpdatedMixed`)로 확장하여 `MixedOuter → MixedLocal → SpotA` 다단계 전이 의존 및 `deletedMixedKeys` 참조 `tint` 일괄 삭제(`working.colors` 내 `{ name: "[Black]", type: "spot" }` 오염 차단).
+  * `WU-P51.1-05` (`R-05`, Medium): `src/edit/note-text-controller.ts` `insertionColor` — `host?.model?.inheritStyle ?? host?.inheritStyle ?? {}`로 표 각주(`LayoutTableElement`) 직접 `inheritStyle` 지원.
+  * `WU-P51.1-06` (`R-06`, Medium): `src/components/layout/text-frame.element.ts` — 호스트 `data-overprint` 판정에 미해석 `this._model?.textStyle?.color` 대신 해석된 `color` 전달.
+  * `WU-P51.1-07` (`R-07`, Medium): `src/components/layout/canvas.element.ts` — `resolveCanvasPaintCss` 공용 헬퍼 도입으로 `_paintCharGlyph`/`_paintChar` 채움·아웃라인 모두 빈 이름 시 `SYSTEM_SWATCH_BLACK`+개별 `tint` 독립 해석(채움 `cssColor` 재사용 제거).
+  * `WU-P51.1-08` (`R-08`, Low): `src/components/layout/frame.element.ts` — `hasVisibleBorder` 가드(`(this._borderStyle as string) !== 'none'` 및 4변 두께 중 1변 이상 `> 0`) 추가 후 `borderOverprint` 호스트 속성 판정.
+  * `WU-P51.1-09`: 테스트 행렬 보강 — `public-contract-matrix.test.ts`(M-02 `P51.1-T01`, M-03 `P51.1-T03`, M-05 `P51.1-T02`, M-06 `P51.1-T09` 심층 동결 7종, M-08 `P51.1-T04`), `spot-color-dom.test.ts`(`P51.1-T06`/`T07`/`T08`), `note-text-controller.test.ts`(`P51.1-T05`).
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `pnpm --dir packages/layout-element vitest run src/engine/public-contract-matrix.test.ts src/components/layout/spot-color-dom.test.ts src/edit/note-text-controller.test.ts src/engine/long-doc-byte-identity.test.ts`: **PASS** (`public-contract-matrix` 37/37, `spot-color-dom` 17/17, `note-text-controller` 87/87, `long-doc-byte-identity` 3/3)
+  * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25)
+  * **기존(pre-existing) 구 기대값 불일치 (Patch 51.1 미변경 영역)**: `color-resolver.test.ts` 5건(`'#FFFFFF'` vs Patch 37 `'transparent'`), `book-sync.test.ts` 7건(Patch 40/42/50 `aliasTo` 제거 및 빈 `inkManager` 정규화).
+  * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행(`AGENTS.md` 정책).
