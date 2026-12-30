@@ -1827,4 +1827,65 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     expect(() => reg.registerSeparation(null as never)).toThrow(RangeError);
     expect(() => reg.registerDeviceN(null as never)).toThrow(RangeError);
   });
+
+  it('prevents PDF/X-4 inkType:null cache collision and enforces plain-record colorants/alternates (P28-T10..T12)', async () => {
+    const validCmyk = { c: 0, m: 255, y: 0, k: 0 };
+    const doc = await PDFDocument.create();
+    const page = doc.addPage([100, 100]);
+    const reg = createPdfColorSpaceRegistry(page, { profile: 'pdfx4' });
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+
+    // P28-T10 / T11: inkType: undefined cached; null and bogus must miss cache and throw
+    const k1 = reg.registerDeviceN({
+      colorants: [{ name: 'SpotInk', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk } }],
+    });
+    const kSame = reg.registerDeviceN({
+      colorants: [{ name: 'SpotInk', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk }, inkType: undefined }],
+    });
+    expect(kSame).toBe(k1);
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{ name: 'SpotInk', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk }, inkType: null as unknown as 'normal' }],
+      }),
+    ).toThrow(Error);
+    expect(() =>
+      reg.registerDeviceN({
+        colorants: [{ name: 'SpotInk', type: 'spot', alternate: { model: 'cmyk', cmyk: validCmyk }, inkType: 'bogus' as unknown as 'normal' }],
+      }),
+    ).toThrow(Error);
+
+    // P28-T12: non-plain colorant / cmyk / lab rejected; Object.create(null) accepted
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [Object.assign(new Date(), { name: 'Cyan', type: 'process' }) as never],
+      }),
+    ).toThrow(/DeviceN colorant entry must be a non-null plain object/);
+    expect(() =>
+      factory.getDeviceNArray({
+        colorants: [Object.create({ name: 'Cyan', type: 'process' }) as never],
+      }),
+    ).toThrow(/DeviceN colorant entry must be a non-null plain object/);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'SpotProto',
+        alternate: { model: 'cmyk', cmyk: Object.create({ c: 0, m: 100, y: 0, k: 0 }) as never },
+      }),
+    ).toThrow(/CMYK alternate must be a non-null object/);
+    expect(() =>
+      factory.getSeparationRef({
+        spotName: 'SpotProtoLab',
+        alternate: { model: 'lab', lab: Object.create({ l: 50, a: 10, b: 20 }) as never },
+      }),
+    ).toThrow(/Lab alternate must be a non-null object/);
+
+    const nullProtoColorant = Object.assign(Object.create(null), {
+      name: 'SpotNullProto',
+      type: 'spot',
+      alternate: Object.assign(Object.create(null), {
+        model: 'cmyk',
+        cmyk: Object.assign(Object.create(null), { c: 0, m: 100, y: 0, k: 0 }),
+      }),
+    });
+    expect(() => factory.getDeviceNArray({ colorants: [nullProtoColorant] })).not.toThrow();
+  });
 });

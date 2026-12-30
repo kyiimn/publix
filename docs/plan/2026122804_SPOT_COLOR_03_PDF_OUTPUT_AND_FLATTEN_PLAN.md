@@ -1261,3 +1261,15 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (262/262 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 
+---
+
+## Patch 28 검증/패치 로그 — DeviceN 캐시 키·plain-record·BPC 검증 보강 (2026-12-30)
+
+* `WU-P28-06` (`F-03`): `spot-color-space.ts` — PDF/X-4 `deviceNSignature`에서 `c.inkType: null`과 `undefined` 캐시 충돌 해소 (`P28-T10`, `P28-T11`).
+* `WU-P28-07` (`F-09`): `spot-color-space.ts` — `validateAlternateCmyk`/`validateAlternateLab`/`isValidLabTuple`/`canonicalizeCmykTuple`/`canonicalizeAlternateTuple`/`deviceNSignature`/`getDeviceNArray`에 `isPlainRecord` 통일 적용 (`P28-T12`).
+* `WU-P28-08` (`F-08`): `icc-transform.ts` — `resolveBpcFlag(options, profilePath)` 런타임 불리언 검증(`INVALID_INPUT`) 추가 및 호출부 5곳 갱신 (`P28-T14`, `P28-T15`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일 **6/6 files (264/264 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+

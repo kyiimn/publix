@@ -309,6 +309,25 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
       expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
     }
+
+    // P28-T13: inherited/non-plain objects, empty mixed-ink, invalid comp.name parity
+    const p28Invalid: unknown[] = [
+      Object.create({ kind: 'tint', parentName: 'SpotA', tint: 50 }),
+      Object.assign(new Date(), { c: 0, m: 0, y: 0, k: 0 }),
+      { kind: 'mixed-ink', components: [] },
+      { kind: 'mixed-ink', components: [{ name: ' Cyan ', type: 'process', tint: 50 }] },
+      { kind: 'mixed-ink', components: [{ name: '__proto__', type: 'spot', tint: 50 }] },
+    ];
+    for (const input of p28Invalid) {
+      expect(() => sanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+      expect(() => layoutSanitizeSwatchForSerialization(input as BaseColorSwatch)).toThrow(RangeError);
+    }
+    const nullProtoLegacy = Object.assign(Object.create(null), { c: 0, m: 255, y: 0, k: 0 }) as BaseColorSwatch;
+    expect(isLegacyCmykColor(nullProtoLegacy)).toBe(true);
+    expect(layoutIsLegacyCmykColor(nullProtoLegacy)).toBe(true);
+    expect(sanitizeSwatchForSerialization(nullProtoLegacy)).toEqual(
+      layoutSanitizeSwatchForSerialization(nullProtoLegacy),
+    );
   });
 
   it('exports canonical PDF Name and process colorant SSOT constants (P24-T09 / P24.1-T06)', () => {

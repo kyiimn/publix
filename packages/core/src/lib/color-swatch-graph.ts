@@ -19,6 +19,7 @@ import {
   PDF_RESERVED_SPOT_NAMES,
   createDefaultSystemSwatches,
   isLegacyCmykColor,
+  isPlainObjectRecord,
   type BaseColorSwatch,
   type CMYKColorSet,
   type ColorSwatchEntry,
@@ -29,12 +30,6 @@ import {
 } from './color-swatch.js';
 
 export { FORBIDDEN_SWATCH_KEYS, MAX_PDF_NAME_BYTES, MAX_PDF_NAME_ENCODED_BYTES };
-
-const isPlainObjectRecord = (value: unknown): value is Record<string, unknown> => {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value);
-  return proto === Object.prototype || proto === null;
-};
 
 // Note (W2-L2): Remaining ISO 32000-1 Table 2 delimiters `( ) < > [ ] { } %` and
 // internal spaces are intentionally allowed here and escaped as `#XX` by
@@ -313,9 +308,11 @@ const matchesSystemSwatch = (entry: BaseColorSwatch, expected: BaseColorSwatch):
   if (entry.systemRole !== expected.systemRole) return false;
   if (entry.colorType !== expected.colorType) return false;
   if (entry.colorModel !== expected.colorModel) return false;
-  if ((entry.spotName ?? undefined) !== (expected.spotName ?? undefined)) return false;
-  if ((entry.description ?? undefined) !== (expected.description ?? undefined)) return false;
-  if ((entry.inkType ?? 'normal') !== (expected.inkType ?? 'normal')) return false;
+  if (entry.spotName !== expected.spotName) return false;
+  if (entry.description !== expected.description) return false;
+  const actualInkType = entry.inkType === undefined ? 'normal' : entry.inkType;
+  const expectedInkType = expected.inkType === undefined ? 'normal' : expected.inkType;
+  if (actualInkType !== expectedInkType) return false;
   if (entry.solidity !== expected.solidity || entry.linkedExternal !== expected.linkedExternal) {
     return false;
   }
@@ -819,19 +816,21 @@ const validateMixedInkSwatch = (
       );
     }
 
-    if (seenNames.has(name)) {
-      if (!duplicateNames.has(name)) {
-        duplicateNames.add(name);
-        pushIssue(
-          issues,
-          'duplicate-component',
-          swatchName,
-          `Mixed ink component "${name}" appears more than once`,
-          name,
-        );
+    if (name.length > 0) {
+      if (seenNames.has(name)) {
+        if (!duplicateNames.has(name)) {
+          duplicateNames.add(name);
+          pushIssue(
+            issues,
+            'duplicate-component',
+            swatchName,
+            `Mixed ink component "${name}" appears more than once`,
+            name,
+          );
+        }
+      } else {
+        seenNames.add(name);
       }
-    } else {
-      seenNames.add(name);
     }
 
     if (type === 'process') {
@@ -983,6 +982,16 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
       );
     }
 
+    if (!isPlainObjectRecord(entry)) {
+      pushIssue(
+        issues,
+        'invalid-swatch-entry',
+        swatchName,
+        'Swatch entry must be a non-null plain object',
+      );
+      continue;
+    }
+
     if (isLegacyCmykColor(entry)) {
       if (SYSTEM_SWATCH_SPEC_BY_NAME.has(swatchName)) {
         pushIssue(
@@ -1008,16 +1017,6 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           `Legacy CMYK swatch "${swatchName}" contains unexpected extra properties`,
         );
       }
-      continue;
-    }
-
-    if (!isPlainObjectRecord(entry)) {
-      pushIssue(
-        issues,
-        'invalid-swatch-entry',
-        swatchName,
-        'Swatch entry must be a non-null plain object',
-      );
       continue;
     }
 

@@ -580,4 +580,108 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       }),
     ).not.toThrow();
   });
+
+  it('rejects inherited/non-plain swatch objects, invalid mixed-ink component names, and out-of-range component counts (P28-T01..T04, T06, T07)', () => {
+    // P28-T01: prototype-inherited swatches rejected
+    expect(() =>
+      sanitizeSwatchForSerialization(
+        Object.create({ kind: 'tint', parentName: 'SpotA', tint: 50 }) as ColorSwatchEntry,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization(
+        Object.create({
+          kind: 'base',
+          colorType: 'spot',
+          colorModel: 'lab',
+          lab: { l: 999, a: 999, b: 999 },
+          solidity: 999,
+        }) as ColorSwatchEntry,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization(
+        Object.create({
+          kind: 'mixed-ink',
+          components: [{ name: 'Cyan', type: 'process', tint: 50 }],
+        }) as ColorSwatchEntry,
+      ),
+    ).toThrow(RangeError);
+
+    // P28-T02: non-plain top-level and nested objects rejected
+    expect(() =>
+      sanitizeSwatchForSerialization(
+        Object.assign(new Date(), { kind: 'tint', parentName: 'SpotA', tint: 50 }) as unknown as ColorSwatchEntry,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization(
+        Object.assign(new Map(), { c: 0, m: 0, y: 0, k: 0 }) as unknown as ColorSwatchEntry,
+      ),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [Object.assign(new Date(), { name: 'Cyan', type: 'process', tint: 50 }) as never],
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'lab',
+        lab: Object.create({ l: 50, a: 10, b: 20 }) as never,
+      }),
+    ).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: Object.create({ c: 0, m: 255, y: 0, k: 0 }) as never,
+      }),
+    ).toThrow(RangeError);
+
+    // P28-T03: Object.create(null) remains valid
+    const nullLegacy = Object.assign(Object.create(null), { c: 0, m: 255, y: 0, k: 0 }) as ColorSwatchEntry;
+    expect(sanitizeSwatchForSerialization(nullLegacy)).toEqual({ c: 0, m: 255, y: 0, k: 0 });
+    const nullTint = Object.assign(Object.create(null), { kind: 'tint', parentName: 'SpotA', tint: 40 }) as ColorSwatchEntry;
+    expect(sanitizeSwatchForSerialization(nullTint)).toEqual({ kind: 'tint', parentName: 'SpotA', tint: 40 });
+
+    // P28-T04: isLegacyCmykColor prototype checks
+    expect(isLegacyCmykColor(Object.assign(new Date(), { c: 0, m: 0, y: 0, k: 0 }) as unknown as ColorSwatchEntry)).toBe(false);
+    expect(isLegacyCmykColor(Object.create({ c: 0, m: 0, y: 0, k: 0 }) as unknown as ColorSwatchEntry)).toBe(false);
+    expect(isLegacyCmykColor(nullLegacy)).toBe(true);
+
+    // P28-T06: mixed-ink comp.name identifier validation
+    for (const badName of ['', '   ', ' Cyan ', '__proto__', 'constructor', 'prototype']) {
+      expect(() =>
+        sanitizeSwatchForSerialization({
+          kind: 'mixed-ink',
+          components: [{ name: badName, type: 'process', tint: 50 }],
+        }),
+      ).toThrow(RangeError);
+    }
+
+    // P28-T07: mixed-ink components length 1..16
+    expect(() => sanitizeSwatchForSerialization({ kind: 'mixed-ink', components: [] })).toThrow(RangeError);
+    const seventeen = Array.from({ length: 17 }, (_, i) => ({
+      name: `Spot${i}`,
+      type: 'spot' as const,
+      tint: 10,
+    }));
+    expect(() => sanitizeSwatchForSerialization({ kind: 'mixed-ink', components: seventeen })).toThrow(RangeError);
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: [{ name: 'Spot0', type: 'spot', tint: 50 }],
+      }),
+    ).not.toThrow();
+    expect(() =>
+      sanitizeSwatchForSerialization({
+        kind: 'mixed-ink',
+        components: seventeen.slice(0, 16),
+      }),
+    ).not.toThrow();
+  });
 });

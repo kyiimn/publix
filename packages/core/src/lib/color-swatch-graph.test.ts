@@ -1227,4 +1227,52 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     expect(issues.some((i) => i.code === 'duplicate-component')).toBe(false);
     expect(issues.some((i) => i.code === 'invalid-mixed-ink-group')).toBe(true);
   });
+
+  it('rejects non-plain legacy CMYK, skips empty duplicate-component false positives, and detects null system swatch mutation (P28-T05, T08, T09)', () => {
+    // P28-T05: Date / custom-prototype legacy CMYK reported as invalid-swatch-entry
+    const badSet = {
+      BadDate: Object.assign(new Date(), { c: 0, m: 0, y: 0, k: 0 }) as unknown as ColorSwatchEntry,
+      BadProto: Object.create({ c: 0, m: 0, y: 0, k: 0 }) as unknown as ColorSwatchEntry,
+    };
+    const badIssues = validateSwatchGraph(badSet);
+    expect(badIssues.find((i) => i.swatchName === 'BadDate')?.code).toBe('invalid-swatch-entry');
+    expect(badIssues.find((i) => i.swatchName === 'BadProto')?.code).toBe('invalid-swatch-entry');
+
+    // P28-T08: validateMixedInkSwatch does not report duplicate-component for empty/null names
+    const mixedIssues = validateSwatchGraph({
+      SpotA: makeSpotBase('SpotA'),
+      MixEmpty: {
+        kind: 'mixed-ink',
+        components: [
+          { name: '', type: 'spot', tint: 50 },
+          { name: null as unknown as string, type: 'process', tint: 50 },
+        ],
+      },
+    });
+    expect(mixedIssues.map((i) => i.code)).not.toContain('duplicate-component');
+    expect(mixedIssues.some((i) => i.code === 'invalid-mixed-component-ref')).toBe(true);
+
+    // P28-T09: null spotName / description / inkType on system swatches triggers system-swatch-mutation
+    const defaults = createDefaultSystemSwatches();
+    const mutatedBlack = {
+      ...defaults,
+      [SYSTEM_SWATCH_BLACK]: {
+        ...defaults[SYSTEM_SWATCH_BLACK]!,
+        spotName: null as unknown as string,
+        description: null as unknown as string,
+        inkType: null as unknown as 'normal',
+      },
+    };
+    expect(issueCodes(mutatedBlack)).toContain('system-swatch-mutation');
+
+    const mutatedReg = {
+      ...defaults,
+      [SYSTEM_SWATCH_REGISTRATION]: {
+        ...defaults[SYSTEM_SWATCH_REGISTRATION]!,
+        description: null as unknown as string,
+        inkType: null as unknown as 'normal',
+      },
+    };
+    expect(issueCodes(mutatedReg)).toContain('system-swatch-mutation');
+  });
 });

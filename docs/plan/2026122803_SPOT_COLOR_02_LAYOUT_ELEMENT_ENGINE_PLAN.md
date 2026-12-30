@@ -887,3 +887,11 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/color-resolver.ts`: `normalizeSpotColorantName`을 내부 UTF-8 127바이트 한도 + 단독 UTF-16 서로게이트 거부로 동기화; `sanitizeSwatchForSerialization`의 `tint.parentName`/`mixed-ink.groupId`/`base.spotName`에 `isValidIdentifierString` 검증 추가.
   * `src/engine/color-resolver.test.ts`: 한글 15/42/43자 및 단독/정상 서로게이트 경계값 테스트 갱신.
 * **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티 **9/9 PASS**.
+
+---
+
+## Patch 28 검증/패치 로그 — SSOT 패리티 동기화 (F-01, F-02, F-04, F-06, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `isPlainObjectRecord`(`Object.prototype || null`) 도입 및 `isLegacyCmykColor`/`sanitizeSwatchForSerialization`/`pickAllowedPlainObject`/`hasValidCmyk`/`mixed-ink` `comp` 적용; `mixed-ink` `components` 1–16 및 `comp.name` `isValidIdentifierString` 검증 동기화.
+* **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P28-T13` 포함) **9/9 PASS**.

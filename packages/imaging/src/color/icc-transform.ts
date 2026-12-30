@@ -244,14 +244,28 @@ const resolveIntent = (
 };
 
 /**
- * Resolves the ICC black-point compensation flag.
+ * Resolves and validates the ICC black-point compensation flag.
  *
- * @param options - Optional caller options
- * @returns True when BPC should be enabled, false when disabled
- * @throws This function does not throw
+ * @param options - Optional caller options.
+ * @param profilePath - ICC profile path used in error diagnostics.
+ * @returns `true` when BPC should be enabled (default), `false` when disabled.
+ * @throws {IccTransformError} `INVALID_INPUT` when `blackPointCompensation` is provided with a non-boolean value.
  */
-const resolveBpcFlag = (options?: IccTransformOptions): boolean =>
-  options?.blackPointCompensation ?? true;
+const resolveBpcFlag = (
+  options: IccTransformOptions | undefined,
+  profilePath: string,
+): boolean => {
+  if (options === undefined || options.blackPointCompensation === undefined) {
+    return true;
+  }
+  if (typeof options.blackPointCompensation !== 'boolean') {
+    throw new IccTransformError(
+      `Invalid blackPointCompensation option: expected boolean, got ${typeof options.blackPointCompensation} (${String(options.blackPointCompensation)})`,
+      { code: 'INVALID_INPUT', profilePath },
+    );
+  }
+  return options.blackPointCompensation;
+};
 
 /**
  * Formats the explicit ImageMagick BPC CLI argument for both enabled and disabled states.
@@ -1064,7 +1078,7 @@ export const transformLabToCmykWithIcc = async (
   }
   const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
-  const bpc = resolveBpcFlag(options);
+  const bpc = resolveBpcFlag(options, iccProfilePath);
 
   const results: CMYKColor[] = new Array<CMYKColor>(labs.length);
   const uniqueMisses: Array<{ key: string; lab: LabColor; indices: number[] }> = [];
@@ -1154,7 +1168,7 @@ export const transformCmykToLabWithIcc = async (
   }
   const profile = await loadCmykProfile(iccProfilePath);
   const { intent, magickIntent } = resolveIntent(options, iccProfilePath);
-  const bpc = resolveBpcFlag(options);
+  const bpc = resolveBpcFlag(options, iccProfilePath);
 
   const results: LabColor[] = new Array<LabColor>(cmyks.length);
   const uniqueMisses: Array<{ key: string; cmyk: CMYKColor; indices: number[] }> = [];
@@ -1431,7 +1445,7 @@ export const transformRgbPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
-  const useBpc = resolveBpcFlag(options);
+  const useBpc = resolveBpcFlag(options, iccProfilePath);
 
   let inputRgbProfile: Uint8Array;
   if (options?.sourceIccProfile !== undefined) {
@@ -1607,7 +1621,7 @@ export const transformLabPlanesToCmykWithIcc = async (
   const pixelCount = width * height;
   const profile = await loadCmykProfile(iccProfilePath);
   const { magickIntent } = resolveIntent(options, iccProfilePath);
-  const useBpc = resolveBpcFlag(options);
+  const useBpc = resolveBpcFlag(options, iccProfilePath);
 
   const transportConfig = await getLabTransportConfig(iccProfilePath);
   const pixelBytes =
@@ -1720,7 +1734,7 @@ export const transformRgbToLabWithIccSync = (
   }
   // Resolve intent and BPC before creating temp dirs or spawning ImageMagick (W4-L4).
   const { magickIntent } = resolveIntent(options, '<embedded>');
-  const useBpc = resolveBpcFlag(options);
+  const useBpc = resolveBpcFlag(options, '<embedded>');
   let dir: string;
   try {
     dir = mkdtempSync(path.join(getTempDirSync(), 'publix-spot-icc-'));

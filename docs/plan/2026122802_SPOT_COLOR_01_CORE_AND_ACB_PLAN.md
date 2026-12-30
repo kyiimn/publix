@@ -1185,3 +1185,29 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
 * `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
 * 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `FORBIDDEN_SWATCH_KEYS` 단일 정의(`color-swatch.ts`) 확인.
+
+---
+
+## Patch 28 검증/패치 로그 — Core & Imaging 확정 결함 (F-01 ~ F-09, 2026-12-30)
+
+* **기준 커밋**: `publix` `3cd293f4`, `packages/layout-element` 서브모듈 `5f546fe` (소스 동기화 완료, `dist/` 미생성)
+* **대상**: `@publix/core`, `packages/layout-element`, `@publix/imaging`, `@publix/pdf-renderer`
+
+### 적용 내역 (`WU-P28-01` ~ `WU-P28-11`)
+* `WU-P28-01` (`F-01`, `F-02`): `color-swatch.ts` — `isPlainObjectRecord` (`Object.prototype || null`) 단일 정의·export, `isLegacyCmykColor`·`normalizeSwatchEntry`·`hasValidCmyk`·`pickAllowedPlainObject`에 적용.
+* `WU-P28-02` (`F-01`, `F-04`, `F-06`): `color-swatch.ts` — `sanitizeSwatchForSerialization` 진입 최상위 `!isPlainObjectRecord(entry)` 가드, `mixed-ink` `components.length` 1–`MAX_DEVICEN_CHANNELS(16)` 검증, `comp` plain-object 및 `comp.name` `isValidIdentifierString` 검증 추가.
+* `WU-P28-03` (`F-02`): `color-swatch-graph.ts` — `isPlainObjectRecord`를 `color-swatch.ts`에서 import(중복 제거), `validateSwatchGraph`에서 `!isPlainObjectRecord(entry)`를 `isLegacyCmykColor(entry)` 앞으로 이동.
+* `WU-P28-04` (`F-05`, `F-07`): `color-swatch-graph.ts` — `matchesSystemSwatch`의 `??` 제거(`spotName`/`description`/`inkType: null` 변조 시 `system-swatch-mutation` 보고), `validateMixedInkSwatch` 중복 검사에 `name.length > 0` 가드 추가.
+* `WU-P28-05`: `packages/layout-element/src/engine/color-resolver.ts` — `isPlainObjectRecord`, `mixed-ink` `components` 1–16 및 `comp.name` 식별자 검증 1:1 SSOT 패리티 동기화 (`dist/` 미빌드).
+* `WU-P28-06` (`F-03`): `spot-color-space.ts` — PDF/X-4 `deviceNSignature`에서 `c.inkType ?? null`을 `undefined`/`isValidOptionalInkType`/센티널 분리로 수정해 `inkType: null` 캐시 충돌 해소.
+* `WU-P28-07` (`F-09`): `spot-color-space.ts` — `validateAlternateCmyk`/`validateAlternateLab`/`isValidLabTuple`/`canonicalizeCmykTuple`/`canonicalizeAlternateTuple`/`deviceNSignature`/`getDeviceNArray`에 `isPlainRecord` 통일 적용.
+* `WU-P28-08` (`F-08`): `icc-transform.ts` — `resolveBpcFlag(options, profilePath)`에 런타임 `typeof === 'boolean'` 검증(`INVALID_INPUT`) 추가 및 호출부 5곳 갱신.
+* `WU-P28-10`: 신규 회귀 테스트 `P28-T01`~`P28-T15` 추가 (`color-swatch.test.ts`, `color-swatch-graph.test.ts`, `cross-package-ssot-parity.test.ts`, `spot-color-space.test.ts`, `icc-transform.test.ts`).
+
+### 검증 결과
+* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (153/153 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (264/264 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+* `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
+* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `isPlainObjectRecord` 단일 정의(`color-swatch.ts:331`) 확인.

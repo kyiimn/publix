@@ -798,4 +798,52 @@ describe('blackPointCompensation propagation and cache keys', () => {
       resetLabTransportConfigForTesting();
     }
   });
+
+  it('rejects non-boolean blackPointCompensation with INVALID_INPUT and keeps undefined default true (P28-T14, P28-T15)', async () => {
+    const srgb = getStandardSrgbIccProfile();
+    for (const badBpc of ['false', null, 0]) {
+      const opts = { blackPointCompensation: badBpc as unknown as boolean };
+      await expect(
+        transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC, opts),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      await expect(
+        transformCmykToLabWithIcc([{ c: 100, m: 0, y: 0, k: 0 }], ISOCOATED_ICC, opts),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      await expect(
+        transformRgbPlanesToCmykWithIcc(
+          { r: new Uint8Array([128]), g: new Uint8Array([128]), b: new Uint8Array([128]) },
+          1,
+          1,
+          ISOCOATED_ICC,
+          opts,
+        ),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      await expect(
+        transformLabPlanesToCmykWithIcc(
+          { l: new Uint8Array([128]), a: new Uint8Array([128]), b: new Uint8Array([128]) },
+          1,
+          1,
+          ISOCOATED_ICC,
+          opts,
+        ),
+      ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+      let syncErr: unknown;
+      try {
+        transformRgbToLabWithIccSync({ r: 128, g: 128, b: 128 }, srgb, undefined, opts);
+      } catch (err) {
+        syncErr = err;
+      }
+      expect(syncErr).toBeInstanceOf(IccTransformError);
+      expect((syncErr as IccTransformError).code).toBe('INVALID_INPUT');
+    }
+
+    // P28-T15: undefined / empty options still default to true
+    const [rDefault] = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC);
+    const [rEmpty] = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC, {});
+    const [rUndef] = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC, {
+      blackPointCompensation: undefined,
+    });
+    expect(rEmpty).toEqual(rDefault);
+    expect(rUndef).toEqual(rDefault);
+  });
 });

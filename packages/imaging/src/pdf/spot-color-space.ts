@@ -437,7 +437,7 @@ const validateAlternateCmyk = (
   cmyk: { c: number; m: number; y: number; k: number },
   context: string,
 ): void => {
-  if (typeof cmyk !== 'object' || cmyk === null || Array.isArray(cmyk)) {
+  if (!isPlainRecord(cmyk)) {
     throw new Error(`${context} CMYK alternate must be a non-null object`);
   }
   const channels = [cmyk.c, cmyk.m, cmyk.y, cmyk.k];
@@ -452,7 +452,7 @@ const validateAlternateLab = (
   lab: { l: number; a: number; b: number },
   context: string,
 ): void => {
-  if (typeof lab !== 'object' || lab === null || Array.isArray(lab)) {
+  if (!isPlainRecord(lab)) {
     throw new Error(`${context} Lab alternate must be a non-null object`);
   }
   if (
@@ -599,7 +599,7 @@ const isValidOptionalInkType = (inkType: unknown): boolean =>
   inkType === undefined || (typeof inkType === 'string' && VALID_INK_TYPES.has(inkType));
 
 const isValidLabTuple = (lab: unknown): boolean => {
-  if (typeof lab !== 'object' || lab === null || Array.isArray(lab)) return false;
+  if (!isPlainRecord(lab)) return false;
   const rec = lab as { l?: unknown; a?: unknown; b?: unknown };
   return (
     typeof rec.l === 'number' && Number.isFinite(rec.l) && rec.l >= 0 && rec.l <= 100 &&
@@ -622,7 +622,7 @@ const canonicalizeCmykTuple = (
   cmyk: CMYKColor | undefined,
 ): [number | string, number | string, number | string, number | string] | string | null => {
   if (cmyk === undefined) return null;
-  if (typeof cmyk !== 'object' || cmyk === null || Array.isArray(cmyk)) {
+  if (!isPlainRecord(cmyk)) {
     return `__invalid_cmyk__:${String(cmyk)}`;
   }
   return [
@@ -642,7 +642,7 @@ const canonicalizeCmykTuple = (
  */
 const canonicalizeAlternateTuple = (alternate: SpotAlternateSpec | undefined): unknown => {
   if (alternate === undefined) return null;
-  if (typeof alternate !== 'object' || alternate === null || Array.isArray(alternate)) {
+  if (!isPlainRecord(alternate)) {
     return `__invalid_alternate__:${String(alternate)}`;
   }
   if (alternate.model === "cmyk") {
@@ -650,7 +650,7 @@ const canonicalizeAlternateTuple = (alternate: SpotAlternateSpec | undefined): u
     return Array.isArray(tuple) ? ["cmyk", ...tuple] : ["cmyk", tuple ?? [0, 0, 0, 0]];
   }
   if (alternate.model === "lab") {
-    if (typeof alternate.lab !== "object" || alternate.lab === null || Array.isArray(alternate.lab)) {
+    if (!isPlainRecord(alternate.lab)) {
       return ["lab", `__invalid_lab__:${String(alternate.lab)}`, canonicalizeCmykTuple(alternate.fallbackCmyk)];
     }
     return [
@@ -702,7 +702,7 @@ const deviceNSignature = (
           ? hints.printingOrder
           : ["__invalid_printing_order__", String(hints.printingOrder)];
   const colorantTuple = (c: PdfDeviceNColorantDefinition): unknown[] => {
-    if (typeof c !== 'object' || c === null || Array.isArray(c)) {
+    if (!isPlainRecord(c)) {
       return ['__invalid_colorant__', String(c)];
     }
     if (profile !== "pdfx1a") {
@@ -712,7 +712,11 @@ const deviceNSignature = (
         canonicalizeAlternateTuple(c.alternate),
         canonicalizeCmykTuple(c.cmyk),
         c.solidity === undefined ? null : serializeSignatureNumber(c.solidity),
-        c.inkType ?? null,
+        c.inkType === undefined
+          ? null
+          : isValidOptionalInkType(c.inkType)
+            ? c.inkType
+            : ["__invalid_inkType__", String(c.inkType)],
       ];
     }
     if (c.type === "spot") {
@@ -724,9 +728,7 @@ const deviceNSignature = (
       }
       const hasInvalidAlternate =
         c.alternate !== undefined &&
-        (typeof c.alternate !== "object" ||
-          c.alternate === null ||
-          Array.isArray(c.alternate) ||
+        (!isPlainRecord(c.alternate) ||
           (c.alternate.model !== "cmyk" && c.alternate.model !== "lab"));
       const invalidAlternateTag = hasInvalidAlternate
         ? ["__invalid_alternate__", canonicalizeAlternateTuple(c.alternate)]
@@ -870,7 +872,7 @@ export const createPdfColorSpaceFactory = (
     const spotColorantDefs: PdfSeparationDefinition[] = [];
     const processColorants: string[] = [];
     for (const colorant of def.colorants) {
-      if (typeof colorant !== 'object' || colorant === null || Array.isArray(colorant)) {
+      if (!isPlainRecord(colorant)) {
         throw new Error('DeviceN colorant entry must be a non-null plain object');
       }
       validateSpotColorantName(colorant.name, 'DeviceN');
