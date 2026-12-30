@@ -900,4 +900,61 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
       }),
     ).not.toThrow();
   });
+
+  it('reads entry.kind at most once in normalizeSwatchEntry (P34-T02)', () => {
+    let mixedKindReads = 0;
+    const mixedSwatch: Record<string, unknown> = {
+      components: [{ type: 'process', name: 'Cyan', tint: 50 }],
+    };
+    Object.defineProperty(mixedSwatch, 'kind', {
+      enumerable: true,
+      get() {
+        mixedKindReads += 1;
+        return mixedKindReads === 1 ? 'mixed-ink' : 'bogus';
+      },
+    });
+    expect(normalizeSwatchEntry(mixedSwatch as unknown as ColorSwatchEntry)).toBe(mixedSwatch);
+    expect(mixedKindReads).toBe(1);
+
+    let legacyKindReads = 0;
+    const legacySwatch: Record<string, unknown> = { c: 10, m: 20, y: 30, k: 40 };
+    Object.defineProperty(legacySwatch, 'kind', {
+      enumerable: true,
+      get() {
+        legacyKindReads += 1;
+        return legacyKindReads === 1 ? undefined : 'base';
+      },
+    });
+    const normalized = normalizeSwatchEntry(legacySwatch as unknown as ColorSwatchEntry);
+    expect(normalized).toEqual({
+      kind: 'base',
+      colorType: 'process',
+      colorModel: 'cmyk',
+      cmyk: { c: 10, m: 20, y: 30, k: 40 },
+    });
+    expect(legacyKindReads).toBe(1);
+  });
+
+  it('reads legacy CMYK channels once in normalizeSwatchEntry and preserves range error message (P34-T03)', () => {
+    const reads = { c: 0, m: 0, y: 0, k: 0 };
+    const values = { c: -0, m: 128, y: 255, k: 0 };
+    const legacy: Record<string, unknown> = {};
+    for (const ch of ['c', 'm', 'y', 'k'] as const) {
+      Object.defineProperty(legacy, ch, {
+        enumerable: true,
+        get() {
+          reads[ch] += 1;
+          return reads[ch] === 1 ? values[ch] : 999;
+        },
+      });
+    }
+    const normalized = normalizeSwatchEntry(legacy as unknown as ColorSwatchEntry) as BaseColorSwatch;
+    expect(reads).toEqual({ c: 1, m: 1, y: 1, k: 1 });
+    expect(Object.is(normalized.cmyk?.c, 0)).toBe(true);
+    expect(normalized.cmyk).toEqual({ c: 0, m: 128, y: 255, k: 0 });
+
+    expect(() => normalizeSwatchEntry({ c: 256, m: 0, y: 0, k: 0 })).toThrow(
+      'normalizeSwatchEntry requires finite CMYK channels in 0–255, got (256, 0, 0, 0)',
+    );
+  });
 });

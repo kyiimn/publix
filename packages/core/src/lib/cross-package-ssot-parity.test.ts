@@ -30,6 +30,11 @@ import {
   clampTintPercent as layoutClampTintPercent,
   clampUnitTint as layoutClampUnitTint,
 } from '@layout-engine/tint.js';
+import {
+  applyTintToRgb as layoutApplyTintToRgb,
+  blendSubtractiveInksToRgb as layoutBlendSubtractiveInksToRgb,
+  labD50ToSrgb as layoutLabD50ToSrgb,
+} from '@layout-engine/color-conversion.js';
 
 const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
   ({
@@ -437,5 +442,86 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
     expect(Object.is(coreNeg.cmyk?.c, 0)).toBe(true);
     expect(Object.is(layoutNeg.cmyk?.c, 0)).toBe(true);
     expect(coreNeg).toEqual(layoutNeg);
+  });
+
+  it('reads entry.kind and legacy CMYK channels once identically across core and layout-element (P34-T04)', () => {
+    const makeMutatingMixed = () => {
+      let reads = 0;
+      const obj: Record<string, unknown> = {
+        components: [{ type: 'process', name: 'Cyan', tint: 40 }],
+      };
+      Object.defineProperty(obj, 'kind', {
+        enumerable: true,
+        get() {
+          reads += 1;
+          return reads === 1 ? 'mixed-ink' : 'invalid';
+        },
+      });
+      return { obj, getReads: () => reads };
+    };
+
+    const coreMixed = makeMutatingMixed();
+    const layoutMixed = makeMutatingMixed();
+    expect(normalizeSwatchEntry(coreMixed.obj as unknown as BaseColorSwatch)).toBe(coreMixed.obj);
+    expect(layoutNormalizeSwatchEntry(layoutMixed.obj)).toBe(layoutMixed.obj);
+    expect(coreMixed.getReads()).toBe(1);
+    expect(layoutMixed.getReads()).toBe(1);
+
+    const makeMutatingLegacy = () => {
+      const reads = { kind: 0, c: 0, m: 0, y: 0, k: 0 };
+      const obj: Record<string, unknown> = {};
+      Object.defineProperty(obj, 'kind', {
+        enumerable: true,
+        get() {
+          reads.kind += 1;
+          return reads.kind === 1 ? undefined : 'base';
+        },
+      });
+      for (const [ch, val] of [
+        ['c', -0],
+        ['m', 64],
+        ['y', 128],
+        ['k', 255],
+      ] as const) {
+        Object.defineProperty(obj, ch, {
+          enumerable: true,
+          get() {
+            reads[ch] += 1;
+            return reads[ch] === 1 ? val : 999;
+          },
+        });
+      }
+      return { obj, reads };
+    };
+
+    const coreLegacy = makeMutatingLegacy();
+    const layoutLegacy = makeMutatingLegacy();
+    expect(normalizeSwatchEntry(coreLegacy.obj as unknown as BaseColorSwatch)).toEqual(
+      layoutNormalizeSwatchEntry(layoutLegacy.obj),
+    );
+    expect(coreLegacy.reads).toEqual({ kind: 1, c: 1, m: 1, y: 1, k: 1 });
+    expect(layoutLegacy.reads).toEqual({ kind: 1, c: 1, m: 1, y: 1, k: 1 });
+  });
+
+  it('enforces layout-element color-conversion RangeError guards on null and non-array inputs (P34-T05)', () => {
+    expect(() => layoutLabD50ToSrgb(null)).toThrow(RangeError);
+    expect(() => layoutLabD50ToSrgb(undefined)).toThrow(RangeError);
+    expect(() => layoutApplyTintToRgb(null, 50)).toThrow(RangeError);
+    expect(() => layoutApplyTintToRgb(undefined, 50)).toThrow(RangeError);
+    expect(() => layoutBlendSubtractiveInksToRgb(null)).toThrow(RangeError);
+    expect(() => layoutBlendSubtractiveInksToRgb('not-an-array')).toThrow(RangeError);
+    expect(() => layoutBlendSubtractiveInksToRgb([{ rgb: null, tintPct: 50 }])).toThrow(RangeError);
+
+    expect(layoutLabD50ToSrgb({ l: 100, a: 0, b: 0 })).toEqual({
+      r: 255,
+      g: 255,
+      b: 255,
+      outOfGamut: false,
+    });
+    expect(layoutApplyTintToRgb({ r: 0, g: 0, b: 0 }, 50)).toEqual({
+      r: 128,
+      g: 128,
+      b: 128,
+    });
   });
 });

@@ -1057,4 +1057,67 @@ describe('blackPointCompensation propagation and cache keys', () => {
     const asyncSecond = await transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC);
     expect(asyncSecond).toHaveLength(1);
   });
+
+  it('writes temporary ICC and raw transform files with wx flag and 0o600 mode (P34-T01)', async () => {
+    vi.resetModules();
+    const capturedAsyncOptions: Array<{ path: string; options: unknown }> = [];
+    const capturedSyncOptions: Array<{ path: string; options: unknown }> = [];
+
+    vi.doMock('node:fs', async () => {
+      const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+      const wrappedWriteFile: typeof actual.promises.writeFile = ((file, data, options) => {
+        capturedAsyncOptions.push({ path: String(file), options });
+        return actual.promises.writeFile(file, data, options);
+      }) as typeof actual.promises.writeFile;
+      const wrappedWriteFileSync: typeof actual.writeFileSync = ((file, data, options) => {
+        capturedSyncOptions.push({ path: String(file), options });
+        return actual.writeFileSync(file, data, options);
+      }) as typeof actual.writeFileSync;
+      return {
+        ...actual,
+        promises: {
+          ...actual.promises,
+          writeFile: wrappedWriteFile,
+        },
+        writeFileSync: wrappedWriteFileSync,
+      };
+    });
+
+    try {
+      const isolated = await import('./icc-transform.js');
+      isolated.clearIccTransformCache();
+      isolated.resetLabTransportConfigForTesting();
+
+      const lab = isolated.transformRgbToLabWithIccSync(
+        { r: 255, g: 255, b: 255 },
+        getStandardSrgbIccProfile(),
+      );
+      expect(Number.isFinite(lab.l)).toBe(true);
+
+      const syncProbeAndSourceWrites = capturedSyncOptions.filter(
+        (call) =>
+          call.path.endsWith('srgb.icc') ||
+          call.path.endsWith('source.icc') ||
+          call.path.endsWith('lab.icc'),
+      );
+      expect(syncProbeAndSourceWrites.length).toBeGreaterThanOrEqual(4);
+      for (const call of syncProbeAndSourceWrites) {
+        expect(call.options).toEqual({ flag: 'wx', mode: 0o600 });
+      }
+
+      const cmyk = await isolated.transformLabToCmykWithIcc([{ l: 50, a: 0, b: 0 }], ISOCOATED_ICC);
+      expect(cmyk).toHaveLength(1);
+
+      const asyncBatchWrites = capturedAsyncOptions.filter(
+        (call) => call.path.includes('publix-icc-') || call.path.includes('publix-lab-'),
+      );
+      expect(asyncBatchWrites.length).toBeGreaterThanOrEqual(2);
+      for (const call of asyncBatchWrites) {
+        expect(call.options).toEqual({ flag: 'wx', mode: 0o600 });
+      }
+    } finally {
+      vi.doUnmock('node:fs');
+      vi.resetModules();
+    }
+  });
 });

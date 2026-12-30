@@ -25,3 +25,22 @@ declare module '@layout-engine/tint.js' {
   export const clampTintPercent: (tint: number | undefined | null) => number;
   export const clampUnitTint: (tint: number | undefined | null) => number;
 }
+
+declare module '@layout-engine/color-conversion.js' {
+  export function labD50ToSrgb(lab: unknown): {
+    r: number;
+    g: number;
+    b: number;
+    outOfGamut: boolean;
+  };
+  export function applyTintToRgb(rgb: unknown, tintPct: number): {
+    r: number;
+    g: number;
+    b: number;
+  };
+  export function blendSubtractiveInksToRgb(inks: unknown): {
+    r: number;
+    g: number;
+    b: number;
+  };
+}

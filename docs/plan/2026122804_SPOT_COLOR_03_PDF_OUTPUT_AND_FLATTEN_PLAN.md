@@ -1361,3 +1361,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 ### 검증 결과
 * `@publix/imaging`: `tsc --noEmit` **PASS**, `vitest run` **39/39 files (674 passed, 1 skipped, 0 failed) PASS**.
 
+---
+
+## Patch 34 검증/패치 로그 — 임시 파일 `wx`/`0o600` 스파이 테스트 (WU-P34-01, 2026-12-30)
+
+* `WU-P34-01`: `packages/imaging/src/color/icc-transform.test.ts` — `node:fs` (`promises.writeFile`, `writeFileSync`) 래핑 스파이로 `getLabTransportConfigSync`, `transformRgbToLabWithIccSync`, `runMagickBatch`의 `{ flag: 'wx', mode: 0o600 }` 옵션 직접 단언 (`P34-T01`).
+* **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `icc-transform.test.ts` **52/52 PASS** (전체 **39/39 files, 675 passed, 1 skipped, 0 failed**).
+

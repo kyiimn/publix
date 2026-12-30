@@ -934,3 +934,12 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/types/style/color.type.ts`: `PDF_PROCESS_COLORANT_ORDER`, `PDF_NAME_DELIMITER_BYTES`, `FORBIDDEN_ALIAS_TARGETS` 추가 export.
   * `src/engine/color-conversion.ts`: `labD50ToSrgb`/`applyTintToRgb`/`blendSubtractiveInksToRgb` `null`/비배열 `RangeError` 가드 동기화.
 * **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P33-T10`~`P33-T11` 포함) **11/11 PASS**.
+
+---
+
+## Patch 34 검증/패치 로그 — 단일 스냅샷 `normalizeSwatchEntry` · JSDoc 정정 (WU-P34-03, WU-P34-04, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `normalizeSwatchEntry` 단일 스냅샷(`kind` 및 `c/m/y/k` 1회 읽기)으로 `@publix/core`와 SSOT 동기화.
+  * `src/engine/color-conversion.ts`: `applyTintToRgb`, `blendSubtractiveInksToRgb`의 `@throws` JSDoc을 `RangeError` 계약에 맞게 정정(런타임 무변경).
+* **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P34-T04`~`P34-T05` 포함) **13/13 PASS**.
