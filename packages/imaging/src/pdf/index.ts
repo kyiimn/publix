@@ -85,6 +85,8 @@ export {
   type PdfColorSpaceRegistryOptions,
   type PdfColorSpaceFactory,
   type PdfColorSpaceRegistry,
+  type PdfSpotProfile,
+  type PdfMixingHintOptions,
 } from './spot-color-space.js';
 export {
   drawColumnRules,

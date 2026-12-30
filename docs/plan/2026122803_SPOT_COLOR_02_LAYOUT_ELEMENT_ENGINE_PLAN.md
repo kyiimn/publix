@@ -917,3 +917,10 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **서브모듈 상태**: Patch 31(`WU-P31-01` ~ `WU-P31-16`)은 `publix` 메인 저장소(`@publix/core`, `@publix/imaging`, `@publix/pdf-renderer`)에만 한정되므로 `packages/layout-element` (`5e327da`) 수정·리빌드 불필요.
 * `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **10/10 PASS**.
+
+---
+
+## Patch 32 검증/패치 로그 (2026-12-30)
+
+* **서브모듈 상태**: Patch 32(`WU-P32-01` ~ `WU-P32-11`)는 `publix` 메인 저장소(`@publix/core`, `@publix/imaging`)에만 한정되므로 `packages/layout-element` (`5e327da`) 수정·리빌드 불필요.
+* `tsc --noEmit` **PASS**, `@publix/core` 교차 패리티(`packages/core/src/lib/cross-package-ssot-parity.test.ts`) **10/10 PASS**.

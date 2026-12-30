@@ -184,6 +184,16 @@ export type AcbLabColorBook = AcbColorBookBase & {
 /** Parsed or serializable Adobe Color Book v1. */
 export type AcbColorBook = AcbRgbColorBook | AcbCmykColorBook | AcbLabColorBook;
 
+/** Optional parsing controls for {@link parseAcb}. */
+export type ParseAcbOptions = {
+  /**
+   * When `true`, allows non-standard third-party `.acb` files whose
+   * `pageSize` is `0` (with `colorCount > 0`) or whose `pageSelectorOffset >= pageSize`.
+   * Defaults to `false` (strict Adobe ACB v1 validation).
+   */
+  allowNonStandardPageSelector?: boolean;
+};
+
 /**
  * Converts a numeric `.acb` uint16 `bookId` to the string representation used
  * by `ColorBookRef.bookId`.

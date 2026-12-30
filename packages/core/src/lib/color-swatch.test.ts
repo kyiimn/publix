@@ -9,6 +9,7 @@ import {
   SYSTEM_SWATCH_PAPER,
   SYSTEM_SWATCH_REGISTRATION,
   createDefaultSystemSwatches,
+  hasOnlyAllowedLegacyKeys,
   isLegacyCmykColor,
   isSystemSwatchName,
   normalizeSwatchEntry,
@@ -820,5 +821,31 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
         bookRef: { bookId: '1', bookName: 'PAN\uD83D\uDE00', code: '185' },
       }),
     ).not.toThrow();
+  });
+
+  it('handles non-enumerable kind and kind snapshots consistently (P32-T01..T03)', () => {
+    // P32-T01: non-enumerable kind: 'base' rejected by hasOnlyAllowedLegacyKeys
+    const nonEnumKind: Record<string, unknown> = { c: 0, m: 0, y: 0, k: 0 };
+    Object.defineProperty(nonEnumKind, 'kind', { value: 'base', enumerable: false });
+    expect(hasOnlyAllowedLegacyKeys(nonEnumKind)).toBe(false);
+
+    // P32-T02: explicit snapshot overrides missing enumerable key
+    expect(hasOnlyAllowedLegacyKeys({ c: 0, m: 0, y: 0, k: 0 }, 'base', true)).toBe(false);
+    expect(hasOnlyAllowedLegacyKeys({ c: 0, m: 0, y: 0, k: 0 }, undefined, true)).toBe(true);
+
+    // P32-T03: sanitizeSwatchForSerialization reads stateful kind getter only once
+    let kindReads = 0;
+    const tricky = {
+      c: 0,
+      m: 255,
+      y: 0,
+      k: 0,
+      get kind(): undefined | 'base' {
+        kindReads += 1;
+        return kindReads === 1 ? undefined : 'base';
+      },
+    } as unknown as ColorSwatchEntry;
+    expect(sanitizeSwatchForSerialization(tricky)).toEqual({ c: 0, m: 255, y: 0, k: 0 });
+    expect(kindReads).toBe(1);
   });
 });

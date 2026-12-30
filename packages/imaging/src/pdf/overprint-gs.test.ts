@@ -9,6 +9,7 @@ import {
 } from 'pdf-lib';
 import { buildOverprintGraphicsStateOperator } from './overprint-gs.js';
 import { buildOpacityGraphicsStateOperator } from './opacity-gs.js';
+import type { PdfMixingHintOptions, PdfSpotProfile } from './index.js';
 
 const makePage = async (): Promise<PDFPage> => {
   const doc = await PDFDocument.create();
@@ -145,5 +146,53 @@ describe('buildOverprintGraphicsStateOperator', () => {
     const op = buildOverprintGraphicsStateOperator(page, { fillOpacity: -0.5 });
     expect(op).not.toBeNull();
     expect(readExtGStates(page)).toEqual([{ ca: 0, CA: 0 }]);
+  });
+
+  it('clones shared indirect /Resources and /ExtGState dicts per page without mutating siblings (P32-T07, P32-T08)', async () => {
+    const doc = await PDFDocument.create();
+    const sharedResources = doc.context.obj({ ExtGState: doc.context.obj({}) });
+    const sharedResRef = doc.context.register(sharedResources);
+    const pageA = doc.addPage([200, 200]);
+    const pageB = doc.addPage([200, 200]);
+    pageA.node.set(PDFName.Resources, sharedResRef);
+    pageB.node.set(PDFName.Resources, sharedResRef);
+
+    buildOverprintGraphicsStateOperator(pageA, { fillOverprint: true });
+    expect(readExtGStates(pageA)).toEqual([{ op: true }]);
+    expect(readExtGStates(pageB)).toEqual([]);
+
+    const sharedGs = doc.context.obj({});
+    const sharedGsRef = doc.context.register(sharedGs);
+    const pageC = doc.addPage([200, 200]);
+    const pageD = doc.addPage([200, 200]);
+    pageC.node.set(PDFName.Resources, doc.context.obj({ ExtGState: sharedGsRef }));
+    pageD.node.set(PDFName.Resources, doc.context.obj({ ExtGState: sharedGsRef }));
+    buildOverprintGraphicsStateOperator(pageC, { strokeOverprint: true });
+    expect(readExtGStates(pageC)).toEqual([{ OP: true }]);
+    expect(readExtGStates(pageD)).toEqual([]);
+  });
+
+  it('auto-emits /op false for strokeOverprint: true with fillOverprint: false (P32-T09..T11)', async () => {
+    const p1 = await makePage();
+    buildOverprintGraphicsStateOperator(p1, { strokeOverprint: true, fillOverprint: false });
+    expect(readExtGStates(p1)).toEqual([{ op: false, OP: true }]);
+
+    const p2 = await makePage();
+    buildOverprintGraphicsStateOperator(p2, {
+      strokeOverprint: true,
+      fillOverprint: false,
+      overprintMode: 1,
+    });
+    expect(readExtGStates(p2)).toEqual([{ op: false, OP: true, OPM: 1 }]);
+
+    const p3 = await makePage();
+    buildOverprintGraphicsStateOperator(p3, { strokeOverprint: true });
+    expect(readExtGStates(p3)).toEqual([{ OP: true }]);
+    expect(buildOverprintGraphicsStateOperator(p3, { fillOverprint: false })).toBeNull();
+
+    // P32-T12: barrel exports PdfSpotProfile and PdfMixingHintOptions types
+    const profile: PdfSpotProfile = 'pdfx4';
+    const opts: PdfMixingHintOptions = { profile };
+    expect(opts.profile).toBe('pdfx4');
   });
 });

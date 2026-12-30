@@ -632,6 +632,11 @@ export const inspectIccProfile = (
             `ICC profile tag ${tagName} (mluc) record ${r} string length ${strLen} must be even (UTF-16BE, ISO 15076-1 §10.13)`,
           );
         }
+        if (strLen > 0 && strOffset % 2 !== 0) {
+          throw new Error(
+            `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} must be 2-byte aligned (UTF-16BE, ISO 15076-1 §10.13)`,
+          );
+        }
         if (strLen > 0 && strOffset < recordsEnd) {
           throw new Error(
             `ICC profile tag ${tagName} (mluc) record ${r} string offset ${strOffset} overlaps record table (${recordsEnd})`,
@@ -690,6 +695,12 @@ export const inspectIccProfile = (
         tag.offset + tag.length,
         `ICC profile tag ${tagName}`,
       );
+    } else if (typeSig === 'XYZ ') {
+      if ((tag.length - 8) % 12 !== 0) {
+        throw new Error(
+          `ICC profile tag ${tagName} (XYZ ) length ${tag.length} must be 8 + 12*n bytes (ISO 15076-1 §10.27)`,
+        );
+      }
     }
     return typeSig;
   };
@@ -705,13 +716,16 @@ export const inspectIccProfile = (
   assertTagType('wtpt', ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
   assertTagType('cprt', ALLOWED_TEXT_TYPES, ICC_CPRT_TEXT_MIN_BYTES);
 
-  // Validate type signatures and minimum lengths for any present *XYZ / *TRC / A2B* / B2A* tags.
+  // Validate type signatures and minimum lengths for any present *XYZ / *TRC / ncl2 tags.
   for (const tagName of tags.keys()) {
     if (tagName.endsWith('XYZ')) {
       assertTagType(tagName, ALLOWED_XYZ_TYPES, ICC_XYZ_MIN_BYTES);
     } else if (tagName.endsWith('TRC')) {
       assertTagType(tagName, ALLOWED_TRC_TYPES, ICC_TRC_MIN_BYTES);
     }
+  }
+  if (tags.has('ncl2')) {
+    assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);
   }
   const assertLutChannels = (
     lutName: string,
@@ -797,7 +811,6 @@ export const inspectIccProfile = (
     if (!tags.has('ncl2')) {
       throw new Error('ICC named color profile is missing required tag ncl2');
     }
-    assertTagType('ncl2', ALLOWED_NCL2_TYPES, ICC_NCL2_MIN_BYTES);
   } else {
     throw new Error(`ICC profile device class "${deviceClass}" is unrecognized`);
   }

@@ -44,8 +44,10 @@ const ICC_COLOR_SPACE = 'RGB ';
 const ICC_PCS = 'XYZ ';
 const ICC_ACSP_SIGNATURE = 'acsp';
 const ICC_PLATFORM = 'APPL';
-// IEC 61966-2.1 sRGB primaries Bradford-adapted from D65 to D50, encoded as ICC s15Fixed16Number.
+// ICC PCS illuminant (ISO 15076-1 §7.2.16 exact D50 s15Fixed16Number).
 const SRGB_D50_WHITE_XYZ: readonly [number, number, number] = [63190, 65536, 54061];
+// IEC 61966-2.1 sRGB media white point (CIE D65: X=0.95047, Y=1.00000, Z=1.08883) as s15Fixed16Number.
+const SRGB_D65_WHITE_XYZ: readonly [number, number, number] = [62290, 65536, 71358];
 const SRGB_D50_RED_XYZ: readonly [number, number, number] = [28576, 14581, 912];
 const SRGB_D50_GREEN_XYZ: readonly [number, number, number] = [25239, 46983, 6361];
 const SRGB_D50_BLUE_XYZ: readonly [number, number, number] = [9375, 3972, 46787];
@@ -145,7 +147,7 @@ export const getStandardSrgbIccProfile = (): Buffer => {
   const tags: Array<{ signature: string; bytes: Buffer }> = [
     { signature: 'desc', bytes: buildIccDescriptionTag() },
     { signature: 'cprt', bytes: buildIccCopyrightTag() },
-    { signature: 'wtpt', bytes: buildIccXyzTag(SRGB_D50_WHITE_XYZ) },
+    { signature: 'wtpt', bytes: buildIccXyzTag(SRGB_D65_WHITE_XYZ) },
     { signature: 'rXYZ', bytes: buildIccXyzTag(SRGB_D50_RED_XYZ) },
     { signature: 'gXYZ', bytes: buildIccXyzTag(SRGB_D50_GREEN_XYZ) },
     { signature: 'bXYZ', bytes: buildIccXyzTag(SRGB_D50_BLUE_XYZ) },

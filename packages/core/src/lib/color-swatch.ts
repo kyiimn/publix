@@ -381,12 +381,16 @@ export const hasOnlyAllowedLegacyKeys = (
   kindValue?: unknown,
   hasKindSnapshot = false,
 ): boolean => {
+  const resolvedKind = hasKindSnapshot
+    ? kindValue
+    : 'kind' in record
+      ? record.kind
+      : undefined;
+  if (resolvedKind !== undefined) {
+    return false;
+  }
   for (const key of Object.keys(record)) {
-    if (key === 'kind') {
-      const currentKind = hasKindSnapshot ? kindValue : record.kind;
-      if (currentKind === undefined) continue;
-      return false;
-    }
+    if (key === 'kind') continue;
     if (!ALLOWED_LEGACY_CMYK_KEYS.has(key)) return false;
   }
   return true;
@@ -609,7 +613,7 @@ export const sanitizeSwatchForSerialization = (entry: ColorSwatchEntry): ColorSw
   const rawRecord = entry as Record<string, unknown>;
   const rawKind = rawRecord.kind;
   if (rawKind === undefined) {
-    if (!hasOnlyAllowedLegacyKeys(rawRecord)) {
+    if (!hasOnlyAllowedLegacyKeys(rawRecord, rawKind, true)) {
       throw new RangeError('Legacy CMYK swatch contains unexpected extra properties');
     }
     const { c, m, y, k } = rawRecord;

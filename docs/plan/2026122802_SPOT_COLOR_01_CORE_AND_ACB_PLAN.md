@@ -1308,3 +1308,28 @@ pnpm --dir packages/pdf-renderer test
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS** (`validate-pdfx4.test.ts`는 기존 Patch 24.1 `mft1` `gridPoints: 0` 합성 픽스처 부채 6건 외 신규 회귀 0건, D50 illuminant 통과 확인).
 * `packages/layout-element` · `@publix/dtp-dto`: `tsc --noEmit` **PASS**.
 * 비목표/불변식: `apps/cts`·`packages/cts`·`packages/imaging/src/acb/`·`overprint-gs.ts`·`packages/layout-element/dist` 무변경.
+
+---
+
+## Patch 32 검증/패치 로그 — Core Legacy-Key · sRGB `wtpt` · Overprint GS · ICC · ACB Opt-In (M-01~M-04, L-01~L-08, 2026-12-30)
+
+* **기준 커밋**: `publix` `3890615e` (`packages/layout-element` 서브모듈 `5e327da`, 변경 없음)
+* **대상**: `packages/core/src/lib/{color-swatch,color-swatch-graph}.ts`, `packages/imaging/src/icc/srgb-profile.ts`, `packages/imaging/src/pdf/{overprint-gs,index}.ts`, `packages/imaging/src/color/{icc-profile,icc-transform,icc-temp-file}.ts`, `packages/imaging/src/acb/{acb-types,acb-parser}.ts` 및 회귀 테스트(`P32-T01`~`P32-T24`)
+
+### 적용 내역 (`WU-P32-01` ~ `WU-P32-11`)
+* `WU-P32-01` (`M-01`, `L-01`): `color-swatch.ts` — `hasOnlyAllowedLegacyKeys`에서 non-enumerable `kind` 및 명시적 스냅샷 우선 검사; `sanitizeSwatchForSerialization`·`validateSwatchGraph`에 스냅샷 전달 통일 (`P32-T01`~`P32-T04`).
+* `WU-P32-02` (`M-02`): `srgb-profile.ts` — 내장 sRGB v2.1 `wtpt` 태그를 D65(`[62290, 65536, 71358]`)로 수정(헤더 illuminant D50 유지, `P32-T05`~`P32-T06`).
+* `WU-P32-03` (`M-03`): `overprint-gs.ts` — 공유/상속 `/Resources`·`/ExtGState`를 페이지 로컬 `PDFDict`로 복제한 뒤 `/GS-*` 등록 (`P32-T07`~`P32-T08`).
+* `WU-P32-04` (`M-04`): `overprint-gs.ts` — `strokeOverprint === true && fillOverprint === false` 시 `explicitKnockout` 없이도 `/op false` 자동 방출(`ISO 32000-1 Table 58`, 단독 `{ strokeOverprint: true }` / `{ fillOverprint: false }` 계약 유지, `P32-T09`~`P32-T11`).
+* `WU-P32-05` (`L-02`): `pdf/index.ts` — `type PdfSpotProfile`, `type PdfMixingHintOptions` 배럴 export 추가 (`P32-T12`).
+* `WU-P32-06` (`L-03`): `icc-profile.ts` — `XYZ ` 태그 길이 `(tag.length - 8) % 12 === 0` 검증 추가 (`P32-T13`~`P32-T14`).
+* `WU-P32-07` (`L-04`): `icc-profile.ts` — `ncl2` 태그 존재 시 비-`nmcl` 프로파일에서도 구조 검증 수행 (`P32-T15`).
+* `WU-P32-08` (`L-05`): `icc-profile.ts` — `mluc` `strLen > 0` 시 `strOffset % 2 === 0` 정렬 검증 추가 (`P32-T16`~`P32-T17`).
+* `WU-P32-09` (`L-06`, `L-07`): `icc-transform.ts` — `transformRgbToLabWithIccSync`에서 `formatSyncExecErrorDetail` 재사용; `icc-temp-file.ts` — `{ flag: 'wx', mode: 0o600 }` 적용 (`P32-T18`~`P32-T20`).
+* `WU-P32-10` (`L-08`): `acb-types.ts`, `acb-parser.ts` — `parseAcb(bytes, options?: ParseAcbOptions)`에 opt-in `allowNonStandardPageSelector?: boolean`(기본 `false`) 추가 (`acb/index.ts` `export *`로 자동 re-export, `serializeAcb` 엄격 검증 유지, `P32-T21`~`P32-T24`).
+
+### 검증 결과
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (161/161 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 10개 파일 **10/10 files (308/308 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+* `packages/layout-element` · `@publix/dtp-dto`: `tsc --noEmit` **PASS**.

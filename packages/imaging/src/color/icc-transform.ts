@@ -1875,8 +1875,7 @@ export const transformRgbToLabWithIccSync = (
           cause: error,
         });
       }
-      const stderrText = ((error as { stderr?: Buffer | string } | null)?.stderr?.toString('utf8') ?? '').trim();
-      const message = stderrText.length > 0 ? stderrText : errorMessage(error);
+      const message = formatSyncExecErrorDetail(error);
       throw new IccTransformError(`Embedded ICC RGB/gray → Lab conversion failed: ${message}`, {
         code: 'MAGICK_FAILED',
         profilePath: '<embedded>',

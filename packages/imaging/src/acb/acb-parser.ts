@@ -26,6 +26,7 @@ import {
   type AcbRgbChannels,
   type AcbRgbColorBook,
   type AcbRgbColorEntry,
+  type ParseAcbOptions,
 } from './acb-types.js';
 
 const SIGNATURE_BYTES = 4;
@@ -337,7 +338,8 @@ const readAcbTrailer = (state: AcbReadState): boolean => {
  * book.entries.filter((entry) => entry.isSpacer).length; // preserved spacers
  * ```
  */
-export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
+export const parseAcb = (bytes: Uint8Array, options?: ParseAcbOptions): AcbColorBook => {
+  const allowNonStandardPageSelector = options?.allowNonStandardPageSelector === true;
   if (!(bytes instanceof Uint8Array)) {
     throw new AcbError('INVALID_INPUT', 'ACB input must be a Uint8Array');
   }
@@ -383,14 +385,16 @@ export const parseAcb = (bytes: Uint8Array): AcbColorBook => {
   const colorCount = readUint16(state);
   const pageSize = readUint16(state);
   const pageSelectorOffset = readUint16(state);
-  if (pageSize === 0 && colorCount > 0) {
-    throw new AcbError('INVALID_BOOK_FIELD', 'ACB pageSize must be > 0 when colorCount > 0');
-  }
-  if ((pageSize > 0 && pageSelectorOffset >= pageSize) || (pageSize === 0 && pageSelectorOffset > 0)) {
-    throw new AcbError(
-      'INVALID_BOOK_FIELD',
-      `ACB pageSelectorOffset (${pageSelectorOffset}) is invalid for pageSize (${pageSize})`,
-    );
+  if (!allowNonStandardPageSelector) {
+    if (pageSize === 0 && colorCount > 0) {
+      throw new AcbError('INVALID_BOOK_FIELD', 'ACB pageSize must be > 0 when colorCount > 0');
+    }
+    if ((pageSize > 0 && pageSelectorOffset >= pageSize) || (pageSize === 0 && pageSelectorOffset > 0)) {
+      throw new AcbError(
+        'INVALID_BOOK_FIELD',
+        `ACB pageSelectorOffset (${pageSelectorOffset}) is invalid for pageSize (${pageSize})`,
+      );
+    }
   }
   const colorSpaceCode = readUint16(state);
   const colorSpace = COLOR_SPACE_BY_CODE.get(colorSpaceCode);

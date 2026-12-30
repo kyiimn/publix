@@ -429,4 +429,26 @@ describe('parseAcb — error codes', () => {
       expectErrorCode(() => parseAcb(bad), 'INVALID_COLOR_CODE');
     }
   });
+
+  it('supports opt-in allowNonStandardPageSelector while keeping strict default (P32-T21..T23)', () => {
+    const zeroPageSize = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 0,
+      pageSelectorOffset: 0,
+      records: [{ name: 'Color', codeBytes: codeBytes('C1'), channels: [1, 2, 3, 4] }],
+    });
+    expectErrorCode(() => parseAcb(zeroPageSize), 'INVALID_BOOK_FIELD');
+    const relaxedZero = parseAcb(zeroPageSize, { allowNonStandardPageSelector: true });
+    expect(relaxedZero.pageSize).toBe(0);
+
+    const offsetGePageSize = buildAcbBytes({
+      colorSpaceCode: 2,
+      pageSize: 5,
+      pageSelectorOffset: 5,
+      records: [{ name: 'Color', codeBytes: codeBytes('C1'), channels: [1, 2, 3, 4] }],
+    });
+    expectErrorCode(() => parseAcb(offsetGePageSize), 'INVALID_BOOK_FIELD');
+    const relaxedOffset = parseAcb(offsetGePageSize, { allowNonStandardPageSelector: true });
+    expect(relaxedOffset.pageSelectorOffset).toBe(5);
+  });
 });

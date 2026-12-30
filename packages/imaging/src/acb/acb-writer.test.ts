@@ -784,4 +784,41 @@ describe('Patch 15 WU-P15-18: sparse entries, non-boolean isSpot, page bounds', 
       'FILE_TOO_LARGE',
     );
   });
+
+  it('keeps serializeAcb pageSize/pageSelectorOffset validation strict (P32-T24)', () => {
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          version: 1,
+          bookId: 9004,
+          title: 'Strict',
+          prefix: '',
+          suffix: '',
+          description: '',
+          pageSize: 0,
+          pageSelectorOffset: 0,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [{ name: 'Red', code: 'R1', channels: { r: 255, g: 0, b: 0 } }],
+        }),
+      'INVALID_BOOK_FIELD',
+    );
+    expectErrorCode(
+      () =>
+        serializeAcb({
+          version: 1,
+          bookId: 9004,
+          title: 'Strict',
+          prefix: '',
+          suffix: '',
+          description: '',
+          pageSize: 5,
+          pageSelectorOffset: 5,
+          colorSpace: 'RGB',
+          isSpot: true,
+          entries: [{ name: 'Red', code: 'R1', channels: { r: 255, g: 0, b: 0 } }],
+        }),
+      'INVALID_BOOK_FIELD',
+    );
+  });
 });

@@ -937,7 +937,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
           'CMYK channels must be finite numbers in 0–255',
         );
       }
-      if (!hasOnlyAllowedLegacyKeys(entry as unknown as Record<string, unknown>)) {
+      if (!hasOnlyAllowedLegacyKeys(entry as unknown as Record<string, unknown>, undefined, true)) {
         pushIssue(
           issues,
           'invalid-swatch-entry',

@@ -1626,4 +1626,93 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     dup.set(src.subarray(132 + origCount * 12), 132 + (origCount + 1) * 12);
     expect(hasIccTag(dup, 'desc')).toBe(false);
   });
+
+  it('validates sRGB D65 wtpt/D50 header, XYZ tag length modulo, non-nmcl ncl2, and mluc 2-byte alignment (P32-T05, T06, T13..T17)', () => {
+    // P32-T05 & T06: built-in sRGB header illuminant is D50, wtpt tag is D65
+    const srgb = getStandardSrgbIccProfile();
+    const sv = new DataView(srgb.buffer, srgb.byteOffset, srgb.byteLength);
+    expect([sv.getInt32(68, false), sv.getInt32(72, false), sv.getInt32(76, false)]).toEqual([
+      0x0000f6d6,
+      0x00010000,
+      0x0000d32d,
+    ]);
+    const wtptIdx = findTagRecordIndex(srgb, 'wtpt');
+    const wtptOff = sv.getUint32(128 + 4 + wtptIdx * 12 + 4, false);
+    expect([
+      sv.getInt32(wtptOff + 8, false),
+      sv.getInt32(wtptOff + 12, false),
+      sv.getInt32(wtptOff + 16, false),
+    ]).toEqual([62290, 65536, 71358]);
+    const srgbInfo = inspectIccProfile(srgb);
+    expect(srgbInfo.deviceClass).toBe('mntr');
+    expect(srgbInfo.colorSpace).toBe('RGB ');
+
+    // P32-T13 & T14: XYZ tag length must be 8 + 12*n (use 24 so subsequent tag stays 4-byte aligned)
+    const badXyz = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 24 },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(badXyz)).toThrow(/8 \+ 12\*n/);
+
+    const validTwoXyz = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ', payloadLength: 32 },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    expect(() => inspectIccProfile(validTwoXyz)).not.toThrow();
+
+    // P32-T15: non-nmcl profile with truncated ncl2 rejected
+    const badNcl2 = buildSyntheticIcc({
+      deviceClass: 'prtr',
+      colorSpace: 'CMYK',
+      pcs: 'Lab ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 12 },
+        { sig: 'cprt', typeSig: 'text' },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'A2B0', typeSig: 'mft1' },
+        { sig: 'B2A0', typeSig: 'mft1' },
+        { sig: 'ncl2', typeSig: 'ncl2', payloadLength: 20 },
+      ],
+    });
+    expect(() => inspectIccProfile(badNcl2)).toThrow(/ncl2/);
+
+    // P32-T16 & T17: mluc string offset must be 2-byte aligned when strLen > 0
+    const makeMluc = (strOffset: number): Uint8Array => {
+      const buf = buildSyntheticIcc({
+        deviceClass: 'mntr',
+        colorSpace: 'GRAY',
+        pcs: 'XYZ ',
+        tags: [
+          { sig: 'desc', typeSig: 'mluc', payloadLength: 40 },
+          { sig: 'cprt', typeSig: 'text' },
+          { sig: 'wtpt', typeSig: 'XYZ ' },
+          { sig: 'kTRC', typeSig: 'curv' },
+        ],
+      });
+      const v = new DataView(buf.buffer);
+      const idx = findTagRecordIndex(buf, 'desc');
+      const off = v.getUint32(128 + 4 + idx * 12 + 4, false);
+      v.setUint32(off + 8, 1, false);
+      v.setUint32(off + 12, 12, false);
+      v.setUint32(off + 16 + 4, 4, false);
+      v.setUint32(off + 16 + 8, strOffset, false);
+      return buf;
+    };
+    expect(() => inspectIccProfile(makeMluc(29))).toThrow(/2-byte aligned/);
+    expect(() => inspectIccProfile(makeMluc(28))).not.toThrow();
+  });
 });

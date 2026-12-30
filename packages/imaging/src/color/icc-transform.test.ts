@@ -1024,4 +1024,19 @@ describe('blackPointCompensation propagation and cache keys', () => {
       vi.resetModules();
     }
   });
+
+  it('creates temp ICC files with restrictive permissions and removes them after callback (P32-T18..T20)', async () => {
+    const { stat, access } = await import('node:fs/promises');
+    const { runWithTempIccFile } = await import('./icc-temp-file.js');
+
+    let capturedPath = '';
+    await runWithTempIccFile(getStandardSrgbIccProfile(), async (iccPath) => {
+      capturedPath = iccPath;
+      const info = await stat(iccPath);
+      if (process.platform !== 'win32') {
+        expect(info.mode & 0o777).toBe(0o600);
+      }
+    });
+    await expect(access(capturedPath)).rejects.toThrow();
+  });
 });

@@ -9,11 +9,64 @@
  * @module pdf/overprint-gs
  */
 
-import type { PDFName, PDFOperator, PDFPage } from 'pdf-lib';
-import { setGraphicsState } from 'pdf-lib';
+import { PDFDict, type PDFDocument, PDFName, type PDFOperator, type PDFPage, PDFRef, setGraphicsState } from 'pdf-lib';
 
 /** Tolerance below 1.0 used to treat nearly opaque alpha values as fully opaque. */
 const ALPHA_EPSILON = 1e-9;
+
+const clonePdfDictShallow = (doc: PDFDocument, source: PDFDict): PDFDict => {
+  const cloned = PDFDict.withContext(doc.context);
+  for (const [key, value] of source.entries()) {
+    cloned.set(key, value);
+  }
+  return cloned;
+};
+
+const getOrCreateLocalExtGStateDict = (page: PDFPage): PDFDict => {
+  const extGStateName = PDFName.of('ExtGState');
+  let resources: PDFDict;
+  const own = page.node.get(PDFName.Resources);
+  if (own !== undefined) {
+    const resolved = page.doc.context.lookup(own, PDFDict);
+    if (own instanceof PDFRef) {
+      resources = clonePdfDictShallow(page.doc, resolved);
+      const sharedGs = resolved.lookupMaybe(extGStateName, PDFDict);
+      if (sharedGs !== undefined) {
+        resources.set(extGStateName, clonePdfDictShallow(page.doc, sharedGs));
+      }
+      page.node.set(PDFName.Resources, resources);
+    } else {
+      resources = resolved;
+    }
+  } else {
+    const inherited = page.node.Resources();
+    resources = PDFDict.withContext(page.doc.context);
+    if (inherited !== undefined) {
+      for (const [k, v] of inherited.entries()) resources.set(k, v);
+      const inheritedGs = inherited.lookupMaybe(extGStateName, PDFDict);
+      if (inheritedGs !== undefined) {
+        resources.set(extGStateName, clonePdfDictShallow(page.doc, inheritedGs));
+      }
+    }
+    page.node.set(PDFName.Resources, resources);
+  }
+
+  const rawGs = resources.get(extGStateName);
+  if (rawGs instanceof PDFDict) {
+    return rawGs;
+  }
+  if (rawGs !== undefined) {
+    const resolvedGs = page.doc.context.lookupMaybe(rawGs, PDFDict);
+    if (resolvedGs !== undefined) {
+      const clonedGs = clonePdfDictShallow(page.doc, resolvedGs);
+      resources.set(extGStateName, clonedGs);
+      return clonedGs;
+    }
+  }
+  const freshGs = PDFDict.withContext(page.doc.context);
+  resources.set(extGStateName, freshGs);
+  return freshGs;
+};
 
 /**
  * Options describing the graphics-state parameters to emit.
@@ -24,8 +77,8 @@ const ALPHA_EPSILON = 1e-9;
  * **Stroke-only warning (ISO 32000-1 Table 58):** when `strokeOverprint` is set
  * and `fillOverprint` is omitted, emitting only `/OP` also changes the default
  * non-stroking `/op` (the PDF default for omitted `/op` is the value of `/OP`).
- * Callers that need to preserve the current fill overprint must provide both
- * `fillOverprint` and `strokeOverprint` explicitly.
+ * Passing `fillOverprint: false` alongside `strokeOverprint: true` automatically
+ * emits `/op false` even without `explicitKnockout`.
  */
 export type OverprintGraphicsStateOptions = {
   fillOpacity?: number | undefined;
@@ -111,7 +164,11 @@ export const buildOverprintGraphicsStateOperator = (
   if (CA < 1 - ALPHA_EPSILON) state.CA = CA;
   if (options.fillOverprint === true) {
     state.op = true;
-  } else if (options.explicitKnockout === true && options.fillOverprint === false) {
+  } else if (
+    options.fillOverprint === false &&
+    (options.explicitKnockout === true || options.strokeOverprint === true)
+  ) {
+    // ISO 32000-1 Table 58: omitting /op when /OP is true implicitly enables fill overprint.
     state.op = false;
   }
   if (options.strokeOverprint === true) {
@@ -147,7 +204,9 @@ export const buildOverprintGraphicsStateOperator = (
     ...(state.OP !== undefined && { OP: state.OP }),
     ...(state.OPM !== undefined && { OPM: state.OPM }),
   });
-  const key = page.node.newExtGState('GS', dict);
+  const extGStateDict = getOrCreateLocalExtGStateDict(page);
+  const key = extGStateDict.uniqueKey('GS');
+  extGStateDict.set(key, dict);
   pageCache.set(cacheKey, key);
   return setGraphicsState(key);
 };

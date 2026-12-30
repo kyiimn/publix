@@ -1448,4 +1448,21 @@ describe('Patch 15.3 WU-P15.3-01~03: mixed-ink group spotName dup, invalid spot 
     );
     expect(nfcGroupIssues.some((i) => i.code === 'duplicate-mixed-ink-spot-name')).toBe(true);
   });
+
+  it('uses single-pass kind snapshot in validateSwatchGraph for stateful kind getters (P32-T04)', () => {
+    let kindReads = 0;
+    const tricky = {
+      c: 0,
+      m: 255,
+      y: 0,
+      k: 0,
+      get kind(): undefined | 'base' {
+        kindReads += 1;
+        return kindReads === 1 ? undefined : 'base';
+      },
+    } as unknown as ColorSwatchEntry;
+    const codes = issueCodes({ Tricky: tricky });
+    expect(codes).not.toContain('invalid-swatch-entry');
+    expect(kindReads).toBe(1);
+  });
 });

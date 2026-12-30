@@ -1332,3 +1332,19 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 파일 **9/9 files (291/291 tests) PASS**.
 * `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS** (`validate-pdfx4.test.ts` 기존 `mft1` `gridPoints: 0` 픽스처 6건 외 신규 회귀 0건).
 
+---
+
+## Patch 32 검증/패치 로그 — sRGB `wtpt` · Overprint GS · ICC · Temp File · ACB Opt-In (2026-12-30)
+
+* `WU-P32-02` (`M-02`): `srgb-profile.ts` — `wtpt` 태그 D65 정정(헤더 illuminant D50 유지, `P32-T05`~`P32-T06`).
+* `WU-P32-03` (`M-03`): `overprint-gs.ts` — 공유/상속 `/Resources`·`/ExtGState` 페이지 로컬 복제 (`P32-T07`~`P32-T08`).
+* `WU-P32-04` (`M-04`): `overprint-gs.ts` — `strokeOverprint === true && fillOverprint === false` 시 `/op false` 자동 방출 (`P32-T09`~`P32-T11`).
+* `WU-P32-05` (`L-02`): `pdf/index.ts` — `type PdfSpotProfile`, `type PdfMixingHintOptions` 배럴 export 추가 (`P32-T12`).
+* `WU-P32-06` (`L-03`), `WU-P32-07` (`L-04`), `WU-P32-08` (`L-05`): `icc-profile.ts` — `XYZ ` `(length - 8) % 12 === 0`, 비-`nmcl` `ncl2` 구조 검증, `mluc` 2바이트 정렬 검증 (`P32-T13`~`P32-T17`).
+* `WU-P32-09` (`L-06`, `L-07`): `icc-transform.ts` `formatSyncExecErrorDetail` 재사용, `icc-temp-file.ts` `{ flag: 'wx', mode: 0o600 }` 적용 (`P32-T18`~`P32-T20`).
+* `WU-P32-10` (`L-08`): `acb-types.ts`, `acb-parser.ts` — `parseAcb` opt-in `allowNonStandardPageSelector?: boolean`(기본 `false`, `P32-T21`~`P32-T24`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 10개 파일 **10/10 files (308/308 tests) PASS**.
+* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
+
