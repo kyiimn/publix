@@ -1284,3 +1284,41 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `color-resolver.test.ts`: **41/46 PASS** (`WU-14.1-03`, `WU-12-13`, `MixedProto`, `WU-P18-01` 전수 PASS 확인; 기존 pre-existing 5건만 `'#FFFFFF'` vs Patch 37 `'transparent'` 기대값 불일치)
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
   * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 53 검증/패치 로그 — 잔여 경계케이스 20건 근본 해소 + `color-resolver.test.ts` 46/46 녹색 달성 + 공개 함수 공통 계약 테스트 행렬 완성 (2026-12-31)
+
+* **기준**: 메인 `e9100ff1` / 서브모듈 `packages/layout-element` `8ca4df5`
+* **수정 내용 (`WU-P53-01` ~ `WU-P53-12`)**:
+  * `WU-P53-01` (`E-01`, High): `src/engine/color-resolver.ts` `_snapshotNormalizedSwatch` — `base`·`mixed-ink` 양 루프에 `FORBIDDEN_SWATCH_KEYS.has(key)` 필터 추가(`"__proto__"` own key 프로토타입 변조 차단).
+  * `WU-P53-02` (`E-02`, Medium): `src/engine/color-resolver.ts` `_resolveCmyk` — `entry.systemRole === "registration"` 분기 추가(4-API 정합).
+  * `WU-P53-03` (`E-03` Medium, `E-04` Low): `src/engine/color-conversion.ts` — `cmykToRgb(null)` K100 폴백 가드, `labD50ToSrgb`·`blendSubtractiveInksToRgb` 단일 스냅샷 읽기(`labL`/`labA`/`labB`, `rgb`·`r`/`g`/`b`).
+  * `WU-P53-04` (`E-05`/`E-06`, Low): `src/engine/tint.ts` `normalizeOptionalTint`에서 `undefined`/`null`만 `undefined`, 기타 비숫자 런타임 값은 `0` fail-safe 통일(`tint.test.ts` 동기화). `src/engine/ink-alias.ts` `breakInkAliasCycles`에 `isPlainObjectRecord` 및 `FORBIDDEN_INK_KEYS` 가드 추가.
+  * `WU-P53-05` (`E-07` High, `E-08` Medium, `E-09` Low): `text-color-inheritance.ts` `COUPLED_TEXT_COLOR_CHANNELS` export 및 빈/공백 `override[colorKey]` 스킵; `note-style-query.ts` 48·78행 `mergeCoupledTextColorLayer` 교체; `edit/core/paragraph-style.ts` 문자 스타일 재정의 추출 시 고아 `tintKey`/`opKey` 제거.
+  * `WU-P53-06` (`E-10`, Medium): `text-frame-engine.ts` `set textStyle`/`set inheritStyle`에 `_drawListCache = null` 무효화 추가(`_computeLayoutInputHash` 무변경); `paragraph-canvas.ts` `LineSpan.defaultMainPaintKey` 추가 및 라인 재사용 조건 비교.
+  * `WU-P53-07` (`E-11` Medium, `E-12` Low): `color-references.ts` `visitParagraphStyle` 추가(문서/마스터/스타일/페이지/텍스트 프레임/문단 블록 전수 순회); `document-normalize.ts` `cleanParagraphStyleColorDefaults` 추가(`markerStyle` 참조 동일성 보존).
+  * `WU-P53-08` (`E-13` Medium, `E-14` Low): `book-sync.ts` `planInkManager`에 `deletedMixedKeys` 전달 대칭화(`synchronizeBookDocument`↔`detectBookSyncDrift`); `document-normalize.ts` `droppedColorKeys` 수집 후 `normalizeInkManager`에서 탈락 손상 색상 키 `aliasTo` 거부(외부 배치 별색 보존).
+  * `WU-P53-09` (`E-15`, Low): `color-references.ts`·`document-normalize.ts`·`book-normalize.ts` 비정상 JSON `null`/비배열/비객체 가드 추가(`@throws 없음` 준수).
+  * `WU-P53-10` (`E-16` Medium, `E-17` Low): `utils/css-color.ts` `isVisibleColorOverprint`/`isTextFillOverprintActive`에 `.trim()` 및 선택적 3번째 인자 `resolvedCssColor` 투명 가드 추가; `column.element.ts`·`table-engine.ts` 공백 전용 색상 트림 통일.
+  * `WU-P53-11` (`E-18`, Medium): DOM 렌더러 6곳(`frame.element.ts` 4-div/타원/라운드/선 `strokeTint`, `note-band-dom.ts` 0mm 구분선, `td.element.ts` 0mm 대각선, `table.element.ts` `widthPx <= 0`, `text-frame.element.ts` columnRule `""`→`[Black]`, `text-edit-controller.ts` 낙관적 span/장식) 투명·0두께 `data-overprint` 일괄 정리.
+  * `WU-P53-12` (`E-19`, `E-20`): `color-resolver.test.ts` 레거시 `'#FFFFFF'` 5건 `'transparent'`로 갱신(**46/46 PASS**); `public-contract-matrix.test.ts` (`P53-T01..T16`, **61/61 PASS**) 및 `spot-color-dom.test.ts` (`P53-D01`/`D04`/`D05`) 확장.
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `color-resolver.test.ts`: **PASS (46/46)**
+  * `public-contract-matrix.test.ts`: **PASS (61/61)**
+  * `spot-color-dom.test.ts`: **PASS (26/26)**
+  * `document-normalize-ink.test.ts`: **PASS (11/11)**
+  * `book-sync-drift.test.ts`: **PASS (6/6)**
+  * `book-normalize.test.ts`: **PASS (9/9)**
+  * `ink-alias.test.ts`: **PASS (1/1)**
+  * `tint.test.ts`: **PASS (2/2)**
+  * `text-color-inheritance.test.ts`: **PASS (9/9)**
+  * `long-doc-byte-identity.test.ts`: **PASS (3/3)**
+  * `paragraph-canvas-marker-reuse.test.ts`, `style-override-ops.test.ts`: **PASS**
+  * **기존(pre-existing) 구 기대값 불일치 (Patch 53 미변경 영역)**: `book-sync.test.ts` 11건 / `color-references.test.ts` 1건(Patch 40/42/50 `aliasTo` 제거·빈 `inkManager` 정규화).
+  * `git status --short packages/core`: **출력 0줄** (`packages/core` 무변경 동결 확인)
+  * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인)
+  * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
+  * 커밋/푸시 미수행.
