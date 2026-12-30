@@ -88,6 +88,8 @@ export type OverprintGraphicsStateOptions = {
   overprintMode?: 0 | 1 | undefined;
   /** Explicitly emits `/op false` / `/OP false` knockout flags when overprint is false. */
   explicitKnockout?: boolean | undefined;
+  /** Target PDF/X profile; when `'pdfx1a'`, opacity < 1 throws `RangeError` (ISO 15930-1). */
+  profile?: 'pdfx1a' | 'pdfx4' | undefined;
 };
 
 /** Normalized set of `/ExtGState` entries that form the cache key. */
@@ -140,7 +142,7 @@ const buildCacheKey = (state: NormalizedExtGState): string => {
  * @param page - Target PDF page.
  * @param options - Graphics-state parameters.
  * @returns `gs` operator or `null`.
- * @throws This function does not throw.
+ * @throws {RangeError} When `profile` is `'pdfx1a'` and `fillOpacity`/`strokeOpacity` is `< 1`.
  *
  * @example
  * ```ts
@@ -158,6 +160,12 @@ export const buildOverprintGraphicsStateOperator = (
 ): PDFOperator | null => {
   const ca = normalizeOpacity(options.fillOpacity);
   const CA = normalizeOpacity(options.strokeOpacity ?? options.fillOpacity);
+
+  if (options.profile === 'pdfx1a' && (ca < 1 - ALPHA_EPSILON || CA < 1 - ALPHA_EPSILON)) {
+    throw new RangeError(
+      'PDF/X-1a forbids transparency (ExtGState /ca or /CA < 1) per ISO 15930-1',
+    );
+  }
 
   const state: NormalizedExtGState = {};
   if (ca < 1 - ALPHA_EPSILON) state.ca = ca;

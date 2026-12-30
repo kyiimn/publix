@@ -12,7 +12,7 @@ import {
   type BaseColorSwatch,
   type CMYKColorSet,
 } from './color-swatch.js';
-import { isSpotSwatch, isValidSpotPlateName, validateSwatchGraph } from './color-swatch-graph.js';
+import { isSpotSwatch, isValidMixedInkSpotComponent, isValidSpotPlateName, validateSwatchGraph } from './color-swatch-graph.js';
 import {
   clampTintPercent,
   clampUnitTint,
@@ -22,6 +22,7 @@ import {
   ColorResolver,
   combineSubtractiveTintPercent,
   isLegacyCmykColor as layoutIsLegacyCmykColor,
+  isValidMixedInkSpotComponent as layoutIsValidMixedInkSpotComponent,
   normalizeSpotColorantName,
   normalizeSwatchEntry as layoutNormalizeSwatchEntry,
   sanitizeSwatchForSerialization as layoutSanitizeSwatchForSerialization,
@@ -34,6 +35,7 @@ import {
   applyTintToRgb as layoutApplyTintToRgb,
   blendSubtractiveInksToRgb as layoutBlendSubtractiveInksToRgb,
   labD50ToSrgb as layoutLabD50ToSrgb,
+  opacityToHex as layoutOpacityToHex,
 } from '@layout-engine/color-conversion.js';
 
 const makeSpot = (spotName?: string, overrides: Partial<BaseColorSwatch> = {}): BaseColorSwatch =>
@@ -523,5 +525,72 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
       g: 128,
       b: 128,
     });
+  });
+
+  it('matches Patch 35 null spotName, NFC merge, non-throwing resolver, and opacityToHex parity (P35-T01..T04)', () => {
+    // P35-T01: spotName: null rejected consistently across core and layout-element
+    const nullSpotSet: CMYKColorSet = {
+      NullSpot: {
+        kind: 'base',
+        colorType: 'spot',
+        colorModel: 'cmyk',
+        cmyk: { c: 0, m: 255, y: 0, k: 0 },
+        spotName: null as unknown as string,
+      },
+      TintOfNull: { kind: 'tint', parentName: 'NullSpot', tint: 50 },
+    };
+    expect(isSpotSwatch('NullSpot', nullSpotSet)).toBe(false);
+    expect(isSpotSwatch('TintOfNull', nullSpotSet)).toBe(false);
+    expect(isValidMixedInkSpotComponent(nullSpotSet, 'NullSpot')).toBe(false);
+    expect(layoutIsValidMixedInkSpotComponent(nullSpotSet, 'NullSpot')).toBe(false);
+    const nullResolver = new ColorResolver();
+    nullResolver.init(nullSpotSet);
+    expect(nullResolver.isSpot('NullSpot')).toBe(false);
+    expect(nullResolver.isSpot('TintOfNull')).toBe(false);
+    expect(nullResolver.getPrintColorSpec('NullSpot').kind).toBe('process');
+
+    // P35-T02: NFC vs NFD spot plate names merge into a single colorant in Mixed Ink
+    const nfcSet: CMYKColorSet = {
+      SpotA: makeSpot('Caf\u00E9'),
+      SpotB: makeSpot('Cafe\u0301'),
+      Mix: {
+        kind: 'mixed-ink',
+        components: [
+          { name: 'SpotA', type: 'spot', tint: 50 },
+          { name: 'SpotB', type: 'spot', tint: 50 },
+        ],
+      },
+    };
+    const nfcResolver = new ColorResolver();
+    nfcResolver.init(nfcSet);
+    const mixSpec = nfcResolver.getPrintColorSpec('Mix') as {
+      kind: string;
+      colorants: Array<{ tint: number }>;
+    };
+    expect(mixSpec.kind).toBe('devicen');
+    expect(mixSpec.colorants).toHaveLength(1);
+    expect(mixSpec.colorants[0]!.tint).toBeCloseTo(combineSubtractiveTintPercent(50, 50), 6);
+
+    // P35-T03: invalid entries do not throw RangeError from resolver helpers
+    const corruptSet: CMYKColorSet = {
+      Bogus: { kind: 'bogus' } as unknown as BaseColorSwatch,
+      OutOfRange: { c: 999, m: 0, y: 0, k: 0 },
+    };
+    expect(layoutIsValidMixedInkSpotComponent(corruptSet, 'Bogus')).toBe(false);
+    expect(layoutIsValidMixedInkSpotComponent(corruptSet, 'OutOfRange')).toBe(false);
+    const corruptResolver = new ColorResolver();
+    corruptResolver.init(corruptSet);
+    expect(corruptResolver.isSpot('Bogus')).toBe(false);
+    expect(corruptResolver.isSpot('OutOfRange')).toBe(false);
+    expect(corruptResolver.getPrintColorSpec('Bogus').kind).toBe('process');
+    expect(corruptResolver.getPrintColorSpec('OutOfRange').kind).toBe('process');
+
+    // P35-T04: opacityToHex handles non-finite inputs safely
+    expect(layoutOpacityToHex(Number.NaN)).toBe('00');
+    expect(layoutOpacityToHex(Number.POSITIVE_INFINITY)).toBe('00');
+    expect(layoutOpacityToHex(Number.NEGATIVE_INFINITY)).toBe('00');
+    expect(layoutOpacityToHex(0)).toBe('00');
+    expect(layoutOpacityToHex(0.5)).toBe('80');
+    expect(layoutOpacityToHex(1)).toBe('FF');
   });
 });

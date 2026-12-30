@@ -882,7 +882,21 @@ export const emitSpotRasterPdf = async (
 
   let succeeded = false;
   try {
-    await fs.writeFile(outputPath, await doc.save());
+    const rawPdfBytes = await doc.save({ useObjectStreams: profile !== 'pdfx1a' });
+    const targetMinorByte = profile === 'pdfx1a' ? 0x33 : 0x36; // '3' (1.3) or '6' (1.6)
+    if (
+      rawPdfBytes.length >= 8 &&
+      rawPdfBytes[0] === 0x25 && // %
+      rawPdfBytes[1] === 0x50 && // P
+      rawPdfBytes[2] === 0x44 && // D
+      rawPdfBytes[3] === 0x46 && // F
+      rawPdfBytes[4] === 0x2d && // -
+      rawPdfBytes[5] === 0x31 && // 1
+      rawPdfBytes[6] === 0x2e    // .
+    ) {
+      rawPdfBytes[7] = targetMinorByte;
+    }
+    await fs.writeFile(outputPath, rawPdfBytes);
     if (!(await isFileValid(outputPath))) {
       throw new Error(`Spot raster conversion produced missing or empty output: ${outputPath}`);
     }

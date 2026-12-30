@@ -56,6 +56,22 @@ export const MAX_MIXED_INK_GROUP_COMBINATIONS = 4096;
 const normalizeSpotPlateKey = (name: string): string =>
   name.normalize('NFC').trim().toLowerCase();
 
+const snapshotEntryRecord = (
+  record: Record<string, unknown>,
+  preReadKind: unknown,
+  hasKindProp: boolean,
+): Record<string, unknown> => {
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  if (hasKindProp) {
+    out.kind = preReadKind;
+  }
+  for (const key of Object.keys(record)) {
+    if (key === 'kind') continue;
+    out[key] = record[key];
+  }
+  return out;
+};
+
 const ALLOWED_TINT_SWATCH_KEYS: ReadonlySet<string> = new Set([
   'kind',
   'parentName',
@@ -876,12 +892,29 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
   // RIP/프리프레스 오인쇄를 방지하기 위해 case-insensitive로 통일한다.
   // (ISO 32000-1 §7.3.5 PDF Name은 대소문자 구분이지만 authoring SSOT가 더 보수적 정책 적용)
   const seenSpotPlates = new Map<string, string>(); // normalizedSpotPlate -> first swatchName
-
+  const snapshottedSet = Object.create(null) as CMYKColorSet;
+  const rawEntries: Array<{ swatchName: string; entry: unknown }> = [];
   for (const swatchName of Object.keys(set)) {
     if (FORBIDDEN_SWATCH_KEYS.has(swatchName)) {
       continue;
     }
-    const entry = set[swatchName];
+    const entry: unknown = set[swatchName];
+    rawEntries.push({ swatchName, entry });
+    if (isPlainObjectRecord(entry)) {
+      const rec = entry as Record<string, unknown>;
+      const hasKindProp = 'kind' in rec;
+      const entryKind: unknown = hasKindProp ? rec.kind : undefined;
+      snapshottedSet[swatchName] = snapshotEntryRecord(
+        rec,
+        entryKind,
+        hasKindProp,
+      ) as unknown as ColorSwatchEntry;
+    } else if (entry !== undefined) {
+      snapshottedSet[swatchName] = entry as ColorSwatchEntry;
+    }
+  }
+
+  for (const { swatchName, entry } of rawEntries) {
     if (entry === undefined) {
       pushIssue(
         issues,
@@ -920,7 +953,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
       continue;
     }
 
-    const entryRecord = entry as unknown as Record<string, unknown>;
+    const entryRecord = snapshottedSet[swatchName] as unknown as Record<string, unknown>;
     const entryKind: unknown = entryRecord.kind;
     if (
       entryKind === undefined &&
@@ -991,7 +1024,7 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
 
     switch (entryKind) {
       case 'base': {
-        const baseEntry = entry as unknown as BaseColorSwatch;
+        const baseEntry = entryRecord as unknown as BaseColorSwatch;
         validateBaseSwatch(swatchName, baseEntry, issues);
         if (baseEntry.colorType === 'spot' && baseEntry.systemRole !== 'registration') {
           const effectiveSpotName = baseEntry.spotName !== undefined ? baseEntry.spotName : swatchName;
@@ -1013,10 +1046,10 @@ export const validateSwatchGraph = (set: CMYKColorSet): SwatchGraphIssue[] => {
         break;
       }
       case 'tint':
-        validateTintSwatch(swatchName, entry as unknown as TintColorSwatch, set, issues);
+        validateTintSwatch(swatchName, entryRecord as unknown as TintColorSwatch, snapshottedSet, issues);
         break;
       case 'mixed-ink':
-        validateMixedInkSwatch(swatchName, entry as unknown as MixedInkColorSwatch, set, issues);
+        validateMixedInkSwatch(swatchName, entryRecord as unknown as MixedInkColorSwatch, snapshottedSet, issues);
         break;
       default:
         pushIssue(

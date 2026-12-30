@@ -1737,4 +1737,28 @@ describe('inspectIccProfile — ICC.1 prtr LUT requirement (WU-P8.1-07)', () => 
     expect(() => inspectIccProfile(makeWithChad('sf32', 40))).toThrow(/44 bytes/);
     expect(() => inspectIccProfile(makeWithChad('sf32', 48))).toThrow(/44 bytes/);
   });
+
+  it('rejects partially overlapping tag payloads while allowing identical shared ranges (P35-T13, P35-T14)', () => {
+    // P35-T13: partial overlap between desc and cprt
+    const overlap = buildSyntheticIcc({
+      deviceClass: 'mntr',
+      colorSpace: 'GRAY',
+      pcs: 'XYZ ',
+      tags: [
+        { sig: 'desc', typeSig: 'desc', payloadLength: 60 },
+        { sig: 'cprt', typeSig: 'text', payloadLength: 48 },
+        { sig: 'wtpt', typeSig: 'XYZ ' },
+        { sig: 'kTRC', typeSig: 'curv' },
+      ],
+    });
+    const ov = new DataView(overlap.buffer);
+    const descIdx = findTagRecordIndex(overlap, 'desc');
+    const cprtIdx = findTagRecordIndex(overlap, 'cprt');
+    const descOff = ov.getUint32(128 + 4 + descIdx * 12 + 4, false);
+    ov.setUint32(128 + 4 + cprtIdx * 12 + 4, descOff + 32, false);
+    expect(() => inspectIccProfile(overlap)).toThrow(/partially overlap/);
+
+    // P35-T14: identical shared rTRC/gTRC/bTRC range allowed (standard sRGB shares TRC)
+    expect(() => inspectIccProfile(getStandardSrgbIccProfile())).not.toThrow();
+  });
 });

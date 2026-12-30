@@ -1368,3 +1368,17 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 * `WU-P34-01`: `packages/imaging/src/color/icc-transform.test.ts` — `node:fs` (`promises.writeFile`, `writeFileSync`) 래핑 스파이로 `getLabTransportConfigSync`, `transformRgbToLabWithIccSync`, `runMagickBatch`의 `{ flag: 'wx', mode: 0o600 }` 옵션 직접 단언 (`P34-T01`).
 * **검증 결과**: `@publix/imaging` `tsc --noEmit` **PASS**, `icc-transform.test.ts` **52/52 PASS** (전체 **39/39 files, 675 passed, 1 skipped, 0 failed**).
 
+---
+
+## Patch 35 검증/패치 로그 — TIFF/PSD 파서 · MixingHints · ICC 겹침 · PDF/X 헤더 (WU-P35-07~12, 2026-12-30)
+
+* `WU-P35-07` (`H-03`): `psd-tiff-spot-parser.ts` — TIFF `PhotometricInterpretation` 명시 검증(`P35-T06`~`P35-T07`).
+* `WU-P35-08` (`M-02`): `spot-color-space.ts` — 미방출 `/MixingHints`에서 `processSolidityDefs` 상태 오염 차단(`P35-T08`; `P31-T12`/`P31-T13` 현행 계약 갱신).
+* `WU-P35-09` (`M-03`): `psd-tiff-spot-parser.ts` — IRB `0x042B`(1067) Lab alternate 허용(`P35-T09`).
+* `WU-P35-10` (`M-04`, `L-04`): `psd-tiff-spot-parser.ts` — PSD 0×0 크기 거부, 1-bit CMYK `invertPlane(..., depth)`, TIFF strip 상한 검증(`P35-T10`~`P35-T12`).
+* `WU-P35-11` (`L-03`): `icc-profile.ts` — 태그 페이로드 부분 겹침 거부(동일 공유 범위 허용, `P35-T13`~`P35-T14`).
+* `WU-P35-12` (`L-05`): `overprint-gs.ts` `pdfx1a` 투명도 `RangeError` 가드(`P35-T15`), `spot-raster-to-pdf.ts` `%PDF-1.3`/`%PDF-1.6` 헤더 정렬 및 `useObjectStreams: profile !== 'pdfx1a'`(`P35-T16`).
+
+### 검증 결과
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (680 passed, 1 skipped, 0 failed)**.
+

@@ -1225,4 +1225,34 @@ describe('convertSpotRasterToPdfToFile — legacy fallback', () => {
       ).resolves.toBe(false);
     });
   });
+
+  it('emits %PDF-1.3 header for pdfx1a and %PDF-1.6 header for pdfx4 (P35-T16)', async () => {
+    const linear13 = Array.from({ length: 13 }, (_, i) => Math.round((i / 12) * 1000));
+    const duotone = buildDuotoneBlock([
+      { name: 'Black', color: { c: 0, m: 0, y: 0, k: 255 }, curve: linear13 },
+    ]);
+    const psd = buildPsd({
+      width: 2,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 8,
+      colorModeData: duotone,
+      compression: 0,
+      imageData: [0, 255],
+    });
+    await withFixture('ver', 'psd', psd, async (inputPath) => {
+      const out1a = join(testOutDir, 'ver-1a.pdf');
+      const out4 = join(testOutDir, 'ver-4.pdf');
+      expect(await convertSpotRasterToPdfToFile(inputPath, out1a, { profile: 'pdfx1a' })).toBe(true);
+      expect(await convertSpotRasterToPdfToFile(inputPath, out4, { profile: 'pdfx4' })).toBe(true);
+
+      const bytes1a = await readFile(out1a);
+      const bytes4 = await readFile(out4);
+      expect(bytes1a.subarray(0, 8).toString('latin1')).toBe('%PDF-1.3');
+      expect(bytes4.subarray(0, 8).toString('latin1')).toBe('%PDF-1.6');
+      await expect(PDFDocument.load(bytes1a, { updateMetadata: false })).resolves.toBeDefined();
+      await expect(PDFDocument.load(bytes4, { updateMetadata: false })).resolves.toBeDefined();
+    });
+  });
 });

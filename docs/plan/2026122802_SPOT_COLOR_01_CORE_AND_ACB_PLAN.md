@@ -1183,30 +1183,6 @@ pnpm --dir packages/pdf-renderer test
 
 ---
 
-## Patch 34 검증/패치 로그 — 단일 스냅샷 `normalizeSwatchEntry` · `wx`/`0o600` 스파이 · 교차 패리티 (2026-12-30)
-
-* **기준 커밋**: `publix` `8f9c7c37` (`packages/layout-element` 서브모듈 `646da0d`)
-* **대상**: `packages/core/src/lib/{color-swatch,color-swatch.test,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/imaging/src/color/icc-transform.test.ts`, `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`
-
-### 적용 내역 (`WU-P34-01` ~ `WU-P34-05`)
-* `WU-P34-01`: `icc-transform.test.ts` — `node:fs` (`promises.writeFile`, `writeFileSync`) 래핑 스파이로 `getLabTransportConfigSync`, `transformRgbToLabWithIccSync`, `runMagickBatch`의 `{ flag: 'wx', mode: 0o600 }` 옵션 직접 단언 (`P34-T01`).
-* `WU-P34-02`: `color-swatch.ts` — `normalizeSwatchEntry`에서 `kind` 및 `c/m/y/k`를 단일 스냅샷으로 읽도록 통합(기존 `RangeError` 메시지·참조 동일성 유지, `P34-T02`~`P34-T03`).
-* `WU-P34-03`: `packages/layout-element/src/engine/color-resolver.ts` — `normalizeSwatchEntry`를 `WU-P34-02`와 동일 단일 스냅샷 로직으로 SSOT 동기화.
-* `WU-P34-04`: `packages/layout-element/src/engine/color-conversion.ts` — `applyTintToRgb`·`blendSubtractiveInksToRgb`의 stale `@throws 없음` JSDoc을 실제 `RangeError` 계약에 맞게 정정.
-* `WU-P34-05`: `layout-engine-parity.d.ts` — `@layout-engine/color-conversion.js` 타입 선언 추가; `cross-package-ssot-parity.test.ts` — 단일 읽기 패리티(`P34-T04`) 및 `color-conversion` `RangeError` 가드 실측 테스트(`P34-T05`) 추가.
-
-### 검증 결과
-* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (168/168 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (675 passed, 1 skipped, 0 failed)** (`icc-transform.test.ts` **52/52 PASS**).
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (151/151 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (262/262 tests) PASS**.
-* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
-* `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
-* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `FORBIDDEN_SWATCH_KEYS` 단일 정의(`color-swatch.ts`) 확인.
-
----
-
 ## Patch 28 검증/패치 로그 — Core & Imaging 확정 결함 (F-01 ~ F-09, 2026-12-30)
 
 * **기준 커밋**: `publix` `3cd293f4`, `packages/layout-element` 서브모듈 `5f546fe` (소스 동기화 완료, `dist/` 미생성)
@@ -1225,30 +1201,6 @@ pnpm --dir packages/pdf-renderer test
 
 ### 검증 결과
 * `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
-
----
-
-## Patch 34 검증/패치 로그 — 단일 스냅샷 `normalizeSwatchEntry` · `wx`/`0o600` 스파이 · 교차 패리티 (2026-12-30)
-
-* **기준 커밋**: `publix` `8f9c7c37` (`packages/layout-element` 서브모듈 `646da0d`)
-* **대상**: `packages/core/src/lib/{color-swatch,color-swatch.test,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/imaging/src/color/icc-transform.test.ts`, `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`
-
-### 적용 내역 (`WU-P34-01` ~ `WU-P34-05`)
-* `WU-P34-01`: `icc-transform.test.ts` — `node:fs` (`promises.writeFile`, `writeFileSync`) 래핑 스파이로 `getLabTransportConfigSync`, `transformRgbToLabWithIccSync`, `runMagickBatch`의 `{ flag: 'wx', mode: 0o600 }` 옵션 직접 단언 (`P34-T01`).
-* `WU-P34-02`: `color-swatch.ts` — `normalizeSwatchEntry`에서 `kind` 및 `c/m/y/k`를 단일 스냅샷으로 읽도록 통합(기존 `RangeError` 메시지·참조 동일성 유지, `P34-T02`~`P34-T03`).
-* `WU-P34-03`: `packages/layout-element/src/engine/color-resolver.ts` — `normalizeSwatchEntry`를 `WU-P34-02`와 동일 단일 스냅샷 로직으로 SSOT 동기화.
-* `WU-P34-04`: `packages/layout-element/src/engine/color-conversion.ts` — `applyTintToRgb`·`blendSubtractiveInksToRgb`의 stale `@throws 없음` JSDoc을 실제 `RangeError` 계약에 맞게 정정.
-* `WU-P34-05`: `layout-engine-parity.d.ts` — `@layout-engine/color-conversion.js` 타입 선언 추가; `cross-package-ssot-parity.test.ts` — 단일 읽기 패리티(`P34-T04`) 및 `color-conversion` `RangeError` 가드 실측 테스트(`P34-T05`) 추가.
-
-### 검증 결과
-* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (168/168 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (675 passed, 1 skipped, 0 failed)** (`icc-transform.test.ts` **52/52 PASS**).
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (153/153 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 6개 테스트 파일(`icc-profile`, `icc-transform`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`) **6/6 files (264/264 tests) PASS**.
-* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
-* `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
-* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `isPlainObjectRecord` 단일 정의(`color-swatch.ts:331`) 확인.
 
 ---
 
@@ -1310,30 +1262,6 @@ pnpm --dir packages/pdf-renderer test
 
 ### 검증 결과
 * `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
-
----
-
-## Patch 34 검증/패치 로그 — 단일 스냅샷 `normalizeSwatchEntry` · `wx`/`0o600` 스파이 · 교차 패리티 (2026-12-30)
-
-* **기준 커밋**: `publix` `8f9c7c37` (`packages/layout-element` 서브모듈 `646da0d`)
-* **대상**: `packages/core/src/lib/{color-swatch,color-swatch.test,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/imaging/src/color/icc-transform.test.ts`, `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`
-
-### 적용 내역 (`WU-P34-01` ~ `WU-P34-05`)
-* `WU-P34-01`: `icc-transform.test.ts` — `node:fs` (`promises.writeFile`, `writeFileSync`) 래핑 스파이로 `getLabTransportConfigSync`, `transformRgbToLabWithIccSync`, `runMagickBatch`의 `{ flag: 'wx', mode: 0o600 }` 옵션 직접 단언 (`P34-T01`).
-* `WU-P34-02`: `color-swatch.ts` — `normalizeSwatchEntry`에서 `kind` 및 `c/m/y/k`를 단일 스냅샷으로 읽도록 통합(기존 `RangeError` 메시지·참조 동일성 유지, `P34-T02`~`P34-T03`).
-* `WU-P34-03`: `packages/layout-element/src/engine/color-resolver.ts` — `normalizeSwatchEntry`를 `WU-P34-02`와 동일 단일 스냅샷 로직으로 SSOT 동기화.
-* `WU-P34-04`: `packages/layout-element/src/engine/color-conversion.ts` — `applyTintToRgb`·`blendSubtractiveInksToRgb`의 stale `@throws 없음` JSDoc을 실제 `RangeError` 계약에 맞게 정정.
-* `WU-P34-05`: `layout-engine-parity.d.ts` — `@layout-engine/color-conversion.js` 타입 선언 추가; `cross-package-ssot-parity.test.ts` — 단일 읽기 패리티(`P34-T04`) 및 `color-conversion` `RangeError` 가드 실측 테스트(`P34-T05`) 추가.
-
-### 검증 결과
-* `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (168/168 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (675 passed, 1 skipped, 0 failed)** (`icc-transform.test.ts` **52/52 PASS**).
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (157/157 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 대상 9개 테스트 파일(`icc-profile`, `icc-transform`, `icc-transform-rgb-args`, `icc-transform-rgb-lab`, `lab-conversion`, `spot-color-space`, `acb-parser`, `acb-writer`, `magick-cli`) **9/9 files (286/286 tests) PASS**.
-* `@publix/pdf-renderer`: `tsc --noEmit` **PASS**, `cross-package-ssot-parity.test.ts` **4/4 PASS**.
-* `@publix/dtp-dto`: `tsc --noEmit` **PASS**, `vitest run` **16/16 files (140/140 tests) PASS**.
-* 정적 불변식: `apps/cts`·`packages/cts` 무변경, `packages/layout-element/dist` 미추적, `assertValidRawCodeBytes`·`isValidSpotPlateName` 단일소스 확인.
 
 ---
 
@@ -1438,19 +1366,26 @@ pnpm --dir packages/pdf-renderer test
 
 ---
 
-## Patch 34 검증/패치 로그 — 단일 스냅샷 `normalizeSwatchEntry` · `wx`/`0o600` 스파이 · 교차 패리티 (2026-12-30)
+## Patch 35 검증/패치 로그 — Submodule SSOT · PSD/TIFF · MixingHints · ICC 겹침 · PDF/X 헤더 (H-01~H-03, M-01~M-04, L-01~L-05, 2026-12-30)
 
-* **기준 커밋**: `publix` `8f9c7c37` (`packages/layout-element` 서브모듈 `646da0d`)
-* **대상**: `packages/core/src/lib/{color-swatch,color-swatch.test,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/imaging/src/color/icc-transform.test.ts`, `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`
+* **기준 커밋**: `publix` `5965b212` (`packages/layout-element` 서브모듈 `e090e4f`)
+* **대상**: `packages/layout-element/src/engine/{color-resolver,color-conversion}.ts`, `packages/core/src/lib/{color-swatch-graph,layout-engine-parity.d,cross-package-ssot-parity.test}.ts`, `packages/imaging/src/image/{psd-tiff-spot-parser,spot-raster-to-pdf}.ts`, `packages/imaging/src/pdf/{spot-color-space,overprint-gs}.ts`, `packages/imaging/src/color/icc-profile.ts`
 
-### 적용 내역 (`WU-P34-01` ~ `WU-P34-05`)
-* `WU-P34-01`: `icc-transform.test.ts` — `node:fs` (`promises.writeFile`, `writeFileSync`) 래핑 스파이로 `getLabTransportConfigSync`, `transformRgbToLabWithIccSync`, `runMagickBatch`의 `{ flag: 'wx', mode: 0o600 }` 옵션 직접 단언 (`P34-T01`).
-* `WU-P34-02`: `color-swatch.ts` — `normalizeSwatchEntry`에서 `kind` 및 `c/m/y/k`를 단일 스냅샷으로 읽도록 통합(기존 `RangeError` 메시지·참조 동일성 유지, `P34-T02`~`P34-T03`).
-* `WU-P34-03`: `packages/layout-element/src/engine/color-resolver.ts` — `normalizeSwatchEntry`를 `WU-P34-02`와 동일 단일 스냅샷 로직으로 SSOT 동기화.
-* `WU-P34-04`: `packages/layout-element/src/engine/color-conversion.ts` — `applyTintToRgb`·`blendSubtractiveInksToRgb`의 stale `@throws 없음` JSDoc을 실제 `RangeError` 계약에 맞게 정정.
-* `WU-P34-05`: `layout-engine-parity.d.ts` — `@layout-engine/color-conversion.js` 타입 선언 추가; `cross-package-ssot-parity.test.ts` — 단일 읽기 패리티(`P34-T04`) 및 `color-conversion` `RangeError` 가드 실측 테스트(`P34-T05`) 추가.
+### 적용 내역 (`WU-P35-01` ~ `WU-P35-12`)
+* `WU-P35-01` (`H-01`): `layout-element` `color-resolver.ts` — `resolveEffectiveSpotName` 헬퍼 도입, 7개 지점에서 `spotName: null` 폴백 제거(`core` SSOT 정합, `P35-T01`).
+* `WU-P35-02` (`H-02`): `layout-element` `color-resolver.ts` — `normalizeSpotPlateKey`(`.normalize('NFC').trim().toLowerCase()`) 도입 및 Mixed Ink 병합 키 2곳 동기화(`P35-T02`).
+* `WU-P35-03` (`M-01`): `layout-element` `color-resolver.ts` — `tryNormalizeSwatchEntry` 안전 래퍼로 `isValidMixedInkSpotComponent`·`_resolveEntry` 비던짐 계약 복원(`P35-T03`).
+* `WU-P35-04` (`L-02`): `layout-element` `color-conversion.ts` — `opacityToHex` 비유한 입력(`NaN`/`±Infinity`) `'00'` 가드(`P35-T04`).
+* `WU-P35-05` (`L-01`): `color-swatch-graph.ts` — `snapshotEntryRecord` 및 `snapshottedSet` 도입으로 `validateSwatchGraph` 엔트리·맵 getter TOCTOU 제거(`P35-T05`).
+* `WU-P35-06`: `layout-engine-parity.d.ts`, `cross-package-ssot-parity.test.ts`, `color-swatch-graph.test.ts` — `P35-T01`~`P35-T05` 추가.
+* `WU-P35-07` (`H-03`): `psd-tiff-spot-parser.ts` — TIFF `PhotometricInterpretation` 명시 허용(`SEPARATED`/`WHITE_IS_ZERO`/`BLACK_IS_ZERO`, 그 외 예외, `P35-T06`~`P35-T07`).
+* `WU-P35-08` (`M-02`): `spot-color-space.ts` — `hasOrder || hasExplicitSolidities`일 때만 `processSolidityDefs` 검증·기록(`P35-T08`; `P31-T12`/`P31-T13` 기대치 현행 계약으로 갱신).
+* `WU-P35-09` (`M-03`): `psd-tiff-spot-parser.ts` — IRB `0x042B`(1067) Lab alternate 허용(`P35-T09`).
+* `WU-P35-10` (`M-04`, `L-04`): `psd-tiff-spot-parser.ts` — PSD 0×0 크기 거부, 1-bit CMYK `invertPlane(..., depth)` 수정, TIFF strip 파일 크기 상한 검증(`P35-T10`~`P35-T12`).
+* `WU-P35-11` (`L-03`): `icc-profile.ts` — 태그 페이로드 부분 겹침 거부(완전 동일 공유 범위 허용, `P35-T13`~`P35-T14`).
+* `WU-P35-12` (`L-05`): `overprint-gs.ts` — `profile: 'pdfx1a'` 투명도(`ca`/`CA < 1`) `RangeError` 가드(`P35-T15`); `spot-raster-to-pdf.ts` — `useObjectStreams: profile !== 'pdfx1a'` 및 `%PDF-1.3`/`%PDF-1.6` 헤더 정렬(`P35-T16`).
 
 ### 검증 결과
 * `packages/layout-element`: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**.
-* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (168/168 tests) PASS**.
-* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (675 passed, 1 skipped, 0 failed)** (`icc-transform.test.ts` **52/52 PASS**).
+* `@publix/core`: `tsc --noEmit` **PASS**, `vitest run` **14/14 files (170/170 tests) PASS**.
+* `@publix/imaging`: `tsc --noEmit` **PASS**, 전체 **39/39 files (680 passed, 1 skipped, 0 failed)**.

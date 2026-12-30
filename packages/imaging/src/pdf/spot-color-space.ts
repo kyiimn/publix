@@ -1063,14 +1063,16 @@ export const createPdfColorSpaceFactory = (
           mergedSolidities[name] = solidity;
         }
       }
-      for (const { name, solidity } of processSolidityDefs) {
-        const prev = recordedSolidities.get(name);
-        if (prev !== undefined && prev !== solidity) {
-          throw new Error(
-            `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
-          );
+      if (hasOrder || hasExplicitSolidities) {
+        for (const { name, solidity } of processSolidityDefs) {
+          const prev = recordedSolidities.get(name);
+          if (prev !== undefined && prev !== solidity) {
+            throw new Error(
+              `Conflicting /Solidities value for "${name}" across DeviceN MixingHints (ISO 15930-7 §6.4.3.4)`,
+            );
+          }
+          pendingProcessSolidities.push([name, solidity]);
         }
-        pendingProcessSolidities.push([name, solidity]);
       }
       const hasSolidities = hasExplicitSolidities || (hasOrder && Object.keys(mergedSolidities).length > 0);
       if (hasOrder) {
@@ -1197,10 +1199,10 @@ export const createPdfColorSpaceFactory = (
         for (const [name, value] of pendingSolidities) {
           recordedSolidities.set(name, value);
         }
+        for (const [name, value] of pendingProcessSolidities) {
+          recordedSolidities.set(name, value);
+        }
         attributesDict.set(PDFName.of('MixingHints'), mixingHints);
-      }
-      for (const [name, value] of pendingProcessSolidities) {
-        recordedSolidities.set(name, value);
       }
     }
 

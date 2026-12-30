@@ -1423,7 +1423,7 @@ const resolveSpotAlternate = (
 ): SpotAlternateSpec => {
   if (channelId !== undefined) {
     const alt = altSpotMap.get(channelId);
-    if (alt !== undefined && alt.model === 'cmyk') return alt;
+    if (alt !== undefined) return alt;
   }
   if (display !== undefined) {
     return decodeColorComponents(
@@ -1636,7 +1636,7 @@ const assemblePsdRaster = (
 
   if (mode === 'cmyk') {
     for (let i = 0; i < 4; i += 1) {
-      rasterPlanes.push(invertPlane(planes[i] as Uint8Array | Uint16Array));
+      rasterPlanes.push(invertPlane(planes[i] as Uint8Array | Uint16Array, depth));
     }
   } else if (mode === 'rgb' || mode === 'lab') {
     for (let i = 0; i < 3; i += 1) {
@@ -1738,6 +1738,9 @@ export const parsePsdSpotRasterBytes = (
   const channelCount = r.u16('PSD channel count');
   const height = r.u32('PSD height');
   const width = r.u32('PSD width');
+  if (width === 0 || height === 0) {
+    throw new Error(`Invalid PSD dimensions ${width}x${height}`);
+  }
   const depthRaw = r.u16('PSD depth');
   if (depthRaw !== 1 && depthRaw !== 8 && depthRaw !== 16) {
     throw new Error(`Unsupported PSD depth ${depthRaw}`);
@@ -2188,9 +2191,14 @@ export const parseTiffSpotRasterBytes = async (
       mode = 'cmyk';
       processChannels = 0; // all samples are named inks
     }
-  } else {
+  } else if (
+    photometric === TIFF_PHOTOMETRIC.WHITE_IS_ZERO ||
+    photometric === TIFF_PHOTOMETRIC.BLACK_IS_ZERO
+  ) {
     mode = 'grayscale';
     processChannels = 1;
+  } else {
+    throw new Error(`Unsupported TIFF PhotometricInterpretation ${photometric}`);
   }
 
   const irb = parseIrb(irbBytes, tiffIccProfile, assumeSrgbForUntaggedRgb);
@@ -2279,6 +2287,11 @@ export const parseTiffSpotRasterBytes = async (
     const len = stripByteCounts[s] as number;
     if (len <= 0) {
       throw new Error(`TIFF strip ${s} has invalid byte count ${len}`);
+    }
+    if (off < 0 || off + len > data.length) {
+      throw new Error(
+        `TIFF strip ${s} range [${off}, ${off + len}) exceeds file size ${data.length}`,
+      );
     }
     const stripIndexInPlane = s % stripsPerPlane;
     const rowsInThis = Math.min(rowsPerStripSafe, height - stripIndexInPlane * rowsPerStripSafe);

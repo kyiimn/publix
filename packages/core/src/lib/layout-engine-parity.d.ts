@@ -16,6 +16,10 @@ declare module '@layout-engine/color-resolver.js' {
     addedTint: number,
   ) => number;
   export const isLegacyCmykColor: (entry: unknown) => boolean;
+  export const isValidMixedInkSpotComponent: (
+    colors: Record<string, unknown> | undefined,
+    componentName: string,
+  ) => boolean;
   export const normalizeSpotColorantName: (raw: string | undefined) => string | null;
   export const normalizeSwatchEntry: (entry: unknown) => unknown;
   export const sanitizeSwatchForSerialization: (entry: unknown) => unknown;
@@ -27,6 +31,7 @@ declare module '@layout-engine/tint.js' {
 }
 
 declare module '@layout-engine/color-conversion.js' {
+  export function opacityToHex(opacity: number): string;
   export function labD50ToSrgb(lab: unknown): {
     r: number;
     g: number;

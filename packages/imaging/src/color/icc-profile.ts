@@ -395,6 +395,20 @@ export const inspectIccProfile = (
     tags.set(signature, { offset, length });
   }
 
+  const uniqueTagRanges: Array<{ signature: string; offset: number; end: number }> = [];
+  for (const [signature, range] of tags.entries()) {
+    const end = range.offset + range.length;
+    for (const existing of uniqueTagRanges) {
+      const identical = existing.offset === range.offset && existing.end === end;
+      if (!identical && existing.offset < end && range.offset < existing.end) {
+        throw new Error(
+          `ICC profile tags "${existing.signature}" [${existing.offset}, ${existing.end}) and "${signature}" [${range.offset}, ${end}) partially overlap (ISO 15076-1 §7.3.1)`,
+        );
+      }
+    }
+    uniqueTagRanges.push({ signature, offset: range.offset, end });
+  }
+
   const hasAnyTag = (names: readonly string[]): boolean =>
     names.some((name) => {
       const tag = tags.get(name);

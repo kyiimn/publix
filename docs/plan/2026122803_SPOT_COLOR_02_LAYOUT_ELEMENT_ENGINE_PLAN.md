@@ -943,3 +943,12 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `src/engine/color-resolver.ts`: `normalizeSwatchEntry` 단일 스냅샷(`kind` 및 `c/m/y/k` 1회 읽기)으로 `@publix/core`와 SSOT 동기화.
   * `src/engine/color-conversion.ts`: `applyTintToRgb`, `blendSubtractiveInksToRgb`의 `@throws` JSDoc을 `RangeError` 계약에 맞게 정정(런타임 무변경).
 * **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P34-T04`~`P34-T05` 포함) **13/13 PASS**.
+
+---
+
+## Patch 35 검증/패치 로그 — `spotName: null` · NFC 병합 · 비던짐 래퍼 · `opacityToHex` (WU-P35-01~04, 2026-12-30)
+
+* **수정 파일** (서브모듈 `packages/layout-element`, `dist/` 미빌드):
+  * `src/engine/color-resolver.ts`: `resolveEffectiveSpotName`(7개 지점 `spotName: null` 폴백 제거), `normalizeSpotPlateKey`(NFC 병합 키 2곳), `tryNormalizeSwatchEntry`(`isValidMixedInkSpotComponent`·`_resolveEntry` `RangeError` 비던짐 복원).
+  * `src/engine/color-conversion.ts`: `opacityToHex` 비유한 입력 `'00'` 가드.
+* **검증 결과**: `tsc --noEmit` **PASS**, `vitest run` **131/131 files (1474/1474 tests) PASS**, `@publix/core` 교차 패리티(`P35-T01`~`P35-T04` 포함) **14/14 PASS**.

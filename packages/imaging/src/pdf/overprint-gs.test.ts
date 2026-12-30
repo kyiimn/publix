@@ -195,4 +195,24 @@ describe('buildOverprintGraphicsStateOperator', () => {
     const opts: PdfMixingHintOptions = { profile };
     expect(opts.profile).toBe('pdfx4');
   });
+
+  it('rejects transparency under pdfx1a while allowing opaque overprint and pdfx4 transparency (P35-T15)', async () => {
+    const page = await makePage();
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, { profile: 'pdfx1a', fillOpacity: 0.5 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, { profile: 'pdfx1a', strokeOpacity: 0.5 }),
+    ).toThrow(RangeError);
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, {
+        profile: 'pdfx1a',
+        fillOpacity: 1,
+        fillOverprint: true,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      buildOverprintGraphicsStateOperator(page, { profile: 'pdfx4', fillOpacity: 0.5 }),
+    ).not.toThrow();
+  });
 });

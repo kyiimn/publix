@@ -2063,7 +2063,8 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
       alternate: { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 0, k: 0 } },
     };
 
-    // P31-T12: Cyan solidity 0.4 without printingOrder, then 0.8 with printingOrder -> conflict
+    // P31-T12 (updated by WU-P35-08 / M-02): without printingOrder/solidities no /MixingHints
+    // is emitted so Cyan solidity 0.4 is not recorded; subsequent printingOrder call with 0.8 succeeds.
     const doc1 = await PDFDocument.create();
     const f1 = createPdfColorSpaceFactory(doc1, { profile: 'pdfx4' });
     f1.getDeviceNArray({ colorants: [{ name: 'Cyan', type: 'process', solidity: 0.4 }, spotA] });
@@ -2072,9 +2073,10 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
         colorants: [{ name: 'Cyan', type: 'process', solidity: 0.8 }, spotA],
         printingOrder: ['Cyan', 'SpotA'],
       }),
-    ).toThrow(/Conflicting \/Solidities value for "Cyan"/);
+    ).not.toThrow();
 
-    // P31-T13: reverse order -> conflict
+    // P31-T13 (updated by WU-P35-08 / M-02): second call omits printingOrder/solidities so
+    // it emits no /MixingHints and does not conflict with the first call's recorded Cyan: 0.8.
     const doc2 = await PDFDocument.create();
     const f2 = createPdfColorSpaceFactory(doc2, { profile: 'pdfx4' });
     f2.getDeviceNArray({
@@ -2083,7 +2085,7 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
     });
     expect(() =>
       f2.getDeviceNArray({ colorants: [{ name: 'Cyan', type: 'process', solidity: 0.4 }, spotA] }),
-    ).toThrow(/Conflicting \/Solidities value for "Cyan"/);
+    ).not.toThrow();
 
     // P31-T14: matching Cyan solidity 0.4 succeeds and emits no MixingHints when printingOrder omitted
     const doc3 = await PDFDocument.create();
@@ -2148,5 +2150,36 @@ describe('Patch 15 WU-P15-11: spotName empty/whitespace/padding fail-closed', ()
         colorants: [{ name: 'Cyan', type: 'process', inkType: 'bogus' as never }, spotA],
       }),
     ).toThrow(/inkType/i);
+  });
+
+  it('does not pollute recordedSolidities when process solidity is omitted from MixingHints (P35-T08)', async () => {
+    const spotA = {
+      name: 'SpotA',
+      type: 'spot' as const,
+      alternate: { model: 'cmyk' as const, cmyk: { c: 0, m: 255, y: 0, k: 0 } },
+    };
+    const doc = await PDFDocument.create();
+    const factory = createPdfColorSpaceFactory(doc, { profile: 'pdfx4' });
+    // Neither call emits /MixingHints because printingOrder and solidities are omitted.
+    expect(() =>
+      factory.getDeviceNArray({ colorants: [{ name: 'Cyan', type: 'process', solidity: 0.5 }, spotA] }),
+    ).not.toThrow();
+    expect(() =>
+      factory.getDeviceNArray({ colorants: [{ name: 'Cyan', type: 'process', solidity: 0.8 }, spotA] }),
+    ).not.toThrow();
+
+    // With printingOrder, conflicting process solidities still throw.
+    const doc2 = await PDFDocument.create();
+    const f2 = createPdfColorSpaceFactory(doc2, { profile: 'pdfx4' });
+    f2.getDeviceNArray({
+      colorants: [{ name: 'Cyan', type: 'process', solidity: 0.5 }, spotA],
+      printingOrder: ['Cyan', 'SpotA'],
+    });
+    expect(() =>
+      f2.getDeviceNArray({
+        colorants: [{ name: 'Cyan', type: 'process', solidity: 0.8 }, spotA],
+        printingOrder: ['Cyan', 'SpotA'],
+      }),
+    ).toThrow(/Conflicting \/Solidities value for "Cyan"/);
   });
 });

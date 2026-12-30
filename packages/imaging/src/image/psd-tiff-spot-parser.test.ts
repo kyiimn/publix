@@ -1729,4 +1729,107 @@ describe('WU-12-10 untagged spot alternate fail-closed policy', () => {
       });
     },
   );
+
+  it('rejects unsupported TIFF PhotometricInterpretation, 0x0 PSD, truncated TIFF strip, fixes 1-bit CMYK invert, and keeps IRB 1067 Lab (P35-T06, T07, T09..T12)', async () => {
+    // P35-T06 & T07: unsupported TIFF PhotometricInterpretation (RGB=2, CIELab=8)
+    for (const badPhoto of [2, 8]) {
+      const tif = buildTiff(
+        false,
+        [
+          { tag: 256, type: 3, values: [1] },
+          { tag: 257, type: 3, values: [1] },
+          { tag: 258, type: 3, values: [8, 8, 8] },
+          { tag: 259, type: 3, values: [1] },
+          { tag: 262, type: 3, values: [badPhoto] },
+          { tag: 277, type: 3, values: [3] },
+          { tag: 278, type: 3, values: [1] },
+        ],
+        [0, 0, 0],
+      );
+      await withFixture(`bad-photo-${badPhoto}`, 'tif', tif, async (p) => {
+        await expect(parseTiffSpotRaster(p)).rejects.toThrow(
+          new RegExp(`Unsupported TIFF PhotometricInterpretation ${badPhoto}`),
+        );
+      });
+    }
+
+    // P35-T09: IRB 0x042B (1067) Lab alternate takes priority over DisplayInfo CMYK
+    const irb1067Lab = [
+      ...irbBlock(0x0415, unicodeNames(['LabSpot'])),
+      ...irbBlock(0x0435, displayInfoV2([{
+        colorSpace: 2, // CMYK in DisplayInfo
+        c: [0, 65535, 0, 0],
+        opacity: 100,
+        kind: 2, // spot channel
+      }])),
+      ...irbBlock(0x041d, [...be32(42)]),
+      ...irbBlock(0x042b, [
+        ...be16(1), // version
+        ...be16(1), // count
+        ...be32(42), // channelId
+        ...be16(7), // Lab colorSpace
+        ...be16(5000),
+        ...be16(4000),
+        ...be16(3000),
+        ...be16(0),
+      ]),
+    ];
+    const psd1067 = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 5,
+      depth: 8,
+      colorMode: 4,
+      irbBlocks: irb1067Lab,
+      compression: 0,
+      imageData: [0, 0, 0, 0, 128],
+    });
+    const parsed1067 = parsePsdSpotRasterBytes(psd1067);
+    expect(parsed1067.spots[0]?.alternate.model).toBe('lab');
+
+    // P35-T10: 0x0 PSD rejected
+    const zeroPsd = buildPsd({
+      width: 0,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      colorMode: 1,
+      compression: 0,
+      imageData: [],
+    });
+    expect(() => parsePsdSpotRasterBytes(zeroPsd)).toThrow(/Invalid PSD dimensions/);
+
+    // P35-T11: 1-bit CMYK PSD inverts within 0..1 range, not 255/254
+    const cmyk1Bit = buildPsd({
+      width: 1,
+      height: 1,
+      channels: 4,
+      depth: 1,
+      colorMode: 4,
+      compression: 0,
+      imageData: [0x00, 0x80, 0x00, 0x80],
+    });
+    const parsed1Bit = parsePsdSpotRasterBytes(cmyk1Bit);
+    expect((parsed1Bit.planes[0] as Uint8Array)[0]).toBe(1);
+    expect((parsed1Bit.planes[1] as Uint8Array)[0]).toBe(0);
+
+    // P35-T12: truncated TIFF strip range rejected
+    const truncTiff = buildTiff(
+      false,
+      [
+        { tag: 256, type: 3, values: [1] },
+        { tag: 257, type: 3, values: [1] },
+        { tag: 258, type: 3, values: [8] },
+        { tag: 259, type: 3, values: [1] },
+        { tag: 262, type: 3, values: [1] },
+        { tag: 277, type: 3, values: [1] },
+        { tag: 278, type: 3, values: [1] },
+      ],
+      [0],
+      { stripByteCounts: [9999] },
+    );
+    await withFixture('trunc-strip', 'tif', truncTiff, async (p) => {
+      await expect(parseTiffSpotRaster(p)).rejects.toThrow(/exceeds file size/);
+    });
+  });
 });
