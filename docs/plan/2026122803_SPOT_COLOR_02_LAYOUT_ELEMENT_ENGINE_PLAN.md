@@ -1734,7 +1734,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 63.1 완료 로그 — 본문 슬롯 SSOT · 결정론적 판 정렬 · TypeScript AST 정적 감시 전환 + `P63.1-M-A..F` 계약 행렬 (2026-12-31)
 
-* **기준 커밋**: 루트 `f7ae3d7b` / 서브모듈 `packages/layout-element: 6dadbfa` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `f7ae3d7b` / 서브모듈 `packages/layout-element: 6dadbfa` → 반영 커밋: 루트 `558144c5` / 서브모듈 `packages/layout-element: 9f2109f`
 * **해소 내역 (Medium 1 · Low 5 = 총 6건 전량)**:
   * `WU-P63.1-01` (`P63.1-D1`, Medium): `color-references.ts`에 `DocumentColorSlotScope = "all" | "body"` 타입 추가 및 `visitDocumentColorSlots(..., scope)` 2구간 분리(본문 7개 슬롯 `textStyle`/`paragraphStyle`/`pages`|`children`/`stories`/`footnotes`/`endnotes`/`tableStories` vs 카테고리-계획 7개 슬롯).
   * `WU-P63.1-02` (`P63.1-D1`, `P63.1-D2`, Medium/Low): `book-sync.ts` `collectRemappedBodyColorKeys`를 `visitDocumentColorSlots(..., "body")` SSOT 위임으로 교체하고 `deletedMixedKeys` 처리를 제거(`planColors`가 이미 기록하므로 가짜 `colors:[Black]` `updated` 이벤트 제거); `synchronizeBookDocument`·`planDocumentSyncEvents` 양쪽 대칭 갱신.
