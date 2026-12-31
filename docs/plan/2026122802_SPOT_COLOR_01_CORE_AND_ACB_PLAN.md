@@ -1777,3 +1777,10 @@ pnpm --dir packages/pdf-renderer test
 ## Patch 56.2 연동 요약 — `packages/core` 동결 유지 (2026-12-31)
 
 * **변경 여부**: `packages/core` 무변경(동결 유지). `packages/layout-element` Patch 56.2(`R56.1-01` `remapInkManagerByNfcMap` 금지키·null 프로토타입 가드, `public-contract-matrix` 90/90 PASS) 기록 동기화. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 56.2 로그 참조.
+
+---
+
+## Patch 57 연동 요약 — `packages/core` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core` 및 `packages/imaging` **무변경**(`git diff --stat -- packages/core` 출력 0줄).
+* **검증 결과**: `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts` → **PASS (25/25)**. `packages/layout-element` Patch 57(확정 19건, `public-contract-matrix` 98/98, `spot-color-dom` 40/40 PASS) 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 57 로그 참조.

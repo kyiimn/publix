@@ -1223,6 +1223,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P51.1-09`: 테스트 행렬 보강 — `public-contract-matrix.test.ts`(M-02 `P51.1-T01`, M-03 `P51.1-T03`, M-05 `P51.1-T02`, M-06 `P51.1-T09` 심층 동결 7종, M-08 `P51.1-T04`), `spot-color-dom.test.ts`(`P51.1-T06`/`T07`/`T08`), `note-text-controller.test.ts`(`P51.1-T05`).
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `pnpm --dir packages/layout-element vitest run src/engine/public-contract-matrix.test.ts src/components/layout/spot-color-dom.test.ts src/edit/note-text-controller.test.ts src/engine/long-doc-byte-identity.test.ts`: **PASS** (`public-contract-matrix` 37/37, `spot-color-dom` 17/17, `note-text-controller` 87/87, `long-doc-byte-identity` 3/3)
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS** (14/14 files, 201/201 tests; `cross-package-ssot-parity` 25/25)
@@ -1255,6 +1293,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **Phase D (`WU-P52-15`)**: `public-contract-matrix.test.ts` (`M-01..M-10`, `P52-T01..T06`, `T11..T12`, `T17..T19`) 및 `spot-color-dom.test.ts` (`P52-T07..T09`, `T13..T14`, `T16`) 확장.
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `public-contract-matrix.test.ts`: **PASS (45/45)**
   * `spot-color-dom.test.ts`: **PASS (22/22)**
@@ -1276,6 +1352,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P52.1-05`: `public-contract-matrix.test.ts` (`P52.1-T01`, `P52.1-T02`, `P52.1-T04`), `spot-color-dom.test.ts` (`P52.1-T03`, `P52.1-T05`, `P52.1-T06`) 추가.
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `public-contract-matrix.test.ts`: **PASS (47/47)**
   * `spot-color-dom.test.ts`: **PASS (23/23)**
@@ -1305,6 +1419,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P53-12` (`E-19`, `E-20`): `color-resolver.test.ts` 레거시 `'#FFFFFF'` 5건 `'transparent'`로 갱신(**46/46 PASS**); `public-contract-matrix.test.ts` (`P53-T01..T16`, **61/61 PASS**) 및 `spot-color-dom.test.ts` (`P53-D01`/`D04`/`D05`) 확장.
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `color-resolver.test.ts`: **PASS (46/46)**
   * `public-contract-matrix.test.ts`: **PASS (61/61)**
@@ -1336,6 +1488,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P53.1-05` (`RES-53-02` DOM 행렬, Medium): `spot-color-dom.test.ts` — `P53-D02`(선 프레임 `BrokenMixed`/`SpotA`), `P53-D03`(각주 0mm 구분선/투명 텍스트), `P53-D04` 보강(투명 `BrokenMixed` 셀 배경), `P53-D06`(`_renderColumnRules`), `P53-D07`(공백 전용 색상), `P53-D08`(낙관적 편집 스팬) 추가 (**31/31 PASS**).
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * Spot Color 12개 스위트 전수: **100% PASS** (`color-resolver` 46/46, `public-contract-matrix` 65/65, `spot-color-dom` 31/31, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `book-normalize` 9/9, `ink-alias` 1/1, `tint` 2/2, `text-color-inheritance` 9/9, `long-doc-byte-identity` 3/3, `paragraph-canvas-marker-reuse` 2/2, `style-override-ops` PASS)
   * `git status --short packages/core`: **출력 0줄** (`packages/core` 무변경 동결 확인)
@@ -1355,6 +1545,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-P54-03`: `packages/core/src/lib/cross-package-ssot-parity.test.ts:1219,1267` 구 기대값 2줄만 `true` → `false` 동기화(`P38-T04` `938-948`행 및 제품 코드 무변경).
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `packages/layout-element` 6개 스위트: **PASS (6/6 files, 148/148 tests)** (`public-contract-matrix` 68/68, `color-resolver` 46/46, `swatch-core-parity` 16/16, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `ink-alias` 1/1)
   * `pnpm --filter @publix/core test`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
@@ -1387,6 +1615,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **Track 5 (`WU-P55-14`)**: `public-contract-matrix.test.ts` `P55-T01..T06` 추가(**74/74 PASS**), `verify-engine-dom-free` 위반 `resNoColors.document` 구조분해 해소.
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `packages/layout-element` 13개 스위트: **PASS (13/13 files, 216/216 tests)** (`public-contract-matrix` 74/74, `color-resolver` 46/46, `spot-color-dom` 31/31, `swatch-core-parity` 16/16, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `book-normalize` 9/9, `ink-alias` 1/1, `tint` 2/2, `text-color-inheritance` 9/9, `long-doc-byte-identity` 3/3, `paragraph-canvas-marker-reuse` 2/2, `style-override-ops` 6/6)
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
@@ -1408,6 +1674,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **`WU-P55.1-07` (Matrix A–G)**: `public-contract-matrix.test.ts`에 `P55.1-M-A`~`P55.1-M-E` 추가(**79/79 PASS**), `spot-color-dom.test.ts`에 `P55.1-M-F`/`P55.1-M-G` 추가(**33/33 PASS**).
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
   * `packages/layout-element` 12개 스위트: **PASS (12/12 files, 217/217 tests)** (`public-contract-matrix` 79/79, `spot-color-dom` 33/33, `color-resolver` 46/46, `swatch-core-parity` 16/16, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `book-normalize` 9/9, `ink-alias` 1/1, `tint` 2/2, `text-color-inheritance` 9/9, `long-doc-byte-identity` 3/3, `paragraph-canvas-marker-reuse` 2/2)
   * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
@@ -1432,6 +1736,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **`WU-P56-10` (Matrix A–J)**: `public-contract-matrix.test.ts` `P56-M-A`~`M-E` 추가(**84/84 PASS**), `spot-color-dom.test.ts` `P56-M-G`~`M-J` 추가(**35/35 PASS**).
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: Spot Color 변경 파일 0 errors (사전 존재 `image.element.ts:470` TS2820 제외)
   * `public-contract-matrix.test.ts`: **84/84 PASS**
   * `spot-color-dom.test.ts`: **35/35 PASS**
@@ -1465,6 +1807,44 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **`WU-P56.1-07` (Matrix H 신설 + G/I/J 보강)**: `spot-color-dom.test.ts`에 `P56.1-M-G`/`M-H`/`M-J` 추가(**38/38 PASS**). (`resolveLineStyle`의 `MIN_LINE_STROKE_WIDTH_MM = 0.05` 클램핑 특성상 `strokeWidth: 0` 라인은 `0.05mm`로 렌더되며 SVG `<line>`과 `data-overprint`가 일치하고 `[None]`에서는 양쪽 모두 미렌더/미부여됨을 검증)
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
   * `pnpm --dir packages/layout-element tsc --noEmit`: Spot Color 변경 파일 0 errors (사전 존재 `image.element.ts:470` TS2820 제외)
   * `public-contract-matrix.test.ts`: **89/89 PASS**
   * `spot-color-dom.test.ts`: **38/38 PASS**
@@ -1485,3 +1865,80 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **검증 결과**:
   * `pnpm --dir packages/layout-element vitest run src/engine/public-contract-matrix.test.ts src/engine/book-sync-drift.test.ts`: **PASS (2/2 files, 96/96 tests — `public-contract-matrix` 90/90, `book-sync-drift` 6/6)**
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
+
+---
+
+## Patch 57 검증/패치 로그 — 확정 결함 19건 근본 해소 및 계약 행렬 `P57-M-A`~`P57-M-J` (2026-12-31)
+
+* **기준**: 메인 `9538c1ec` / 서브모듈 `packages/layout-element` `7283c90` (`packages/core`·`packages/imaging` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P57-01` ~ `WU-P57-18`, 확정 19건: High 4 · Medium 12 · Low 3)**:
+  * **Track A (Color Engine & Overprint SSOT)**:
+    * `WU-P57-01` (`P1A-01`, `P2A-07`): `color-resolver.ts` `_applyInkManagerOverridesToSpec` 단일판·`foldAllToProcess`를 `_resolveProcessSpec` SSOT로 통합(`fullPlateCmyk`+`scaleCmyk` 소수 정밀도 보존, exact 100% Black만 자동 오버프린트 발동). 기존 `P55.1-M-B` 기대값 `128` → `127.5` 정합.
+    * `WU-P57-02` (`P1A-02`): `_collectMergedMixedInkComponents`에서 `existing.type === "spot" && prevTint === 0 && incomingTint > 0` 시 `base`/`baseName` 교체(`mergeDeviceNColorantEntry` 1:1 일치).
+    * `WU-P57-03` (`P1A-03`, `P2A-08`): `rawEntry` 비시스템 스와치도 `cloneSwatchSnapshot` 반환; `_resolveBasePrintSpec` 별색 판정에 `name === name.trim()` 추가(`isSpot` 4-API 정렬).
+    * `WU-P57-04` (`P1A-04 / P2B-01`): `utils/css-color.ts` `isNonOverprintableSwatch` SSOT 추가(`getPrintColorSpec` `none`/`paper` 차단) → `isVisibleColorOverprint`·`isTextFillOverprintActive` 통합.
+  * **Track B (Book Sync & Reference Integrity)**:
+    * `WU-P57-05` (`P1B-02` High): `book-sync.ts` `planColors` 강등 연쇄에 `validComponents.length > MAX_DEVICEN_CHANNELS` 추가.
+    * `WU-P57-06` (`P2A-03` High): `planColors` 충돌 처리 — `incomingIsNfc || !existingIsNfc` 시 소스 키 승격+`nfcRemapMap` 등록, 타깃 NFC+소스 NFD 시 값 변경 반영(`updated` 발행)으로 `sync ↔ drift` 멱등성 보장.
+    * `WU-P57-07` (`P2A-04` High): `planInkManager` 조기 반환을 `source === undefined && target === undefined`로 단순화하고 `source === undefined` 하단 가드로 정상 타깃의 불필요한 `unchanged` 이벤트 방지(신규 추가 `process` 스와치 충돌 `aliasTo` 해소).
+    * `WU-P57-08` (`P1B-01`): `color-references.ts` `shouldPreserveLinkedExternalSpotName` SSOT 추출 → `renameColorInDocumentData`/`mergeColorsInDocumentData` 통합, `visitDocumentColorSlots` 내부 export 추가.
+  * **Track C (Document Normalization)**:
+    * `WU-P57-09` (`P2A-02`): `normalizeColorSetWithRemap`에서 `spotName` 생략 `base/spot` 키의 `normalizeSpotColorantName` 검증 추가(명시 `spotName` 슬래시 키 `"Brand/Red"` 보존).
+    * `WU-P57-10` (`P2A-05`): `orderEntriesNfcFirst` SSOT 추출 → `normalizeColorSetWithRemap`·`normalizeInkManager` NFC 우선 정렬 및 `normalizeSpotPlateKey` 중복 제거.
+    * `WU-P57-11` (`P2A-06`): `dedupedSpotRemap`으로 `mixedInkGroups`·`inkManager` 입력 및 `visitDocumentColorSlots` 문서 참조 슬롯 일괄 리매핑(중복 없을 시 호출 생략으로 레거시 `I1` 유지). 미사용 `normalizeColorSet` 정리.
+  * **Track D (7-Layer Inheritance & Print/Canvas/DOM 3-Way Parity)**:
+    * `WU-P57-12` (`P2B-02` High, `P2B-03`): `css-color.ts` `resolveTextFillCssColor` SSOT 추가(빈 이름 + 유한 `tint !== 100` → `[Black]`+`tint`, 100%/미지정은 `undefined` 상속 보존) → `column.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts` 통합.
+    * `WU-P57-13` (`P1C-01`): `text-frame.element.ts` `_renderColumnRules` 빈 `seg.color` + 빈 `effColor`에서도 `effText?.colorTint`/`colorOverprint` 상속.
+    * `WU-P57-14` (`P1C-02`): 각주 구분선 `weightMm > 0` 가드를 `footnote-layout.ts`, `paragraph-canvas.ts`, `canvas.element.ts`(`_paintFootnoteRule`), `paragraph-print.ts` 4곳에 통일.
+    * `WU-P57-15` (`P2B-04`): `text-frame-engine.ts` `_finalizeEffectiveTextStyle` SSOT 추출 → `effectiveTextStyle`·`getEffectiveStyleAt` 양쪽에서 `DEFAULT_TEXT_STYLE` 기본값(`colorTint: 100` 등) 복원.
+    * `WU-P57-16` (`P1C-03`): `text-edit-controller.ts` 낙관적 장식선 `[None]`/`transparent` 시 `display: 'none'` 적용 및 빈 색상명 시 부모 `fillPaint`로 `isTextFillOverprintActive` 평가.
+  * **테스트 행렬 (`WU-P57-17`)**:
+    * `public-contract-matrix.test.ts`: `P57-M-A`~`P57-M-G`, `P57-M-J` 추가 (**98/98 PASS**).
+    * `spot-color-dom.test.ts`: `P57-M-H`, `P57-M-I` 추가 (**40/40 PASS**).
+* **검증 결과 (`WU-P57-18`, 정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트 (`public-contract-matrix` **98/98**, `spot-color-dom` **40/40**, `color-resolver` **46/46**, `book-sync-drift` **6/6**, `book-normalize` **9/9**, `document-normalize-ink` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity`, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
