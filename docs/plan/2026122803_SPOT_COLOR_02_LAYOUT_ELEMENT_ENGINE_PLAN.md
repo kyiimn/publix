@@ -1841,3 +1841,26 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * 엔진 + DOM 테스트 스위트(10개 파일): **345/345 PASS (0 failures)** — `public-contract-matrix` **147/147**, `spot-color-dom` **62/62**, `color-resolver` **46/46**, `color-references` **44/44**, `book-sync-drift` **13/13**, `document-normalize-ink` **12/12**, `text-color-inheritance` **10/10**, `ink-alias` **6/6**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * `FORBIDDEN_INK_KEYS.has` 감사: **0건** / `FORBIDDEN_SWATCH_KEYS.has` 감사: **정확히 4건**(프로퍼티 복제 가드 3곳 + `isForbiddenSwatchKey` 본문 1곳)
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 67 완료 로그 — 텍스트/도형 인쇄 SSOT 전수 통일 · `isZeroInkPrintColorSpec` · `book-sync` 2-Phase 대칭 · `SpotInkOverride` 병합 · `normalizeDocumentData` `@throws 없음` · AST 게이트 보강 + 계약 행렬 A–F (2027-01-01)
+
+* **기준 커밋**: 루트 `6bdea4bc` / 서브모듈 `packages/layout-element: df97bd8` → 반영 서브모듈 `27c060a`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P67-01` ~ `WU-P67-07`)**:
+  * `WU-P67-01` (`C-10` + 형제 15곳): `src/engine/color-resolver.ts`에 `normalizeTextPrintColorName`, `resolveTextPrintColorSpec`, `resolveTextPrintCmyk` SSOT 신설. `paragraph-print.ts` 직접 `colorRegistry.get(` 11곳 및 로컬 `resolvePrintColorSpec` 전수 제거(`columnRules`/`footnoteRules`의 `"default"` 스킵 포함), `frame-engine.ts:1832-1844`·`table-engine.ts:1106-1155` `resolveOptionalPrintCmyk` 통일, `text-frame.element.ts:496,507`·`canvas.element.ts:800` `isSkippableShapePaintColorName` 통일(`_paintDeco`는 텍스트 정책 유지).
+  * `WU-P67-02` (`C-04` + DOM 형제): `color-resolver.ts`에 `isZeroInkPrintColorSpec(spec)` SSOT 신설 후 `_resolveMixedInkPrintSpec`, `_applyInkManagerOverridesToSpec`(`devicen` 반환부), `src/utils/css-color.ts:isNonOverprintableSwatch` 양방향 통합(명시 `overprint: false` knockout 보존).
+  * `WU-P67-03` (`C-09`): `src/engine/book-sync.ts:synchronizeBookDocument`에 `targetMixedInkGroupsSnapshot` 격리 생성을 추가해 `deletedMixedKeys` 치환 전 스냅샷으로 `planMixedInkGroups` 호출(`detectBookSyncDrift`와 2-Phase 100% 대칭).
+  * `WU-P67-04` (`C-01`, `C-02`): `color-resolver.ts:_applyInkManagerOverridesToSpec`에 `inkType` 추출·체인 정본 우선 적용 추가, `convertToProcess`를 `forceAllSpotsToProcess` 보존 하에 체인 정본 우선으로 전환.
+  * `WU-P67-05` (`C-13` + 형제 가드): `src/engine/document-normalize.ts`에 `clonePlainFallback`/`safeClonePlainData` 도입(throwing getter 포함 진입부 `raw` 구조분해 보호 포함), `masters[].pages` 비객체 원소 필터링 및 `indexTopics` 비객체/비배열 `levels`/`sortBy` 가드 추가.
+  * `WU-P67-06` (`C-12`): `scripts/verify-engine-dom-free.mjs`에 스코프별 `stringConsts` 상수 문자열 별칭 추적, 구조분해/매개변수 기본값 추적, `Object.assign`/`Object.getOwnPropertyDescriptor`/`Object.values`/`Function`/`new Function`/금지 경로 및 동적 `import(...)` 차단 추가(`src/engine/` 0 violations 확인).
+  * `WU-P67-07` (`P67-M-A..F`): `public-contract-matrix.test.ts`(`P67-M-A, B, D`), `spot-color-dom.test.ts`(`P67-M-B` DOM), `book-sync-drift.test.ts`(`P67-M-C`), `document-normalize-ink.test.ts`(`P67-M-E`), `verify-engine-dom-free.test.mjs`(`P67-M-F`) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (68 blocked, 28 allowed)**
+  * `grep -rn "colorRegistry\.get(" packages/layout-element/src/engine/ --exclude='*.test.ts'`: **정확히 2건** (`color-resolver.ts` SSOT 정의 2곳 외 0건)
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **351/351 PASS (0 failures)** — `public-contract-matrix` **150/150**, `spot-color-dom` **63/63**, `color-resolver` **46/46**, `color-references` **44/44**, `book-sync-drift` **14/14**, `document-normalize-ink` **13/13**, `text-color-inheritance` **10/10**, `ink-alias` **6/6**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
