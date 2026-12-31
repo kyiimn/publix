@@ -1864,3 +1864,28 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * 엔진 + DOM 테스트 스위트(10개 파일): **351/351 PASS (0 failures)** — `public-contract-matrix` **150/150**, `spot-color-dom` **63/63**, `color-resolver` **46/46**, `color-references` **44/44**, `book-sync-drift` **14/14**, `document-normalize-ink` **13/13**, `text-color-inheritance` **10/10**, `ink-alias` **6/6**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 68 완료 로그 — 도형/테두리/각주 3-Way SSOT · `resolveTextPrintCmyk` 2-API 단일화 · 비유한 수치 가드 · `@throws 없음` 완결 · NFC/NFD `planInkManager` · AST 4대 공용 헬퍼 + 계약 행렬 A–G (2027-01-01)
+
+* **기준 커밋**: 루트 `8e31ac70` / 서브모듈 `packages/layout-element: 8042a27` → 반영 서브모듈 `d623c18`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P68-01` ~ `WU-P68-09`)**:
+  * `WU-P68-01` (`D-01`, `D-03`, `S2-A1`, `S2-A2`): `table-engine.ts:1090-1094` 표 테두리 `isSkippableShapePaintColorName` 스킵 추가, `table.element.ts:621` 인라인 비교 SSOT 치환, `note-band-dom.ts` 각주 구분선 `isSkippableShapePaintColorName` 스킵 및 장식선/채움 `.trim()` 보강.
+  * `WU-P68-02` (`D-02`): `color-resolver.ts:resolveTextPrintCmyk`를 `resolveTextPrintColorSpec`과 동일한 `normalizeTextPrintColorName`으로 통일(`fallback`은 레지스트리 미준비 시에만 사용).
+  * `WU-P68-03` (`D-09`, `S2-E7..E14`): `color-resolver.ts`에 `isZeroOrNonFiniteInkAmount` 도입 → `isZeroInkPrintColorSpec`·`_resolveProcessSpec`·`_resolveMixedInkPrintSpec` SSOT 통합, `color-references.ts:decomposeProcessSwatch` 비유한 채널/`componentTint` 클램핑, `color-conversion.ts:clamp01` `Number.isFinite` 가드 추가.
+  * `WU-P68-04` (`D-04`, `D-07`, `S2-C1..C8`): `document-normalize.ts` 진입부 비객체 조기 가드, `raw.lockups` → `rawWithoutSlotMode.lockups`, `indexTopics[].levels`·`indexOptions.levelStyleNames`·`tableStories` 비문자열/비객체 정제, `isLegacyDocumentData` `@throws 없음` 방어, `lockup-data.ts:collectFrameLocations` 비객체 `page` 가드 추가.
+  * `WU-P68-05` (`S2-C4`, `S2-C7`): `book-normalize.ts:normalizeBookData`(`safeReadProp` 도입) 및 `book-sync.ts:resolveBookStyleSourceId` `@throws 없음` 방어 완결.
+  * `WU-P68-06` (`D-08`, `S2-E1`, `S2-E2`): `book-sync.ts:planInkManager` 및 `document-normalize.ts:normalizeInkManager` `aliasTo` 검증을 `normalizeSpotPlateKey` + NFC 우선으로 통일 (`P60-M-H` 회귀 방지를 위해 `droppedPlateKeys?.has(p) && matchedColor === undefined` 조건으로 유효 생존 스와치 보호).
+  * `WU-P68-07` (`D-05`, `D-06`, `D-10`): `text-edit-controller.ts`(`_applyOptimisticDecorations` 단일 `colorTint` 사용, `_renderCompositionOverlay` `rect.colorTint` 우선 및 hex 스와치 오조회 차단) 및 `column.element.ts:478` 공백 `colorName` 정규화.
+  * `WU-P68-08` (`D-11`): `scripts/verify-engine-dom-free.mjs`에 4대 공용 SSOT 헬퍼(`matchStaticMemberCall`, `getObjectLiteralValueExprs`, `containsForbiddenGlobalExpr`, 통합 `extractStaticArrayElements`) 도입.
+  * `WU-P68-09` (`P68-M-A..G`): `public-contract-matrix.test.ts`, `book-sync-drift.test.ts`, `spot-color-dom.test.ts`, `verify-engine-dom-free.test.mjs`에 계약 행렬 7종 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (79 blocked, 30 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **359/359 PASS (0 failures)** — `public-contract-matrix` **154/154**, `spot-color-dom` **65/65**, `color-resolver` **46/46**, `color-references` **44/44**, `book-sync-drift` **15/15**, `document-normalize-ink` **14/14**, `text-color-inheritance` **10/10**, `ink-alias` **6/6**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * 잔존 패턴 감사: `colorRegistry.get(` SSOT 외 **0건**, `c.tint <= 0` 중복 **0건**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
