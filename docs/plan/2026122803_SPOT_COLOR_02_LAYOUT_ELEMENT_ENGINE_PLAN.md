@@ -1689,3 +1689,19 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * `layout-element` 스위트(10개): `public-contract-matrix` **133/133**, `spot-color-dom` **57/57**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **304/304 PASS (0 failures)**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+
+---
+
+## Patch 62.1 완료 로그 — `resolveShapePaintCssColor` 및 `resolveOptionalPrintColorSpec` SSOT 통합 (2026-12-31)
+
+* **기준 커밋**: 루트 `a67bfca5` / 서브모듈 `packages/layout-element: 2b28df8` (미커밋 작업 트리)
+* **해소 내역 (`R62-01`, `R62-02`)**:
+  * `WU-P62.1-01` (`R62-01`, Low): `src/utils/css-color.ts`에 `resolveShapePaintCssColor(name, tint)` SSOT 신설(빈 문자열·`[None]`·`"default"`는 `undefined` 단락, 커스텀 스와치는 미트림 원본을 `resolveOptionalCssColor`에 위임; `src/utils/index.ts`의 `export * from "./css-color"`로 자동 re-export).
+  * `WU-P62.1-02` (`R62-01`, Low): `frame.element.ts`(10개 호출부) 및 `td.element.ts`(4개 호출부)의 모든 페인트·overprint 판정을 `resolveShapePaintCssColor` 단일 호출로 통합하고, 미사용 `resolveOptionalCssColor` import 및 인라인 `trimmed !== 'default'` 우회 제거.
+  * `WU-P62.1-03` (`R62-02`, Low): `src/engine/color-resolver.ts`에 `resolveOptionalPrintColorSpec(colorRegistry, colorName, options)` SSOT 신설(`colorRegistry: ... | null | undefined`, 미준비·빈 문자열·`[None]` 단락), `frame-engine.ts`(`this.isLine` 직선 경로 포함 3곳)·`image-engine.ts`(1곳)·`table-engine.ts`(3곳) 호출부 일괄 통합.
+  * `WU-P62.1-04`: `public-contract-matrix.test.ts` 독립 `Patch 62.1` 블록(`P62.1-M-A`, `P62.1-M-B`) 및 `spot-color-dom.test.ts` 독립 `Patch 62.1` 블록(`P62.1-M-C`) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트(10개): `public-contract-matrix` **135/135**, `spot-color-dom` **58/58**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **307/307 PASS (0 failures)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**

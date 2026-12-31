@@ -1821,3 +1821,10 @@ pnpm --dir packages/pdf-renderer test
 * **검증 결과**:
   * `packages/layout-element` Patch 62(확정 12건: High 1 · Medium 2 · Low 9, 10개 스위트 **304/304 PASS**, DOM-free **0 violations**, `tsc` **0 errors**). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 62 로그 참조.
   * `packages/core` `src/lib/cross-package-ssot-parity.test.ts`: **24/25 PASS** (`P34-T04:490` `.toBe()` 참조 동일성 단언 1건은 Patch 58 `A-10` 클론 반환 정책 기인 사전 기존 실패, 동결로 미수정).
+
+---
+
+## Patch 62.1 연동 요약 — `packages/core`·`packages/imaging`·`packages/pdf-renderer` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
+* **검증 결과**: `packages/layout-element` Patch 62.1(`resolveShapePaintCssColor`·`resolveOptionalPrintColorSpec` SSOT 통합, 10개 스위트 **307/307 PASS**, DOM-free **0 violations**, `tsc` **0 errors**). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 62.1 로그 참조.
