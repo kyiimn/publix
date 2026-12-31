@@ -1835,3 +1835,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
 * **검증 결과**: `packages/layout-element` Patch 63(확정 11건: Medium 8 · Low 3 + `resolveCssColorName` 미초기화 시스템 스와치 폴백 보완 1건, 8개 스위트 **311/311 PASS**, DOM-free **0 violations**, `verify-engine-dom-free.test.mjs` **PASS**, `tsc` **0 errors**). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 63 로그 참조.
+
+---
+
+## Patch 63.1 연동 요약 — `packages/core`·`packages/imaging`·`packages/pdf-renderer` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
+* **검증 결과**: `packages/layout-element` Patch 63.1(`visitDocumentColorSlots` `scope`, `compareSpotPlateKeys`, `aliasTo` 공백/비문자열 제거, `verify-engine-dom-free.mjs` TS AST 전환; 직접 대상 **193/193 PASS**, DOM-free **0 violations** / 테스트 **10 blocked, 5 allowed**, `tsc` **0 errors**). 상세 내역 및 `src/engine/` 전수 스윕에서 발견된 사전 기존 실패 2개 파일(`book-sync.test.ts`, `spot-color-engine.test.ts`)은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 63.1 로그 참조.

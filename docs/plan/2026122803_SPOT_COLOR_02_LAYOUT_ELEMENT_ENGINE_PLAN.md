@@ -1729,3 +1729,25 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * `layout-element` 스위트(8개, `swatch-core-parity.test.ts` 파일 미존재): `public-contract-matrix` **138/138**, `spot-color-dom` **61/61**, `color-resolver` **46/46**, `color-references` **41/41**, `document-normalize-ink` **12/12**, `book-sync-drift` **9/9**, `long-doc-byte-identity` **3/3**, `ink-alias` **1/1** — **311/311 PASS (0 failures)**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+
+---
+
+## Patch 63.1 완료 로그 — 본문 슬롯 SSOT · 결정론적 판 정렬 · TypeScript AST 정적 감시 전환 + `P63.1-M-A..F` 계약 행렬 (2026-12-31)
+
+* **기준 커밋**: 루트 `f7ae3d7b` / 서브모듈 `packages/layout-element: 6dadbfa` (미커밋 작업 트리)
+* **해소 내역 (Medium 1 · Low 5 = 총 6건 전량)**:
+  * `WU-P63.1-01` (`P63.1-D1`, Medium): `color-references.ts`에 `DocumentColorSlotScope = "all" | "body"` 타입 추가 및 `visitDocumentColorSlots(..., scope)` 2구간 분리(본문 7개 슬롯 `textStyle`/`paragraphStyle`/`pages`|`children`/`stories`/`footnotes`/`endnotes`/`tableStories` vs 카테고리-계획 7개 슬롯).
+  * `WU-P63.1-02` (`P63.1-D1`, `P63.1-D2`, Medium/Low): `book-sync.ts` `collectRemappedBodyColorKeys`를 `visitDocumentColorSlots(..., "body")` SSOT 위임으로 교체하고 `deletedMixedKeys` 처리를 제거(`planColors`가 이미 기록하므로 가짜 `colors:[Black]` `updated` 이벤트 제거); `synchronizeBookDocument`·`planDocumentSyncEvents` 양쪽 대칭 갱신.
+  * `WU-P63.1-03` (`P63.1-D3`, Low): `ink-alias.ts`에 `compareSpotPlateKeys(a, b)`(NFC 우선 → UTF-16 코드포인트 오름차순) 추출 및 `book-sync.ts` `baseNames.sort(compareSpotPlateKeys)` 적용.
+  * `WU-P63.1-04` (`P63.1-D4`, Low): `ink-alias.ts` `remapInkOverridesMap` `transformEntry`에서 빈/공백/비문자열 `aliasTo` 및 리매핑 후 공백 `nextAlias`를 `delete entry.aliasTo`로 일원 제거.
+  * `WU-P63.1-05` (`P63.1-D5`, `P63.1-D6`, Low): `scripts/verify-engine-dom-free.mjs`를 수동 문자 스캐너·정규식 방식에서 **TypeScript Compiler AST(`ts.createSourceFile`) 단일 패스**로 전면 재작성(`loadTypeScriptParser`가 TS 7.x 환경에서 `node_modules/.pnpm/typescript@*` JS 컴파일러 자동 폴백, 선택적 CLI 인자 `process.argv[2]` 지원). `scripts/verify-engine-dom-free.test.mjs`는 임시 `probe.ts` 경로를 인자로 전달하도록 전환.
+  * `WU-P63.1-06`: `P63.1-M-A..F` 계약 행렬 추가 (`color-references.test.ts`, `book-sync-drift.test.ts`, `public-contract-matrix.test.ts`, `scripts/verify-engine-dom-free.test.mjs`). `public-contract-matrix.test.ts` `P60-M-I`/`P61-M-H`도 원본 AST 스크립트에 `engDir` 인자를 전달하도록 정합화.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations, TS AST 기반)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (10 blocked, 5 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * Patch 63.1 직접 대상 스위트: `color-references` **42/42**, `book-sync-drift` **11/11**, `public-contract-matrix` **140/140** — **193/193 PASS (0 failures)**
+  * `src/engine/` 전수 스윕(81개 파일, 1,032개 테스트): **77개 파일 PASS (1,020/1,032 PASS)**; 범위 밖 사전 기존 실패 2개 파일 정직 보고:
+    * `src/engine/book-sync.test.ts` (11 failures — 이전 패치의 `planColors`/`planInkManager` 동작 변화와의 픽스처 드리프트, 본 패치 미수정)
+    * `src/engine/__tests__/spot-color-engine.test.ts:412` (1 failure — Patch 62 `WU-P62-07`의 `[None]` `backgroundColorSpec: undefined` 단락과 기존 `{ kind: 'none' }` 기대값 불일치, 본 패치 미수정)
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
