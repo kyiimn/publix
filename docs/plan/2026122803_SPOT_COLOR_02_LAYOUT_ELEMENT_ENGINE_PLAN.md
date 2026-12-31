@@ -1548,3 +1548,26 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   - `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)**
   - `git diff --stat -- packages/core`: **0줄 (동결 유지)**
   - `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
+
+---
+
+## Patch 58 검증/패치 로그 — 확정 결함 15건(High 1 · Medium 4 · Low 10) 근본 해소 및 계약 행렬 `P58-M-A`~`P58-M-H` (2026-12-31)
+
+* **기준**: 메인 `ebcbc316` / 서브모듈 `packages/layout-element` `14592ff` (`packages/core`·`packages/imaging`·`packages/pdf-renderer` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P58-01` ~ `WU-P58-11`)**:
+  * `WU-P58-01` (`B-02` High, `B-01` Medium): `document-normalize.ts`에서 `dedupedSpotRemap.size > 0`일 때 `structuredClone(base)` 사본에만 `visitDocumentColorSlots` 실행 후 `Object.assign`(원본 `Object.freeze` 무변이 보장), `normalizeMasters(base.masters)`로 전환, `masterCopy`에 `paragraphStyle` 보존.
+  * `WU-P58-02` (`B-03` Low): `document-normalize.ts` `master.textStyle`에서 `stripDefaultTint: true` 제거(루트 `DocumentData.textStyle` 전용 계약 일치).
+  * `WU-P58-03` (`B-04` Low): `color-references.ts` `visitDocumentColorSlots`에 `else if (Array.isArray(doc.children))` 레거시 순회 추가(`document-cleanup.ts` 대칭).
+  * `WU-P58-04` (`A-01` Medium): `color-resolver.ts` `_canonicalizeLookupName` SSOT 도입 및 `_resolveEntry`/`get`/`getCSSColor`/`_resolvePrintSpec`/`getSwatch`/`has`/`rawEntry` 일괄 적용; `css-color.ts` `normalizeLookupColorName` 대칭화(시스템 4종만 트림, 커스텀 공백 키 양쪽 미등록).
+  * `WU-P58-05` (`A-05` Medium): `color-resolver.ts` `_resolveProcessSpec`에서 `scaled` CMYK `(0,0,0,0)` + `overprint: true` 시 `overprint`/`overprintMode` 제거(vanishing white 차단, 명시적 `overprint: false` knockout 보존); `css-color.ts` `isNonOverprintableSwatch`에 동일 조건 대칭 반영.
+  * `WU-P58-06` (`A-04` Low, `A-11` Low): `css-color.ts` `resolveTextFillCssColor`에서 `Number.isFinite` 선우회 제거하고 `clampTintPercent` SSOT 직접 위임(`NaN`/`±Infinity` → `0%` `#FFFFFF`), `resolveCssColorName("default")` `[Black]`/`#000000` 폴백.
+  * `WU-P58-07` (`A-06`/`07`/`08`/`10` Low × 4): `color-resolver.ts` — `normalizeSwatchEntry` 비레거시 분기 `cloneSwatchSnapshot` 복제, `resolveSpotAction` 16-hop 하드캡 → `overrideByPlate.size + 1`, `alternateToProcessPercents` `alt === undefined` 무잉크 `[0,0,0,0]` 반환, `alternateToCmykBytes`/`foldAllToProcess`/process-only `MixedInk` `Math.round` 제거(§6.2 부동소수 정밀도 유지).
+  * `WU-P58-08` (`C-01` Medium): `image-decoder.ts` `isNodeJs()` `window` 참조 제거(`process.versions.node`), `scripts/verify-engine-dom-free.mjs` 정규식 보강(`self.`/`globalThis.`/`OffscreenCanvas`/`DOMParser`/옵저버 등).
+  * `WU-P58-09` (`C-04` Low, `C-05` Low): `text-edit-controller.ts` `_applyOptimisticInlineOverrides` 명시적 `outlineColor` 부재 시 채움 변경에 따른 외곽선 갱신 대칭화, `note-band-dom.ts` `transparent` 각주 구분선 빈 DOM 생략.
+  * `WU-P58-10`: `public-contract-matrix.test.ts`(`P58-M-A`~`F`, `P52.1-T02`/`P56-M-C` 부동소수 정합), `spot-color-dom.test.ts`(`P58-M-G`/`H`, `P57.1-M-A` 비유한 tint → `black0`), `color-resolver.test.ts`(3건 `128` → `127.5` 정합).
+* **검증 결과 (`WU-P58-11`)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 8개 파일 (`public-contract-matrix` **106/106**, `spot-color-dom` **44/44**, `color-resolver` **46/46**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `text-color-inheritance` **9/9**, `long-doc-byte-identity` **3/3**, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures): **264/265 PASS**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
