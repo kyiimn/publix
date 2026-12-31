@@ -1989,3 +1989,23 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 * **보호 대상**: 문서 JSON/외부 입력에서 유입되는 비배열·희소 배열·`null`/`undefined`/원시값·`__proto__`/`constructor`/`prototype` 오염 키·예약어(`"default"`, `All`, `None`, 프로세스 판명)·throwing getter·비유한 수치(`NaN`/`±Infinity`)·DOM/동적 코드 실행의 `src/engine/` 유입.
 * **비대상(Non-Goals)**: 신뢰된 동일 프로세스 내 `Object.prototype`/`Array.prototype` 글로벌 프로토타입 변조 방어, 무한 재귀 악성 `Proxy` 트랩의 완전 실행 차단, `*.test.ts` 내부의 테스트 픽스처 전용 `import { ColorRegistry }`.
+
+
+---
+
+## Patch 70.1 완료 로그 — `safeShallowClonePlainRecord` SSOT · `arePlacedSpotInksEqual` 재귀/getter 방어 · `ImageElement` Setter 단락 · `P70-M-F` (2027-01-01)
+
+* **기준 커밋**: 루트 `08fae35b` / 서브모듈 `packages/layout-element: ca8cb54` → 반영 서브모듈 `da60c12`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P70.1-01` ~ `WU-P70.1-05`)**:
+  * `WU-P70.1-01` (`P70-R1a`, `P70-R1b`): `color-resolver.ts`에 `safeShallowClonePlainRecord(raw, onThrow)` SSOT 신설. `document-normalize.ts:normalizePlacedSpotInks`의 `{ ...alternate }` 무보호 전개를 `safeShallowClonePlainRecord(alternate, "abort")`로 치환. `arePlacedSpotInksEqual`을 export하고 `try/catch` + `areSafeAltValuesEqual` 재귀 비교로 전환해 throwing getter가 `undefined === undefined` 오일치를 만들거나 중첩 `alternate.cmyk` 참조 불일치로 단락을 깨뜨리는 문제를 근본 해소.
+  * `WU-P70.1-02` (`P70-R1c`, `P70-R1d`): `ink-alias.ts`의 `clearAliasToSafe`(frozen entry), `transformEntry`, `preserveInvalidSurvivingFallback` 3곳을 모두 `safeShallowClonePlainRecord` SSOT로 통합.
+  * `WU-P70.1-03` (`P70-R2`): `image.element.ts` `set placedSpotInks` 비교를 `arePlacedSpotInksEqual(this._placedSpotInks, next)`로 교체해 동일 배열 재대입 시 `_updateEngine()` 단락 복원.
+  * `WU-P70.1-04` (`P70-R3`): `public-contract-matrix.test.ts`에 `P70-R1a~d` + `P70-M-F`(Print `footnoteRule` `[None]`/`" [None] "`/`"default"` 스킵 및 `""`/`"SpotRed"` 보존), `spot-color-dom.test.ts`에 `P70-R2`(`_updateEngine()` 1회 호출 단락) 추가.
+* **검증 결과**:
+  * `G-P70.1-01` (`verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P70.1-02` (`verify-engine-dom-free.test.mjs`): **PASS (118 blocked, 45 allowed)**
+  * `G-P70.1-03` (`tsc --noEmit`): **PASS (0 errors)**
+  * `G-P70.1-04` (11개 Vitest 스위트): **440/440 PASS (0 failures)** — `public-contract-matrix` **169/169**, `spot-color-dom` **72/72**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `G-P70.1-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
+  * `G-P70.1-06` (`placedSpotInks.length` 비테스트 잔여): **0줄**
