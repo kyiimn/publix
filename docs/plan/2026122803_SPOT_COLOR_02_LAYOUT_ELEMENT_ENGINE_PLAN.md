@@ -1621,3 +1621,16 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * `layout-element` 스위트(10개): `public-contract-matrix` **118/118**, `spot-color-dom` **48/48**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **280/280 PASS (0 failures)**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+
+---
+
+## Patch 60.1 완료 로그 — `public-contract-matrix.test.ts` `Patch 60` describe 블록 분리 (2026-12-31)
+
+* **기준 커밋**: 루트 `853ab107` / 서브모듈 `packages/layout-element: 23cb4cc` (미커밋 작업 트리)
+* **변경 내역 (`WU-P60.1-01`)**:
+  * `packages/layout-element/src/engine/public-contract-matrix.test.ts`: `P59-M-F` 종료 직후 `});` 및 `describe("Patch 60 — Public Contract Matrix (P60-M-A..C, G..I)", () => {` 추가(`+2`줄, 본문·단언 무변경).
+* **검증 결과**:
+  * `pnpm --dir packages/layout-element vitest run src/engine/public-contract-matrix.test.ts --reporter=verbose`: **118/118 PASS** (`P59-M-A..F`는 `Patch 59` 블록, `P60-M-A..C, G..I` 6건은 `Patch 60` 블록으로 분리 확인)
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `git -C packages/layout-element diff --stat`: `src/engine/public-contract-matrix.test.ts | 2 ++`
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
