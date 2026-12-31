@@ -1449,3 +1449,26 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
   * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
   * `git status --short packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 56.1 검증/패치 로그 — 신규 회귀·잔여 결함 5건 해소 및 Matrix F·H 완결 (2026-12-31)
+
+* **기준**: 메인 `019e0b77` / 서브모듈 `packages/layout-element` `5b9a15c`
+* **수정 내용 (`WU-P56.1-01` ~ `WU-P56.1-08`)**:
+  * **`WU-P56.1-01` (`R56-01`, Medium)**: `color-references.ts:1231` 판 충돌 검사 가드를 `!isLinkedExternalWithoutSpotName`에서 `!canPreserveFromAsSpotName`으로 통일해 2-Phase 비대칭 해소.
+  * **`WU-P56.1-02` (`R56-02`, Medium)**: `book-sync.ts`에 비변이 SSOT 헬퍼 `remapInkManagerByNfcMap`·`remapMixedInkGroupsByNfcMap` 추출(`synchronizeBookDocument` JSDoc 상단 배치) 및 `synchronizeBookDocument`·`planDocumentSyncEvents` 양쪽에 동일 적용해 `sync ↔ drift` 2-Phase 대칭화.
+  * **`WU-P56.1-03` (`R56-03`, Medium)**: `frame.element.ts`·`td.element.ts` 호스트 `data-overprint` 동기화를 `resolveOptionalCssColor` + `_hasVisibleBorderColor()` 단일 경로로 통일하고 미사용 `resolveCssColorName` import 제거.
+  * **`WU-P56.1-04` (`R56-04`, Low)**: `color-resolver.ts`에 `cloneSwatchSnapshot` 재귀 깊은 복사 헬퍼(`WeakMap` 순환 가드, 희소 배열, non-enum/accessor descriptor, 금지키 차단) 도입 및 `ColorResolver.init()` 단일화.
+  * **`WU-P56.1-05` (`R56-05`, Low)**: `text-edit-controller.ts:2983` `_renderCompositionOverlay`에서 `isTextFillOverprintActive(rect.colorName ?? rect.color, rect.colorOverprint, rect.color)`로 `[Paper]` 차단 복구.
+  * **`WU-P56.1-06` (Matrix F 신설 + B/C/D/E 보강)**: `public-contract-matrix.test.ts`에 `P56.1-M-B`~`P56.1-M-F` 추가(**89/89 PASS**).
+  * **`WU-P56.1-07` (Matrix H 신설 + G/I/J 보강)**: `spot-color-dom.test.ts`에 `P56.1-M-G`/`M-H`/`M-J` 추가(**38/38 PASS**). (`resolveLineStyle`의 `MIN_LINE_STROKE_WIDTH_MM = 0.05` 클램핑 특성상 `strokeWidth: 0` 라인은 `0.05mm`로 렌더되며 SVG `<line>`과 `data-overprint`가 일치하고 `[None]`에서는 양쪽 모두 미렌더/미부여됨을 검증)
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `public-contract-matrix.test.ts`: **89/89 PASS**
+  * `spot-color-dom.test.ts`: **38/38 PASS**
+  * 기타 별색 스위트 10종(`color-resolver` 46, `book-sync-drift` 6, `book-normalize` 9, `document-normalize-ink` 11, `swatch-core-parity` 16, `ink-alias` 1, `tint` 2, `text-color-inheritance` 9, `long-doc-byte-identity` 3, `canvas.element` 등): **10/10 files PASS**
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git diff --stat -- packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.

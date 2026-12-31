@@ -1764,3 +1764,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 및 테스트 **무변경**(`git status --short packages/core` 출력 0줄).
 * **검증 결과**: `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts` → **PASS (25/25)**. `sanitizeSwatchForSerialization`의 `mixed-ink` spot 키 검증을 `SYSTEM_SWATCH_NAMES.has(name)`만 검사하는 `core` 계약과 1:1 복원(`P2A-01`). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 56 로그 참조.
+
+---
+
+## Patch 56.1 연동 검증 로그 — `packages/core` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core` 제품 코드 및 테스트 **무변경**(`git diff --stat -- packages/core` 출력 0줄).
+* **검증 결과**: `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts` → **PASS (25/25)**. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 56.1 로그 참조.
