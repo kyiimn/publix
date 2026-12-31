@@ -1889,3 +1889,29 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * 엔진 + DOM 테스트 스위트(10개 파일): **359/359 PASS (0 failures)** — `public-contract-matrix` **154/154**, `spot-color-dom` **65/65**, `color-resolver` **46/46**, `color-references` **44/44**, `book-sync-drift` **15/15**, `document-normalize-ink` **14/14**, `text-color-inheritance` **10/10**, `ink-alias` **6/6**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * 잔존 패턴 감사: `colorRegistry.get(` SSOT 외 **0건**, `c.tint <= 0` 중복 **0건**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 69 완료 로그 — 3-Way 암묵 `[Black]` · Exact-Match · `@throws 없음` · 결정론 · Sparse Array · AST 게이트 대칭 전수 통합 + 계약 행렬 A–H (2027-01-01)
+
+* **기준 커밋**: 루트 `dd264393` / 서브모듈 `packages/layout-element: 4be6227` → 반영 서브모듈 `4a28eaa`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P69-01` ~ `WU-P69-10`)**:
+  * `WU-P69-01`: `text-frame-engine.ts`(`_computeDecorations`, `getCompositionMarkerRects`) 빈/공백 색상을 `SYSTEM_SWATCH_BLACK`으로 통일하고 미트림 커스텀명을 보존; `column.element.ts`(`_syncDecorationRects`) `rect.color !== '' ? rect.color : 'currentColor'` 가드; `text-edit-controller.ts`(`_renderCompositionOverlay` `parentColorCss` 공유, `_applyOptimisticDecorations` `1C-15` 보존).
+  * `WU-P69-02`: `text-frame-engine.ts`에 `_resolveCharOutlineStrokeCss` SSOT를 추출해 `genCharStyle`과 `genCharStyleFlat` 중복 제거.
+  * `WU-P69-03`: `canvas.element.ts`(`_paintFootnoteRule`, `_paintDeco`), `text-frame.element.ts`(`_renderColumnRules`), `text-frame-engine.ts`(`normalizeColumnRule`)에서 패딩된 커스텀 별색 exact-match 보존(`normalizeReservedLookupName` 적용).
+  * `WU-P69-04`: `css-color.ts`(`isNonOverprintableSwatch`)에서 `"default"` 단락 반환을 제거하고 `SYSTEM_SWATCH_BLACK`으로 SSOT(`getPrintColorSpec`) 위임.
+  * `WU-P69-05`: `document-cleanup.ts`, `lockup-data.ts`(`collectFrameLocations`, `readParentChildOrder`, `rewritePages`, `reorderChildrenByOrder`), `color-resolver.ts`(`isZeroInkPrintColorSpec`) 비객체/비배열/null 원소 fail-closed 방어.
+  * `WU-P69-06`: `list-numbering.ts`(`cloneListCounterState`), `book-normalize.ts`(`safeReadProp`, `Object.create(null)` + `isForbiddenSwatchKey`), `document-normalize.ts`(`safeReadOwnProp`, `indexTopics`·`tableStories` 비-스프레드 안전 복제) `@throws 없음` 완결.
+  * `WU-P69-07`: `document-normalize.ts`와 `lockup-data.ts`에 `mapDense` 도입(희소 배열 `.map()` 전수 치환), `document-normalize.ts` `base.textStyle`/`footnoteOptions`/`endnoteOptions` `undefined` own-key 생성 제거.
+  * `WU-P69-08`: `compareSpotPlateKeys` SSOT를 `color-resolver.ts`로 이전(`ink-alias.ts` 재수출)하고 `ink-alias.ts`(`breakInkAliasCycles` Pass 1 결정론 + Pass 2 throwing `aliasTo` `try/catch`), `document-normalize.ts`(`orderEntriesNfcFirst`), `color-resolver.ts`(`_applyInkManagerOverridesToSpec`), `book-sync.ts`(`planColors` `sortedExistingKeys`)에 일괄 적용.
+  * `WU-P69-09`: `scripts/verify-engine-dom-free.mjs` AST 대칭 보강 — `OBJECT_CONTAINER_METHODS` 확장(`freeze`/`seal`/`fromEntries`), `builtinAliases`(`Object`/`Reflect`/`Proxy`), `isForbiddenGlobalObjectBase`/`containsForbiddenGlobalExpr` 대칭화(`BinaryExpression`/`ConditionalExpression`/`NewExpression` `Proxy`), `Object.defineProperty` taint 및 `GetAccessorDeclaration` 처리.
+  * `WU-P69-10`: `P69-M-A..H` 계약 테스트 행렬 추가 및 `P59-M-F`를 `compareSpotPlateKeys` UTF-16 결정론(`"CAFÉ"` 우선) 기준으로 갱신.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (87 blocked, 33 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **369/369 PASS (0 failures)** — `public-contract-matrix` **157/157**, `spot-color-dom` **68/68**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * 잔존 패턴 감사: `outlineColorName !== ""` **0건**, `a.index - b.index` **0건**, `colorRegistry.get(` SSOT 정의 외 **0건** (2건)
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
