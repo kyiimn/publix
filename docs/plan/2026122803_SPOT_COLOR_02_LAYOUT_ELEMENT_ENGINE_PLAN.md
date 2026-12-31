@@ -1392,3 +1392,24 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
   * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)** (`P1A-05` 무회귀 확인)
   * `git status --short packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 55.1 검증/패치 로그 — 신규 회귀·잔여 결함 7건 근본 해소 + 공개 계약 행렬(Matrix A–G) 완성 (2026-12-31)
+
+* **기준**: 메인 `6937960c` / 서브모듈 `packages/layout-element` `3d8a747`
+* **수정 내용 (`WU-P55.1-01` ~ `WU-P55.1-07`)**:
+  * **`WU-P55.1-01` (`R55-01`, Medium)**: `text-frame.element.ts` `_renderColumnRules`에서 본문 색상 상속 시 `seg.tint ?? effText?.colorTint`, `seg.overprint ?? effText?.colorOverprint`로 명시값 우선 보존(`paragraph-print.ts:417-424` 1:1 대칭), `resolveCssColorName` 경유 통일.
+  * **`WU-P55.1-02` (`R55-02`, Medium)**: `image.element.ts`에서 순수 속성 동기화 메서드 `_syncHostOverprintAttribute()` 분리 및 `_applyStyle()` 내부 `styleEl?.sheet` 방어 가드 추가; `set colorizeColor`와 `refreshStyleResources()`가 `_applyStyle()` 대신 `_syncHostOverprintAttribute()` 호출.
+  * **`WU-P55.1-03` (`R55-03`, Low–Medium)**: `book-sync.ts` `planInkManager`에 단일 술어 `isInvalidatedInkKey`(`deletedMixedKeys` ∪ `demotedSpotKeys`) 도입으로 트리거와 `target.inks`/`source.inks` 필터 본문 1:1 대칭화(강등 별색 고아 엔트리 제거).
+  * **`WU-P55.1-04` (`R55-04` Low–Medium, `R55-07` Low)**: `utils/css-color.ts` `resolveCssColorName` 비문자열 가드 추가 및 `resolveOptionalCssColor` SSOT 신설. `column.element.ts`, `text-frame.element.ts`(단일 해석 + 미사용 `colorRegistry`/`ColorRegistry` import 제거), `text-edit-controller.ts`(`_renderCompositionOverlay` 부모 `BrokenMixed` 투명 가드 포함, `_applyOptimisticDecorations`) 전면 교체.
+  * **`WU-P55.1-05` (`R55-05`, Low)**: `color-resolver.ts`에 `mergeDeviceNColorantEntry` 단일 SSOT 헬퍼 추출 및 `prevTint === 0 && incoming.tint > 0` 시 `incoming.solidity === undefined`이면 `delete existing.solidity`(및 `alternate`)로 stale 메타데이터 제거.
+  * **`WU-P55.1-06` (`R55-06`, Low)**: `isValidInkManagerKey`를 `color-resolver.ts` SSOT로 이동하고 `ink-alias.ts`에서 re-export(단방향 의존성 유지, 순환 import 0; `isValidInkAliasTargetName`용 `PDF_PROCESS_COLORANT_NAMES`/`isValidIdentifierString` import 보존). `alternateToProcessPercents` 헬퍼 도입으로 DeviceN CMYK 프로세스 폴딩 시 부동소수점 퍼센트 감산 병합 후 단일 반올림.
+  * **`WU-P55.1-07` (Matrix A–G)**: `public-contract-matrix.test.ts`에 `P55.1-M-A`~`P55.1-M-E` 추가(**79/79 PASS**), `spot-color-dom.test.ts`에 `P55.1-M-F`/`P55.1-M-G` 추가(**33/33 PASS**).
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `packages/layout-element` 12개 스위트: **PASS (12/12 files, 217/217 tests)** (`public-contract-matrix` 79/79, `spot-color-dom` 33/33, `color-resolver` 46/46, `swatch-core-parity` 16/16, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `book-normalize` 9/9, `ink-alias` 1/1, `tint` 2/2, `text-color-inheritance` 9/9, `long-doc-byte-identity` 3/3, `paragraph-canvas-marker-reuse` 2/2)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git status --short packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.
