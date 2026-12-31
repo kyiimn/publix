@@ -1751,3 +1751,23 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
     * `src/engine/book-sync.test.ts` (11 failures — 이전 패치의 `planColors`/`planInkManager` 동작 변화와의 픽스처 드리프트, 본 패치 미수정)
     * `src/engine/__tests__/spot-color-engine.test.ts:412` (1 failure — Patch 62 `WU-P62-07`의 `[None]` `backgroundColorSpec: undefined` 단락과 기존 `{ kind: 'none' }` 기대값 불일치, 본 패치 미수정)
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 63.2 완료 로그 — AST 정적 게이트 SSOT 단일화 + `P63.2-M-A` 계약 행렬 (2026-12-31)
+
+* **기준 커밋**: 루트 `98822de8` / 서브모듈 `packages/layout-element: 476f382` → 반영 서브모듈 `01029de`
+* **범위**: `packages/layout-element/scripts/verify-engine-dom-free.mjs`, `packages/layout-element/scripts/verify-engine-dom-free.test.mjs`, `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` (3개 파일 한정; `src/`, `dist/`, `packages/core`, `packages/imaging`, `packages/pdf-renderer` 무변경)
+* **해소 내역 (`476f382` 국소 분기 제거 및 SSOT 단일화)**:
+  * `WU-P63.2-01`: `FORBIDDEN_GLOBAL_PROPS`에 `'Image'`를 통합하고, `NewExpression` 내 `476f382` 전용 `PropertyAccessExpression` 분기를 삭제. `new globalThis["Image"]()`, `globalThis.Image`, `{ Image: Img } = globalThis` 등 모든 접근 경로를 단일 집합으로 차단.
+  * `WU-P63.2-02`:
+    * `extractStaticString(expr)` 및 `extractStaticPropertyName(nameNode)` 단일 정적 키 추출 헬퍼를 추가하고 `ElementAccessExpression` 분기를 `extractStaticString(node.argumentExpression)` 재사용으로 단순화.
+    * `checkGlobalObjectDestructure(pattern, initExpr)` 단일 구조분해 검사 헬퍼를 추가해 `ObjectBindingPattern`(변수 선언, 매개변수 기본값, 중첩 바인딩 요소)과 `BinaryExpression`(`EqualsToken` 좌변 `ObjectLiteralExpression` 재할당 구조분해)을 일원 검사하고, `476f382`의 `ts.isVariableDeclaration` 국소 분기를 전면 제거.
+  * `WU-P63.2-03`: `scripts/verify-engine-dom-free.test.mjs`에 `P63.2-M-A` 우회 차단 케이스 10건(총 **24건 차단**) 및 비오탐 허용 케이스 3건(총 **8건 허용**) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations, TS AST 기반)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (24 blocked, 8 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `git -C packages/layout-element status --short src/ dist/`: **0줄 (엔진/컴포넌트/`dist` 무변경)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer`: **0줄 (동결 유지)**
