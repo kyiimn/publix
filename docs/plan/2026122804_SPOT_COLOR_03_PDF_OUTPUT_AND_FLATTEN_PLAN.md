@@ -1554,3 +1554,9 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 
 * **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
 * **연동 사항**: Phase 2 `packages/layout-element` Patch 56.1(`WU-P56.1-01`~`07`) 적용 이후에도 `resolve-ink-plan.test.ts` **52/52 PASS** 확인. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 56.1 로그 참조.
+
+---
+
+## Patch 56.2 연동 요약 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**. `packages/layout-element` Patch 56.2(`R56.1-01` `remapInkManagerByNfcMap` 금지키·null 프로토타입 가드, `public-contract-matrix` 90/90 PASS) 기록 동기화. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 56.2 로그 참조.

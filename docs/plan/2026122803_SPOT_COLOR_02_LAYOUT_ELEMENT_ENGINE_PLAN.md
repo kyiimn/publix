@@ -1432,7 +1432,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **`WU-P56-10` (Matrix A–J)**: `public-contract-matrix.test.ts` `P56-M-A`~`M-E` 추가(**84/84 PASS**), `spot-color-dom.test.ts` `P56-M-G`~`M-J` 추가(**35/35 PASS**).
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
-  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: Spot Color 변경 파일 0 errors (사전 존재 `image.element.ts:470` TS2820 제외)
   * `public-contract-matrix.test.ts`: **84/84 PASS**
   * `spot-color-dom.test.ts`: **35/35 PASS**
   * `color-resolver.test.ts`: **46/46 PASS**
@@ -1465,10 +1465,23 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * **`WU-P56.1-07` (Matrix H 신설 + G/I/J 보강)**: `spot-color-dom.test.ts`에 `P56.1-M-G`/`M-H`/`M-J` 추가(**38/38 PASS**). (`resolveLineStyle`의 `MIN_LINE_STROKE_WIDTH_MM = 0.05` 클램핑 특성상 `strokeWidth: 0` 라인은 `0.05mm`로 렌더되며 SVG `<line>`과 `data-overprint`가 일치하고 `[None]`에서는 양쪽 모두 미렌더/미부여됨을 검증)
 * **검증 결과 (정직한 기록)**:
   * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
-  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: Spot Color 변경 파일 0 errors (사전 존재 `image.element.ts:470` TS2820 제외)
   * `public-contract-matrix.test.ts`: **89/89 PASS**
   * `spot-color-dom.test.ts`: **38/38 PASS**
   * 기타 별색 스위트 10종(`color-resolver` 46, `book-sync-drift` 6, `book-normalize` 9, `document-normalize-ink` 11, `swatch-core-parity` 16, `ink-alias` 1, `tint` 2, `text-color-inheritance` 9, `long-doc-byte-identity` 3, `canvas.element` 등): **10/10 files PASS**
   * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
   * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
   * `git diff --stat -- packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 56.2 검증/패치 로그 — `remapInkManagerByNfcMap` 금지키·null 프로토타입 가드 (`R56.1-01`) (2026-12-31)
+
+* **기준**: 메인 `5ef37e4d` / 서브모듈 `packages/layout-element` `236675b`
+* **수정 내용 (`WU-P56.2-01` ~ `WU-P56.2-03`)**:
+  * **`WU-P56.2-01` (`R56.1-01`, Medium)**: `book-sync.ts` `remapInkManagerByNfcMap`에서 `remappedInks`를 `Object.create(null)`로 생성하고 `FORBIDDEN_INK_KEYS.has(k) || FORBIDDEN_INK_KEYS.has(mappedKey)` 가드 추가(`JSON.parse` 유래 `"__proto__"` own key의 프로토타입 오염 차단).
+  * **`WU-P56.2-02`**: `public-contract-matrix.test.ts`에 `P56.2-M-E` 추가(`TargetOnly`는 유효 필드 `solidity: 0.7`로 검증).
+  * **`WU-P56.2-03`**: Patch 56/56.1 `tsc --noEmit` 표기를 정정하고 3개 계획 문서에 Patch 56.2 로그 기록.
+* **검증 결과**:
+  * `pnpm --dir packages/layout-element vitest run src/engine/public-contract-matrix.test.ts src/engine/book-sync-drift.test.ts`: **PASS (2/2 files, 96/96 tests — `public-contract-matrix` 90/90, `book-sync-drift` 6/6)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
