@@ -1819,3 +1819,25 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * 엔진 + DOM 테스트 스위트(10개 파일): **341/341 PASS (0 failures)** — `public-contract-matrix` **146/146**, `spot-color-dom` **62/62**, `color-resolver` **46/46**, `color-references` **43/43**, `document-normalize-ink` **12/12**, `book-sync-drift` **12/12**, `text-color-inheritance` **10/10**, `ink-alias` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * `"default"` 리터럴 전수 감사(`grep -rnE "[\"']default[\"']" packages/layout-element/src/ --exclude='*.test.ts'`): 스와치 맵 키 필터 인라인 우회 **0건** 확인
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 66 완료 로그 — `FORBIDDEN_INK_KEYS` 잔존 21곳 전수 청산 · 중복 `process` 성분 차단 · AST 재귀 바인딩/스프레드/`Reflect["get"]` + 계약 행렬 A–E (2027-01-01)
+
+* **기준 커밋**: 루트 `0fe5b2fd` / 서브모듈 `packages/layout-element: fa5af83` → 반영 서브모듈 `efdc27d`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P66-01` ~ `WU-P66-06`, 잔여 결함 8건 전량: Medium 2 · Low 6)**:
+  * `WU-P66-01` (`T2-01`): `src/engine/book-sync.ts` `planColors` 내 `FORBIDDEN_INK_KEYS.has(...)` 7곳을 전부 `isForbiddenSwatchKey`로 교체하고 `FORBIDDEN_INK_KEYS` import 제거.
+  * `WU-P66-02` (`T2-02`, `T2-03`): `src/engine/color-references.ts` 내 잔여 `FORBIDDEN_INK_KEYS.has(...)` 12곳(`renameColorSetKey`, `removeColorSetKeys`, `collectAffectedMixedInkKeys`, `cleanupTintsAfterReplacement`, `stripForbiddenColorKeys`, `expandTintDependents`, `renameColorInDocumentData`, `mergeColorsInDocumentData`, `countSwatchReferences`, `normalizeColorSetEntries`)을 전부 `isForbiddenSwatchKey`로 교체하고 `FORBIDDEN_INK_KEYS` import 제거.
+  * `WU-P66-03` (`T1-02`): `src/engine/ink-alias.ts`(`breakInkAliasCycles`, `remapInkOverridesMap`의 `origKey`/`mappedKey`/`nextAlias`, JSDoc) 및 `src/engine/color-resolver.ts:2018`(`isSpot`)을 `isForbiddenSwatchKey`로 통일(`export const FORBIDDEN_INK_KEYS` 하위 호환 유지).
+  * `WU-P66-04` (`T1-01`): `color-resolver.ts:_hasValidMixedInkStructure`에 `seenProcessNames` 중복 차단 추가(`WU-P18-01` `null` 원소 skip 호환 유지).
+  * `WU-P66-05` (`T3-01`~`03`): `scripts/verify-engine-dom-free.mjs`에 `isForbiddenGlobalObjectBase` 스프레드(`{ ...globalThis }`) 지원, 단일 재귀 바인딩/대입 헬퍼 `trackGlobalAliasesFromBinding`(선언·재할당·`for-of`·중첩 객체/배열 구조분해 통합), `Reflect["get"]` 정적 문자열 폴딩 추가.
+  * `WU-P66-06` (`P66-M-A..E`): `book-sync-drift.test.ts`(`P66-M-A`), `color-references.test.ts`(`P66-M-B`), `ink-alias.test.ts`(`P66-M-C`), `public-contract-matrix.test.ts`(`P66-M-D`), `verify-engine-dom-free.test.mjs`(`P66-M-E`) 추가. (`P66-M-D`는 실제 `_resolvesToNone` 계약에 따라 `isSpot: false`, `getCSSColor: "transparent"`, `getPrintColorSpec: { kind: "none" }`로 단언.)
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (59 blocked, 23 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **345/345 PASS (0 failures)** — `public-contract-matrix` **147/147**, `spot-color-dom` **62/62**, `color-resolver` **46/46**, `color-references` **44/44**, `book-sync-drift` **13/13**, `document-normalize-ink` **12/12**, `text-color-inheritance` **10/10**, `ink-alias` **6/6**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `FORBIDDEN_INK_KEYS.has` 감사: **0건** / `FORBIDDEN_SWATCH_KEYS.has` 감사: **정확히 4건**(프로퍼티 복제 가드 3곳 + `isForbiddenSwatchKey` 본문 1곳)
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
