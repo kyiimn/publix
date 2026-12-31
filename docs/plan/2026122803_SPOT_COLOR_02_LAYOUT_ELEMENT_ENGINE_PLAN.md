@@ -1597,3 +1597,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `layout-element` 스위트: `public-contract-matrix` **112/112**, `spot-color-dom` **45/45**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6** — **260/260 PASS (0 failures)**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer`: **0줄 (동결 유지)**
   * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
+
+---
+
+## Patch 60 완료 로그 — `packages/layout-element` 확정 결함 11건 근본 해소 + `P60-M-A..K` 계약 행렬 (2026-12-31)
+
+* **기준 커밋**: 루트 `aeca2975` / 서브모듈 `packages/layout-element: 17b013a` (미커밋 작업 트리)
+* **해소 내역 (Medium 4 · Low 7 = 총 11건 전량 + 추가 대칭 보완 1건)**:
+  * `WU-P60-01` (`T2-01`, Medium): `master-ops.ts` `updateMasterPage` 및 `duplicateMasterPage`에서 `textStyle`/`paragraphStyle` 보존(미포함 시 키 미생성으로 byte-identity 유지).
+  * `WU-P60-02` (`T2-02`, Medium): `document-normalize.ts`에서 `cleanStyleColorDefaults`·`cleanParagraphStyleColorDefaults`(`options?: { stripDefaultTint?: boolean }` 추가) export 후 `book-sync.ts` `canonicalizeSyncStyle`에서 `{ stripDefaultTint: false }` SSOT 재사용(`null` tint 및 비불리언 `overprint` 제거, `tint: 100`·`overprint: false` 보존).
+  * `WU-P60-03` (`T2-03`, Medium): `document-normalize.ts`에서 `cleanMasterColorDefaults`·`cleanNoteOptionsColorDefaults` 추출/export 후 `book-sync.ts` `planMasters`·`planOptionsObject` 비교/반영 전 정규화 적용.
+  * `WU-P60-04` (`T3-03`, Medium): `column.element.ts` `_applyInlineOverrides`의 직접 `ColorRegistry.getInstance().getCSSColor` 호출을 `resolveOptionalCssColor`로 전환하고, 미사용 `ColorRegistry` import 제거. **추가 실측 보완**: `outlineKey`/`outlineCss`가 `undefined`일 때 `outlineOverprintActive`가 `true`로 새는 결함(`P60-M-D` 실측 검출)도 `text-edit-controller.ts`와 1:1 동일하게 차단.
+  * `WU-P60-05` (`T1-03`, Low): `css-color.ts`에 `DomOverprintOptions`(`inkManager`, `applyInkManagerOverrides`) 선택적 파라미터를 `isNonOverprintableSwatch`·`isVisibleColorOverprint`·`isTextFillOverprintActive`에 추가(기존 호출부 100% 하위 호환).
+  * `WU-P60-06` (`T1-04`, Low): `css-color.ts` `isNonOverprintableSwatch("default", tint)`에서 `tint !== undefined && clampTintPercent(tint) === 0`일 때 `true` 반환.
+  * `WU-P60-07` (`T1-05`, Low): `ink-alias.ts` `breakInkAliasCycles`의 `plateToKey` 구축을 NFC 우선, 동률 선착순으로 정렬(`color-resolver.ts` SSOT 일치).
+  * `WU-P60-08` (`T2-04`, Low): `document-normalize.ts` `remappedInks`를 `Object.create(null)`로 생성하고 `FORBIDDEN_INK_KEYS` 검사 추가(`book-sync.ts` 패리티).
+  * `WU-P60-09` (`T3-01`, Low): `scripts/verify-engine-dom-free.mjs` `stripCommentsAndStrings`에 `canStartRegex` + `consumeRegexLiteral`(문자 클래스 `[...]`, 이스케이프, 플래그) 렉서 상태 추가.
+  * `WU-P60-10` (`T3-02`, Low): `text-edit-controller.ts`·`note-band-dom.ts`의 `outlineCss`/`outlineCssColor` 산출을 `resolveOptionalCssColor`로 전환(`""` → `SYSTEM_SWATCH_BLACK` 매핑 포함, 미초기화 시 원시 스와치명 누출 및 거짓 `data-overprint` 차단).
+  * `WU-P60-11` (`T3-04`, Low): `td.element.ts` 배경 setter 3종(`backgroundColor`/`backgroundTint`/`backgroundOverprint`) 및 `image.element.ts` `colorizeOverprint` setter에 무조건 `_syncHostOverprintAttribute()` 추가.
+  * `WU-P60-12`: `public-contract-matrix.test.ts`(`P60-M-A/B/C/G/H/I`) 및 `spot-color-dom.test.ts`(`P60-M-D/E/F/J/K`) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트(10개): `public-contract-matrix` **118/118**, `spot-color-dom` **48/48**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **280/280 PASS (0 failures)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
