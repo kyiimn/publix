@@ -1784,3 +1784,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core` 및 `packages/imaging` **무변경**(`git diff --stat -- packages/core` 출력 0줄).
 * **검증 결과**: `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts` → **PASS (25/25)**. `packages/layout-element` Patch 57(확정 19건, `public-contract-matrix` 98/98, `spot-color-dom` 40/40 PASS) 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 57 로그 참조.
+
+---
+
+## Patch 57.1 연동 요약 — `packages/core` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core` 및 `packages/imaging` **무변경**(`git diff --stat -- packages/core` 출력 0줄).
+* **검증 결과**: `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts` → **PASS (25/25)**. `packages/layout-element` Patch 57.1(`R57-01`~`R57-04` Low 4건 해소, `public-contract-matrix` 100/100, `spot-color-dom` 42/42 PASS) 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 57.1 로그 참조.
