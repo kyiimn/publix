@@ -1661,3 +1661,31 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **실측 정직 메모 (`P61-M-J`, `P61-M-K`)**:
   * `P61-M-J`: `resolveTextRunPaint`(`text-color-inheritance.ts:205`)가 `outlineColor.trim()`을 수행하므로 `" SpotRed "`는 `"SpotRed"`로 해석되어 `webkitTextStroke` (`"1mm #FF0000"`)와 `data-overprint` (`"true"`)가 1:1 대칭으로 유지됩니다.
   * `P61-M-K`: `td.element.ts`에서 미트림 `" PaperCustom "`은 정확 키 `"PaperCustom"`(`systemRole: "paper"`)과 불일치해 `ColorResolver`가 K100 프로세스 폴백을 반환하며 `_applyStyle`과 `_syncHostOverprintAttribute`가 1:1 일치(`data-overprint="true"`)하고, 정확 키 `"PaperCustom"`은 `data-overprint` 미부여(`false`)됩니다.
+
+---
+
+## Patch 62 완료 로그 — `packages/layout-element` NFC/NFD 구조 정비 및 확정 결함 12건 근본 해소 + `P62-M-A..L` 계약 행렬 (2026-12-31)
+
+* **기준 커밋**: 루트 `e15b4e70` / 서브모듈 `packages/layout-element: 16cf165` (미커밋 작업 트리)
+* **해소 내역 (High 1 · Medium 2 · Low 9 = 총 12건 전량)**:
+  * `WU-P62-01` (`T2-01`, High): `book-sync.ts` `planColors` 2-Pass 분리(Pass 1: Base 스와치 확정 및 양방향 NFC/NFD 충돌 `nfcRemapMap.set(name, existingKey)` 등록, Pass 2: 의존 `tint`/`mixed-ink`의 `incoming`을 `remapSwatchColorRefs`로 선리매핑 후 비교·반영).
+  * `WU-P62-02` (`T2-02`, Medium): `book-sync.ts` `remapColorDependentSlices` 단일 SSOT 헬퍼 추가(`styles`/`masters`/`footnoteOptions`/`endnoteOptions`/`mixedInkGroups`/`inkManager` 포함), `synchronizeBookDocument`와 `planDocumentSyncEvents` 모두 `planColors` 최우선 실행 + `source`·`target` 공통 리매핑 뷰 대칭화.
+  * `WU-P62-03` (`T2-03`, Medium): `book-sync.ts` `remapInkManagerByNfcMap` 3-Pass 병합(Pass 1: 유효 생존 키 → Pass 2: 코드포인트 오름차순 유효 비생존 키 → Pass 3: 미점유 시 무효 생존 키 보존으로 `targetHadInvalidEntries` 계약 유지).
+  * `WU-P62-04` (`T1-03`, Low): `color-resolver.ts` `mergeDeviceNColorantEntry`에서 `shouldReplaceMetadata` 발동 시 `existing.name = normalizedName` 동시 갱신.
+  * `WU-P62-05` (`T1-04`, Low): `ink-alias.ts` `breakInkAliasCycles` Pass 1에 `normalizeSpotColorantName(next) === null` 조기 종료 가드 추가.
+  * `WU-P62-06` (`T1-02`, `T1-05`, Low): `css-color.ts` `resolveOptionalCssColor`에서 `"default"` → `SYSTEM_SWATCH_BLACK` 정규화; `resolveCssColorName` 미초기화 fallback에 `formatBlackFallbackTintHex(tint)`(`clampTintPercent` SSOT) 적용.
+  * `WU-P62-07` (`T2-04`, Low): `frame-engine.ts` `borderColorSpec`/`backgroundSpec` 산출 시 `!== SYSTEM_SWATCH_NONE` 단락 가드 추가(`image-engine.ts`·`table-engine.ts` 1:1 대칭).
+  * `WU-P62-08` (`T3-01`, Low): `frame.element.ts` `_syncHostOverprintAttribute()` 추출, `_applyStyle` 위임 및 `set data` + 페인트/테두리/shape/lineStyle setter 전체에서 disconnected 상태 포함 무조건 호출.
+  * `WU-P62-09` (`T3-02`, Low): `image.element.ts` `set data`에서 `this._syncHostOverprintAttribute()` 무조건 호출.
+  * `WU-P62-10` (`T3-03`, Low): `note-band-dom.ts` 아웃라인 분기 `if (ol > 0)` → `if (ol > 0 && fs > 0)` 가드 보강.
+  * `WU-P62-11` (`T3-05`, Low): `text-edit-controller.ts` `_renderCompositionOverlay`·`_applyOptimisticDecorations` 사전 `.trim()` 제거(`WU-P58-04` SSOT 준수) 및 잔여 `trimmedColorName` 참조 정리.
+  * `WU-P62-12`: `public-contract-matrix.test.ts` 독립 `Patch 62` 블록(`P62-M-A..G`) 및 `spot-color-dom.test.ts` 독립 `Patch 62` 블록(`P62-M-H..L`) 추가.
+* **기존 계약 조정 / 정직 메모**:
+  * `P56.1-M-H` 회귀 방지를 위해 `frame.element.ts`·`td.element.ts` `_syncHostOverprintAttribute()`에서 금지된 `"default"` 리터럴은 계속 `transparent`(비오버프린트)로 처리하도록 유지했습니다.
+  * `P52.1-T04`(`public-contract-matrix.test.ts:1030`): `WU-P62-06`(`T1-05`) 의도적 계약 변경에 맞춰 `resolveCssColorName("", 80)` 미초기화 기대값을 `"#000000"` → `"#333333"`으로 갱신했습니다.
+  * `packages/core/src/lib/cross-package-ssot-parity.test.ts`: **24/25 PASS** — `P34-T04`(`:490`, `layoutNormalizeSwatchEntry` `.toBe()` 참조 동일성 단언) 1건은 `packages/core` 동결 정책상 수정하지 않은 사전 기존 실패입니다(Patch 58 `A-10` 클론 반환 정책 변경 기인).
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트(10개): `public-contract-matrix` **133/133**, `spot-color-dom` **57/57**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **304/304 PASS (0 failures)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
