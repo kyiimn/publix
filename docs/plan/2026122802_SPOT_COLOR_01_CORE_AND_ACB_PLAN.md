@@ -1850,3 +1850,11 @@ pnpm --dir packages/pdf-renderer test
 
 * Phase 2 (`packages/layout-element`) **Patch 64**(`WU-P64-01`~`09`, `breakPlateAliasCycles` · `solidity` 정본 우선 · `normalizeReservedLookupName` · `collectSwatchInternalReferences` 방어 통일 · AST 상수 폴딩/별칭 추적 · 계약 행렬 A–E)가 완료되어 `331/331 PASS` 및 정적 게이트 `38 blocked, 13 allowed`를 통과했다.
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 64 완료 로그** 참조.
+
+
+---
+
+## Patch 65 연동 요약 (2026-12-31)
+
+* Phase 2 (`packages/layout-element`) **Patch 65**(`WU-P65-01`~`10`, 확정 결함 10건: High 2 · Medium 2 · Low 6)가 완료되어 `341/341 PASS`, `tsc --noEmit` 0 errors, AST 정적 게이트 `51 blocked, 19 allowed`를 통과했다.
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 65 완료 로그** 참조.

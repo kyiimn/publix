@@ -1794,3 +1794,28 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * 엔진 + DOM 테스트 스위트(10개 파일): **331/331 PASS (0 failures)** — `public-contract-matrix` **143/143**, `spot-color-dom` **61/61**, `color-resolver` **46/46**, `color-references` **43/43**, `document-normalize-ink` **12/12**, `book-sync-drift` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 65 완료 로그 — `isForbiddenSwatchKey` SSOT · `PageEngine` 결합 상속 · 동결 `breakInkAliasCycles` · `[None]` 낙관적 투명 · AST 게이트 확장 + 계약 행렬 A–G (2026-12-31)
+
+* **기준 커밋**: 루트 `efe37402` / 서브모듈 `packages/layout-element: f287f8c` → 반영 서브모듈 `f74687f`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P65-01` ~ `WU-P65-10`, 확정 결함 10건 전량: High 2 · Medium 2 · Low 6)**:
+  * `WU-P65-01` (`T1-01`, `T2-02`): `src/engine/color-resolver.ts`에 `isForbiddenSwatchKey(key)` 단일 SSOT 추가 후 `color-resolver.ts`(10곳), `document-normalize.ts:192`, `color-references.ts`(`:562`, `:930`, `:1531`, `:1581-1590`), `ink-alias.ts:66`의 금지 키/`"default"` 필터를 전수 통일.
+  * `WU-P65-02` (`T2-01`): `src/engine/page-engine.ts:effectiveTextStyle`(4계층) 및 `src/engine/cross-page-geometry.ts:104` raw spread를 `mergeCoupledTextColorLayer` SSOT 병합으로 통일.
+  * `WU-P65-03` (`T1-02`): `color-resolver.ts:breakPlateAliasCycles`에 `onDeleteAlias` 콜백 및 `Object.isFrozen`/`configurable` 안전 가드 추가; `ink-alias.ts:breakInkAliasCycles` Pass 1·2에 `clearAliasToSafe` 적용(동결 엔트리 얕은 사본 치환, 완전 동결 컨테이너 무예외 종료).
+  * `WU-P65-04` (`T3-01`): `src/edit/text-edit-controller.ts:3396` 낙관적 인라인 `fillCss`의 `[None]` 단락 제거 → `resolveTextFillCssColor` 단일 경로 통일(`span.style.color = "transparent"`, `data-overprint` 미부여).
+  * `WU-P65-05` (`T1-04`): `color-resolver.ts`에 `_resolveValidSpotColorantName` SSOT 추출 및 `_resolveBaseRgb`, `_resolveBasePrintSpec`, `isSpot` 3곳 통일.
+  * `WU-P65-06` (`T1-05`): `src/utils/css-color.ts:normalizeLookupColorName`에 `typeof raw !== "string"` 방어 가드 추가.
+  * `WU-P65-07` (`T2-03`): `src/engine/book-sync.ts` `synchronizeBookDocument`에서 `remapDocumentColorNamesInPlace`와 중복되던 `remapMixedInkGroupsByNfcMap` 2차 호출 제거(`targetInkManagerSnapshot` 유지).
+  * `WU-P65-08` (`T3-02`, `T3-03`): `scripts/verify-engine-dom-free.mjs`에 `Path2D`, 재귀 `isForbiddenGlobalObjectBase`(프로퍼티/인덱스 체이닝·`||`/`&&`/`??`/`,`·삼항), `Reflect.get(global, ...)`, 객체·배열 구조분해 및 `for-of` 식별자 별칭 추적 추가.
+  * `WU-P65-09` (`P65-M-A..G`): `public-contract-matrix.test.ts`(`P65-M-A, D, E`), `text-color-inheritance.test.ts`(`P65-M-B`), `ink-alias.test.ts`(`P65-M-C`), `spot-color-dom.test.ts`(`P65-M-F`), `book-sync-drift.test.ts` & `verify-engine-dom-free.test.mjs`(`P65-M-G`) 추가. (`P65-M-D`는 Lab 전용 K100 폴백과 CMYK 보유 프로세스 폴백 `#FF00FF`의 3-API 일치로 단언.)
+* **검증 결과 (`WU-P65-10`)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (51 blocked, 19 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **341/341 PASS (0 failures)** — `public-contract-matrix` **146/146**, `spot-color-dom` **62/62**, `color-resolver` **46/46**, `color-references` **43/43**, `document-normalize-ink` **12/12**, `book-sync-drift` **12/12**, `text-color-inheritance` **10/10**, `ink-alias` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `"default"` 리터럴 전수 감사(`grep -rnE "[\"']default[\"']" packages/layout-element/src/ --exclude='*.test.ts'`): 스와치 맵 키 필터 인라인 우회 **0건** 확인
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
