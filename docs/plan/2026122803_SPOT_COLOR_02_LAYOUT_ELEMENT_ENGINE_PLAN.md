@@ -1705,3 +1705,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * `layout-element` 스위트(10개): `public-contract-matrix` **135/135**, `spot-color-dom` **58/58**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **307/307 PASS (0 failures)**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+
+---
+
+## Patch 63 완료 로그 — `packages/layout-element` 4대 구조 축 SSOT 통합 및 확정 결함 11건 근본 해소 + `P63-M-A..L` 계약 행렬 (2026-12-31)
+
+* **기준 커밋**: 루트 `fbf2003d` / 서브모듈 `packages/layout-element: ab3dd68` (미커밋 작업 트리)
+* **해소 내역 (Medium 8 · Low 3 = 총 11건 전량 + 추가 실측 보완 1건)**:
+  * `WU-P63-01` (`T1-01`, `T1-02`, Medium): `color-resolver.ts`에 `isSkippableShapePaintColorName` + `resolveOptionalPrintCmyk` 신설, `resolveOptionalPrintColorSpec` `"default"` 단락 + 미트림 원본 전달(`WU-P58-04` exact-match).
+  * `WU-P63-02` (`T1-01`, `T1-02`, Medium): `frame-engine.ts`·`table-engine.ts`·`image-engine.ts`에서 `resolveOptionalPrintCmyk` + `resolveOptionalPrintColorSpec` + 미트림 원본 전달 통일(`table-engine.ts` 미사용 `firstNonEmptyColorName`/`SYSTEM_SWATCH_NONE` import 제거).
+  * `WU-P63-03` (`T3-01`, Medium): `image.element.ts` `_syncHostOverprintAttribute`·`_applyColorize` 모두 `resolveShapePaintCssColor` SSOT 통일(미사용 `SYSTEM_SWATCH_NONE`/`ColorRegistry` import 제거).
+  * `WU-P63-04` (`T3-02`, Low): `table.element.ts` SVG 보더를 커스텀 스와치 미트림 + `resolveShapePaintCssColor` SSOT 통일.
+  * `WU-P63-05` (`T3-03`, Low): `css-color.ts` `normalizeLookupColorName` export 및 `canvas.element.ts` `resolveCanvasColorSafe` exact-match + 미초기화 `resolveCssColorName` 폴백 정렬. **추가 실측 보완**: `css-color.ts` `resolveCssColorName` `catch` 분기가 `SYSTEM_SWATCH_BLACK`/`SYSTEM_SWATCH_PAPER`/`SYSTEM_SWATCH_NONE`을 `"#RRGGBB"`/`"transparent"`로 반환하도록 수정(`P63-M-K` 실측 검출).
+  * `WU-P63-06` (`T2-01/06`, `T2-02`, `T2-04`, Medium): `ink-alias.ts`에 공용 3-Pass SSOT `remapInkOverridesMap` 신설(자기-alias 선제거 → 유효성 검증 → 코드포인트 정렬 결정론적 병합).
+  * `WU-P63-07` (`T2-01/06`, Medium): `document-normalize.ts` `remappedInks` 인라인 루프를 `remapInkOverridesMap`으로 교체.
+  * `WU-P63-08` (`T2-02`, `T2-05` 기반, Medium): `color-references.ts` `visitDocumentColorSlots` `inkManager.inks`를 `remapInkOverridesMap`으로 교체(`nullPrototype: false`, 미사용 `isSameInkPlate` 제거), `remapDocumentColorNamesInPlace` 변경 여부(`boolean`) 반환 + `hasRemappableDocumentColorNames` 추가.
+  * `WU-P63-09` (`T2-03`, `T2-04`, `T2-05`, Medium): `book-sync.ts` `remapInkManagerByNfcMap`을 `remapInkOverridesMap`(`preserveInvalidSurvivingFallback: true`)으로 위임, `planColors` `baseNames` NFC 우선 안정 정렬 + 소스 내부 판 중복 차단, `collectRemappedBodyColorKeys` + `promoteUnchangedColorEventsForBodyRemap`으로 2-Phase 본문 리매핑 드리프트 대칭화.
+  * `WU-P63-10` (`T3-05`, Low): `scripts/verify-engine-dom-free.mjs`에 `stripCommentsOnly` 문자열 보존, 후위 `!` 구분(`bangIsPostfix`), 삼항 `:`(`/\?\s*(?:window|document)\s*:/`), `as const` 대괄호 단언, `customElements`/`getSelection` 탐지 보강.
+  * `WU-P63-11`: `P63-M-A..L` 계약 행렬 추가 (`public-contract-matrix.test.ts`, `document-normalize-ink.test.ts`, `color-references.test.ts`, `book-sync-drift.test.ts`, `spot-color-dom.test.ts`, `scripts/verify-engine-dom-free.test.mjs`).
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (6 blocked, 3 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트(8개, `swatch-core-parity.test.ts` 파일 미존재): `public-contract-matrix` **138/138**, `spot-color-dom` **61/61**, `color-resolver` **46/46**, `color-references` **41/41**, `document-normalize-ink` **12/12**, `book-sync-drift` **9/9**, `long-doc-byte-identity` **3/3**, `ink-alias` **1/1** — **311/311 PASS (0 failures)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**

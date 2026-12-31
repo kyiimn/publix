@@ -1828,3 +1828,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
 * **검증 결과**: `packages/layout-element` Patch 62.1(`resolveShapePaintCssColor`·`resolveOptionalPrintColorSpec` SSOT 통합, 10개 스위트 **307/307 PASS**, DOM-free **0 violations**, `tsc` **0 errors**). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 62.1 로그 참조.
+
+---
+
+## Patch 63 연동 요약 — `packages/core`·`packages/imaging`·`packages/pdf-renderer` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
+* **검증 결과**: `packages/layout-element` Patch 63(확정 11건: Medium 8 · Low 3 + `resolveCssColorName` 미초기화 시스템 스와치 폴백 보완 1건, 8개 스위트 **311/311 PASS**, DOM-free **0 violations**, `verify-engine-dom-free.test.mjs` **PASS**, `tsc` **0 errors**). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 63 로그 참조.
