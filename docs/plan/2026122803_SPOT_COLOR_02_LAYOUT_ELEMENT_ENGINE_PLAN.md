@@ -1771,3 +1771,26 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * `git -C packages/layout-element status --short src/ dist/`: **0줄 (엔진/컴포넌트/`dist` 무변경)**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 64 완료 로그 — `breakPlateAliasCycles` · `solidity` 정본 우선 · `normalizeReservedLookupName` · AST 상수 폴딩/별칭 추적 + 계약 행렬 A–E (2026-12-31)
+
+* **기준 커밋**: 루트 `814f5614` / 서브모듈 `packages/layout-element: 01029de` → 반영 서브모듈 `b22180c`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P64-01` ~ `WU-P64-09`, 확정 Low 6건 전량)**:
+  * `WU-P64-01` (`T1-03`): `src/engine/color-resolver.ts`에 `breakPlateAliasCycles` SSOT 헬퍼 추출(순환 import 0) 후 `ColorResolver._applyInkManagerOverridesToSpec` 로컬 `overrideByPlate` 사본과 `src/engine/ink-alias.ts:breakInkAliasCycles` Pass 1 양쪽에서 공유. 호출자 `inkManager` 불변 유지.
+  * `WU-P64-02` (`T1-01`): `_applyInkManagerOverridesToSpec`의 `solidityOverride`를 last-defined(정본 타깃 우선, 미지정 시 최근 조상 폴백)로 전환해 동일 물리 판의 `solidity` 모순 및 `DeviceN` 순서 의존성 제거.
+  * `WU-P64-03` (`T1-04`): `color-resolver.ts`에 `normalizeReservedLookupName` SSOT 신설(시스템 4종 + `"default"`만 트림, `WU-P58-04` 커스텀 exact-match 보존) 후 `_assertReadyName`, `_canonicalizeLookupName`, `isSkippableShapePaintColorName` 및 `src/utils/css-color.ts`의 `normalizeLookupColorName`, `resolveShapePaintCssColor`에 일원 위임.
+  * `WU-P64-04` (`T2-01`): `src/engine/color-references.ts:collectSwatchInternalReferences`에 `isPlainObjectRecord` + `Object.entries` + `FORBIDDEN_INK_KEYS` + `comp.type === "spot"` 가드 통일.
+  * `WU-P64-05` (`T3-01`, `T3-02`): `scripts/verify-engine-dom-free.mjs`에 `FORBIDDEN_REFERENCE_GLOBALS`(`window`/`document`/`navigator`/`location`/`screen`/`history`/`Image`/`Range`) + `FORBIDDEN_IDENTIFIERS`(`XMLHttpRequest` 추가) 합집합 `FORBIDDEN_GLOBAL_PROPS`, `global` 베이스, `extractStaticString` 상수 `+`/템플릿 폴딩, `isNonReferenceGlobalIdentifier` + 렉시컬 스코프 스택(`PropertyAccessExpression` 및 `Identifier` 양쪽 로컬 섀도잉 허용), `globalObjectAliases` 추적, `ForOfStatement` 구조분해 지원 통합.
+  * `WU-P64-06` (`P64-M-A..C`): `src/engine/public-contract-matrix.test.ts`에 `Patch 64 — Public Contract Matrix (Matrix A–C)` 3건 추가 (`P64-M-A`는 `DeviceN` 병합 색판 `colorants[0]` 기준으로 검증).
+  * `WU-P64-07` (`P64-M-D`): `src/engine/color-references.test.ts`에 `collectSwatchInternalReferences` 방어 계약 테스트 추가.
+  * `WU-P64-08` (`P64-M-E`): `scripts/verify-engine-dom-free.test.mjs`에 차단 14건 추가(총 **38 blocked**), 허용 5건 추가(총 **13 allowed**).
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (38 blocked, 13 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **331/331 PASS (0 failures)** — `public-contract-matrix` **143/143**, `spot-color-dom` **61/61**, `color-resolver` **46/46**, `color-references` **43/43**, `document-normalize-ink` **12/12**, `book-sync-drift` **11/11**, `text-color-inheritance` **9/9**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**

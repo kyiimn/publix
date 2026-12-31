@@ -1842,3 +1842,11 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
 * **검증 결과**: `packages/layout-element` Patch 63.1(`visitDocumentColorSlots` `scope`, `compareSpotPlateKeys`, `aliasTo` 공백/비문자열 제거, `verify-engine-dom-free.mjs` TS AST 전환; 직접 대상 **193/193 PASS**, DOM-free **0 violations** / 테스트 **10 blocked, 5 allowed**, `tsc` **0 errors**). 상세 내역 및 `src/engine/` 전수 스윕에서 발견된 사전 기존 실패 2개 파일(`book-sync.test.ts`, `spot-color-engine.test.ts`)은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 63.1 로그 참조.
+
+
+---
+
+## Patch 64 연동 요약 (2026-12-31)
+
+* Phase 2 (`packages/layout-element`) **Patch 64**(`WU-P64-01`~`09`, `breakPlateAliasCycles` · `solidity` 정본 우선 · `normalizeReservedLookupName` · `collectSwatchInternalReferences` 방어 통일 · AST 상수 폴딩/별칭 추적 · 계약 행렬 A–E)가 완료되어 `331/331 PASS` 및 정적 게이트 `38 blocked, 13 allowed`를 통과했다.
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 64 완료 로그** 참조.
