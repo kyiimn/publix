@@ -1915,3 +1915,25 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * 엔진 + DOM 테스트 스위트(10개 파일): **369/369 PASS (0 failures)** — `public-contract-matrix` **157/157**, `spot-color-dom` **68/68**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * 잔존 패턴 감사: `outlineColorName !== ""` **0건**, `a.index - b.index` **0건**, `colorRegistry.get(` SSOT 정의 외 **0건** (2건)
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 69.1 완료 로그 — `dense-array.ts` SSOT(R1) · `__proto__` setter sink 차단(R2) · `.trim()` → `normalizeReservedLookupName`(R3) · AST 디스크립터/축약 `get()` 대칭화(R4) + 계약 행렬 `P69.1-M-A..F` (2027-01-01)
+
+* **기준 커밋**: 루트 `9bdd9b8d` / 서브모듈 `packages/layout-element: 4a28eaa` → 반영 서브모듈 `b0ce831`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P69.1-01` ~ `WU-P69.1-06`)**:
+  * `WU-P69.1-01` (R1): 순수 리프 모듈 `src/engine/dense-array.ts`(`mapDense`, `mapDenseWithChange` — `!(i in arr)` 홀 감지 포함) 신설. `document-normalize.ts`(기존 12곳 + 미전환 6곳 `.map()`), `lockup-data.ts`(4곳), `book-sync.ts`(7곳), `color-references.ts`(1곳) 전수 전환.
+  * `WU-P69.1-02` (R2): `document-normalize.ts`(`indexTopics`, `tableStories`), `layout-document.ts`(`replaceInChildren`), `style-resolver.ts`(`definedFields`), `text-color-inheritance.ts`(`mergeCoupledTextColorLayer`), `text-frame-engine.ts`(`extractData`), `z-order.ts`(`zBefore`/`zAfter` 3곳 `Object.create(null)` + `isForbiddenSwatchKey`) `__proto__` setter sink 전면 차단.
+  * `WU-P69.1-03` (R3): `text-color-inheritance.ts`(4곳, `normalizeInheritedColorName` 헬퍼)와 `line-geometry.ts`(`resolveLineStyle`)에서 직접 `.trim()` 반환을 제거하고 `normalizeReservedLookupName` SSOT로 통일 (`WU-P58-04` exact-match 보존). 기존 `P61-M-J` 단언을 `WU-P69.1-03` exact-match 계약(`#000000` 폴백 + `data-overprint="true"` 대칭) 기준으로 정정.
+  * `WU-P69.1-04` (R4): `scripts/verify-engine-dom-free.mjs`에 공용 헬퍼 3종(`extractReturnExprsFromBody`/`extractGetterReturnExprs`, `isPropertyDescriptorTaintingGlobal`, `isPropertyDescriptorMapTaintingGlobal`) 도입, `Object.defineProperty`/`Object.defineProperties`/`Object.create(proto, props)`/`Reflect.defineProperty` 및 축약 메서드 `get() { ... }` 전수 연결. `verify-engine-dom-free.test.mjs`에 +6 blocked / +3 allowed 추가.
+  * `WU-P69.1-05`: `spot-color-dom.test.ts`에서 `P69-M-C`(`_paintDeco` + `_paintFootnoteRule` 동시 실제 호출) 및 `P69.1-M-F`(`_applyOptimisticDecorations` 암묵적 `[Black]` tint:30 + `[None]` 스킵, 인자 순서 정정) 완결.
+  * `WU-P69.1-06`: `public-contract-matrix.test.ts`에 `P69.1-M-A..E` 추가(`document-cleanup.ts:pruneOrphanedLongDocEntries` null 가드 발견·수정 포함).
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (93 blocked, 36 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM 테스트 스위트(10개 파일): **374/374 PASS (0 failures)** — `public-contract-matrix` **161/161**, `spot-color-dom` **69/69**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * 정적 안티패턴 감사: R3 `.trim()`은 공백 전용 판별(`=== ""` / `!== ""` / `.length > 0`)에만 존재
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
