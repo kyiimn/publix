@@ -1413,3 +1413,39 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
   * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
   * `git status --short packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 56 검증/패치 로그 — 확정 결함 29건 근본 해소 + 공개 계약 행렬(Matrix A–J) (2026-12-31)
+
+* **기준**: 메인 `2cfb02c4` / 서브모듈 `packages/layout-element` `873f673`
+* **수정 내용 (`WU-P56-01` ~ `WU-P56-10`)**:
+  * **`WU-P56-01` (`P2A-01` High, `1A-02` Med, `1A-06`/`1A-10`/`1A-11` Low)**: `color-resolver.ts` — `sanitizeSwatchForSerialization` `mixed-ink` spot 키 검증을 `SYSTEM_SWATCH_NAMES.has(name)`만 검사해 `core`와 1:1 복원(`P55-T01` 갱신), `_resolveBaseRgb` `process+lab`(CMYK 부재) Lab sRGB 표시, `init()` `Object.create(null)` + 비열거형 descriptor 보존 스냅샷(`A-01` 호환 유지하면서 외부 변이 격리), `mergeDeviceNColorantEntry` `clampTintPercent` 선행, `_hasValidMixedInkStructure`에 `WU-P18-01` 의도 차이 JSDoc 명시.
+  * **`WU-P56-02` (`1A-01`/`P2A-04` High, `1A-04`/`1A-05` Med)**: `color-resolver.ts` — `inkManager.inks` 키 충돌 시 NFC 우선 결정론적 해소, `alternateToProcessPercents`에서 `alt.fallbackCmyk` 최우선 사용, `spot → "Black"` alias 시 `tint === 100` 자동 오버프린트 평가(`_resolveProcessSpec`), `convertToProcess` 전개 후 `MAX_DEVICEN_CHANNELS`(16) 초과 시 `foldAllToProcess()` 단일 SSOT 폴딩.
+  * **`WU-P56-03` (`P2A-05` High, `P2A-07` Med)**: `color-references.ts` — `replaceColorInDocumentData`에서 16채널 초과 `mixed-ink` 퇴화 정리, `renameColorInDocumentData`에서 `linkedExternal: true` 무효 원본 키(`"Brand/Red"` 등)의 `spotName` 복사 차단.
+  * **`WU-P56-04` (`P2A-03` High, `1B-01`/`P2A-02` Med)**: `book-sync.ts` — NFD→NFC 충돌 시 `nfcRemapMap` 반환 및 타깃 본문·종속 스와치·`inkManager`·`mixedInkGroups` 원자적 재매핑, `demotedBaseKeys` 추가로 `process` Base 강등 시 종속 `tint` 정리, `canonicalizeSyncSwatch`/`canonicalizeSyncStyle` 도입으로 `sync → normalize → detectBookSyncDrift` 드리프트 0 보장.
+  * **`WU-P56-05` (`1C-11/12` High, `1B-04` Low)**: `table-structure-editor.ts` `_copyCellStyle` SSOT 추출로 행·열 삽입 시 별색 셀 7필드 보존, `table-engine.ts` `TableCellEngine` 7개 별색/대각선 getter/setter 추가.
+  * **`WU-P56-06` (`1C-01..09`/`P2B-01` Med, `1A-08`/`1A-09` Low)**: `utils/css-color.ts` `[Paper]` 오버프린트 차단, `frame.element.ts`·`canvas.element.ts`(`resolveCanvasColorSafe`)·`table.element.ts`(미사용 `ColorRegistry` 제거)·`td.element.ts`·`text-edit-controller.ts`(미사용 `ColorRegistry`/`isTransparent` 제거) 비보호 `getCSSColor`·trim 불일치 SSOT 치환, `color-registry.ts` 레거시 `colorMap` JSDoc 명시. (`column.element.ts:798,826` `'default'` throw 계약 보존)
+  * **`WU-P56-07` (`P2B-02`/`P2B-03` Med)**: `canvas.element.ts`·`note-band-dom.ts`·`column.element.ts` `BrokenMixed` 투명 스킵 통일, `frame.element.ts` `strokeWidth === 0` 가드, `frame-engine.ts` `hasVisibleBorder`로 비가시 테두리 `borderColorSpec` 차단, `table-engine.ts` `diagWidth > 0` 가드.
+  * **`WU-P56-08` (`1C-13`/`1C-20`/`P2B-04` Med, `1C-14`/`1C-15`/`1C-18` Low)**: `text-edit-controller.ts` 낙관적 외곽선 `webkitTextStroke`, IME 오버레이 `isTextFillOverprintActive`, 낙관적 장식선 `currentColor`; `td.element.ts` `set diagonalTint` `_syncHostOverprintAttribute()`; `document.element.ts` `init().catch(() => {})` 및 `x-layout-table` `refreshStyleResources()` 호출.
+  * **`WU-P56-09` (`1B-03` Low)**: `text-frame-engine.ts` `_prefixCache`에 `effTextStyleRef`/`effParagraphStyleRef`/`stylesRef`(`readonly NamedStyleDefinition[] | undefined`)/`paragraphsRef` 게이트 추가.
+  * **`WU-P56-10` (Matrix A–J)**: `public-contract-matrix.test.ts` `P56-M-A`~`M-E` 추가(**84/84 PASS**), `spot-color-dom.test.ts` `P56-M-G`~`M-J` 추가(**35/35 PASS**).
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `public-contract-matrix.test.ts`: **84/84 PASS**
+  * `spot-color-dom.test.ts`: **35/35 PASS**
+  * `color-resolver.test.ts`: **46/46 PASS**
+  * `swatch-core-parity.test.ts`: **16/16 PASS**
+  * `document-normalize-ink.test.ts`: **11/11 PASS**
+  * `book-sync-drift.test.ts`: **6/6 PASS**
+  * `book-normalize.test.ts`: **9/9 PASS**
+  * `ink-alias.test.ts`: **1/1 PASS**
+  * `tint.test.ts`: **2/2 PASS**
+  * `text-color-inheritance.test.ts`: **9/9 PASS**
+  * `long-doc-byte-identity.test.ts`: **3/3 PASS**
+  * `canvas.element.test.ts`: **PASS**
+  * `color-references.test.ts`: **39/40** (기존 실패 1건 미변경 기록 — `933`행 `replaceColorInDocumentData(baseDoc, "SpotA", "ProcessBlue").inkManager.inks.SpotX.aliasTo`: `isInvalidAliasTarget`이 `isValidCustomSpotAliasSwatch`를 통해 커스텀 `process` 스와치 `ProcessBlue`를 `aliasTo` 대상에서 의도적으로 제외하므로 `undefined` 반환)
+  * `pnpm --dir packages/core vitest run src/lib/cross-package-ssot-parity.test.ts`: **PASS (25/25)** (`packages/core` 무변경)
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)**
+  * `git status --short packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.

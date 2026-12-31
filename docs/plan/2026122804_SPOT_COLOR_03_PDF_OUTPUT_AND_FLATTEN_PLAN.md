@@ -1540,3 +1540,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 
 * **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
 * **연동 사항**: Phase 2 `packages/layout-element` Patch 55.1(`WU-P55.1-05`/`06`)의 `mergeDeviceNColorantEntry` 및 `alternateToProcessPercents` 단일 반올림 변경 이후에도 `resolve-ink-plan.test.ts` **52/52 PASS** 확인. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 55.1 로그 참조.
+
+---
+
+## Patch 56 연동 검증 로그 — `resolve-ink-plan` 무회귀 확인 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
+* **연동 사항**: Phase 2 `packages/layout-element` Patch 56(`WU-P56-02` `fallbackCmyk` 우선 사용, `>16ch` `foldAllToProcess`, `spot→Black` 자동 오버프린트, NFC 우선 해소) 적용 이후에도 `resolve-ink-plan.test.ts` **52/52 PASS** 확인. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 56 로그 참조.
