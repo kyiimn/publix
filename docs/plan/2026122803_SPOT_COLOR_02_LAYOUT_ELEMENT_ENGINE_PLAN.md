@@ -1937,3 +1937,22 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * 엔진 + DOM 테스트 스위트(10개 파일): **374/374 PASS (0 failures)** — `public-contract-matrix` **161/161**, `spot-color-dom` **69/69**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * 정적 안티패턴 감사: R3 `.trim()`은 공백 전용 판별(`=== ""` / `!== ""` / `.length > 0`)에만 존재
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 69.2 완료 로그 — `isPrototypePollutionKey` SSOT 분리 · R4 AST 우회 11건 + 다중 `return` 해소 · `P69-M-B`/`BrokenMixed`/`[None]` 완결 · `P69.2-M-A..E` 계약 행렬 (2027-01-01)
+
+* **기준 커밋**: 루트 `dac73ac5` / 서브모듈 `packages/layout-element: b0ce831` → 반영 서브모듈 `9c3f5b9`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P69.2-01` ~ `WU-P69.2-04`)**:
+  * `WU-P69.2-01`: `color-resolver.ts`에 `isPrototypePollutionKey(key)`(3대 오염 키 + 비문자열 전용)를 단일 SSOT로 분리하고 `isForbiddenSwatchKey`가 이를 합성하도록 계층화. 비스와치 일반 객체/프레임 ID 7곳(`z-order.ts`, `document-normalize.ts` `indexTopics`/`tableStories`, `layout-document.ts`, `style-resolver.ts`, `text-color-inheritance.ts`, `text-frame-engine.ts`)을 전환해 `"default"` 프레임 ID·일반 키 오차단을 제거.
+  * `WU-P69.2-02`: `scripts/verify-engine-dom-free.mjs`에 `fnReturningGlobal`/`objectLiteralBindings`(함수 선언은 `skipTopScope`로 상위 스코프 기록), `buildObjectLiteralPropMap` 다중 `return` 오염 우선 선택, `isExprReturningGlobalFn`, `isPropertyDescriptorTaintingGlobal`/`isPropertyDescriptorMapTaintingGlobal` 재귀·식별자·스프레드·단축·함수참조 통합 및 `visited` 순환 방어 추가. `verify-engine-dom-free.test.mjs`에 +11 blocked / +4 allowed 추가.
+  * `WU-P69.2-03`: `spot-color-dom.test.ts`에 `P69-M-B`(`_resolveCharOutlineStrokeCss` 4케이스), `P69-M-C` `BrokenMixed` 0회 그리기 단언, `P69.1-M-F` `[None]` 엄격 단일 단언(`display: none`, `data-overprint` 미존재) 추가.
+  * `WU-P69.2-04`: `public-contract-matrix.test.ts`에 `P69.2-M-A`(4개 모듈 혼합 희소 배열 + 중첩 `table.borders.h`), `P69.2-M-B`(R2 전수 + 비스와치 `"default"` 보존), `P69.2-M-E`(`pruneOrphanedLongDocEntries` 비조기반환 실경로 malformed 입력) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `node packages/layout-element/scripts/verify-engine-dom-free.test.mjs`: **PASS (104 blocked, 40 allowed)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * 엔진 + DOM + z-order 테스트 스위트(11개 파일): **433/433 PASS (0 failures)** — `public-contract-matrix` **164/164**, `spot-color-dom` **70/70**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
