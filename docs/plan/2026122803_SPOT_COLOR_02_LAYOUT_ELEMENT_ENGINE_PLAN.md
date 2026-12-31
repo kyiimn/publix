@@ -1634,3 +1634,30 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * `git -C packages/layout-element diff --stat`: `src/engine/public-contract-matrix.test.ts | 2 ++`
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+
+---
+
+## Patch 61 완료 로그 — `packages/layout-element` 확정 결함 12건 근본 해소 + `P61-M-A..L` 계약 행렬 (2026-12-31)
+
+* **기준 커밋**: 루트 `9f65354d` / 서브모듈 `packages/layout-element: bed77d8` (미커밋 작업 트리)
+* **해소 내역 (Medium 2 · Low 10 = 총 12건 전량)**:
+  * `WU-P61-01` (`T1-01`, `T1-02`, Low): `ink-alias.ts` `breakInkAliasCycles`에 `isValidInkManagerKey`·`isPlainObjectRecord` 필터 적용, Pass 1 정본 `plateToKey.values()` 순환 차단 및 Pass 2 섀도 키 자기참조만 제거.
+  * `WU-P61-02` (`T1-03`, Low): `color-resolver.ts` `init()`·`_resolveEntry()`에서 `"default"` 키 차단 및 `_normalizedCache.set(key, snapshot)` 키 일치.
+  * `WU-P61-03` (`T1-05`, Low): `color-resolver.ts` `mergeDeviceNColorantEntry`에 정본 우선(`canonicalKeys`, `incomingIsCanonical`) 규칙 추가해 `devicen` 별칭 병합 시 입력 순서 비의존 메타데이터 보장.
+  * `WU-P61-04` (`T1-04`, Low): `css-color.ts` `resolveTextFillCssColor`에서 `"default"`를 `SYSTEM_SWATCH_BLACK`으로 정규화해 `resolveCssColorName`·`isNonOverprintableSwatch`와 계약 통일.
+  * `WU-P61-05` (`T2-03`, Low): `book-sync.ts` `remapInkManagerByNfcMap`을 Pass 1(생존 키) / Pass 2(코드포인트 정렬 비생존 키)로 분리해 `document-normalize.ts`·`color-references.ts`와 1:1 통일.
+  * `WU-P61-06` (`T2-01`, Low): `book-sync.ts` `planMasters`·`planOptionsObject`에서 비교 대상 `next[idx]`/`target`도 `clone` 후 정규화 비교(`planNamedStyles` 대칭, 원본 무변이).
+  * `WU-P61-07` (`T2-02`, Medium): `book-sync.ts` `planDocumentSyncEvents`에 `remapColorDependentPlanTargets` 추가해 `masters`·`footnoteOptions`·`endnoteOptions` 복제 슬라이스에 `remapDocumentColorNamesInPlace` 2패스(`nfcRemapMap`, `deletedMixedKeys`→`[Black]`) 선적용.
+  * `WU-P61-08` (`T3-02` Medium, `T3-04` Low): `column.element.ts` `_applyInlineOverrides`에서 중복 `resolveOptionalCssColor`·`.trim()` 제거(`outlineCss` 단일 재사용) 및 `fs > 0` 공통 가드 적용.
+  * `WU-P61-09` (`T3-04`, Low): `text-edit-controller.ts` `_applyOptimisticInlineOverrides`에서 `fs` 선계산 후 `outlineCss`·`outlineOverprintActive`·`webkitTextStroke`에 `fs > 0` 공통 가드 적용.
+  * `WU-P61-10` (`T3-03`, Low): `td.element.ts` `set data`에 `_syncHostOverprintAttribute()` 추가 및 `_applyStyle`·`_syncHostOverprintAttribute`에서 미트림 원본을 `resolveOptionalCssColor`에 직접 전달해 SSOT 통일.
+  * `WU-P61-11` (`T3-01`, Low): `scripts/verify-engine-dom-free.mjs` `stripCommentsAndStrings`에 `else`/`do`, `.` 멤버 접근 리셋, `++`/`--` 2문자 연산자, 제어문 `)`·블록 `}` 직후 정규식 리터럴 상태 추가.
+  * `WU-P61-12`: `public-contract-matrix.test.ts` 독립 `Patch 61` 블록(`P61-M-A..H`) 및 `spot-color-dom.test.ts` 독립 `Patch 61` 블록(`P61-M-I..L`) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)**
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트(10개): `public-contract-matrix` **126/126**, `spot-color-dom` **52/52**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `master-ops` **5/5**, `long-doc-byte-identity` **3/3**, `tint` **2/2**, `ink-alias` **1/1** — **292/292 PASS (0 failures)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`: **0줄 (동결 유지)**
+* **실측 정직 메모 (`P61-M-J`, `P61-M-K`)**:
+  * `P61-M-J`: `resolveTextRunPaint`(`text-color-inheritance.ts:205`)가 `outlineColor.trim()`을 수행하므로 `" SpotRed "`는 `"SpotRed"`로 해석되어 `webkitTextStroke` (`"1mm #FF0000"`)와 `data-overprint` (`"true"`)가 1:1 대칭으로 유지됩니다.
+  * `P61-M-K`: `td.element.ts`에서 미트림 `" PaperCustom "`은 정확 키 `"PaperCustom"`(`systemRole: "paper"`)과 불일치해 `ColorResolver`가 K100 프로세스 폴백을 반환하며 `_applyStyle`과 `_syncHostOverprintAttribute`가 1:1 일치(`data-overprint="true"`)하고, 정확 키 `"PaperCustom"`은 `data-overprint` 미부여(`false`)됩니다.
