@@ -1526,3 +1526,10 @@ Lab ICC 채널의 중립점 불일치와 부호 없는 버퍼의 음수 채도 �
 
 * **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
 * **연동 사항**: Phase 2 `packages/layout-element` Patch 54(`WU-P54-01`~`03`)에서 `inkManager.inks` 키 및 `aliasTo`의 PDF Name 구분자 `/`를 `INVALID_SPOT_NAME_CHAR_RE` SSOT로 전면 차단함(ISO 32000-1 §7.3.5 정합). 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 54 로그 참조.
+
+---
+
+## Patch 55 연동 검증 로그 — `resolve-ink-plan` 무회귀 확인 (2026-12-31)
+
+* **변경 여부**: Phase 3(`packages/imaging` / `packages/pdf-renderer`) 코드 **무변경**.
+* **연동 사항**: Phase 2 `packages/layout-element` Patch 55(`WU-P55-03` `P1A-05`)는 `applyInkManagerOverrides?: boolean` 기본값 `false` Opt-in으로 설계되어 `packages/pdf-renderer`의 `resolve-ink-plan` 파이프라인에 영향 없음. `resolve-ink-plan.test.ts` **52/52 PASS** 확인. 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 55 로그 참조.

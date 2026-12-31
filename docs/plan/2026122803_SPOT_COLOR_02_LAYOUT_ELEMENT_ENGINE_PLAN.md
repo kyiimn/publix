@@ -1360,3 +1360,35 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --filter @publix/core test`: **PASS (14/14 files, 201/201 tests; parity 25/25)**
   * `git diff --stat packages/core/src/lib/*.ts ':!*test.ts'`: **출력 0줄** (`packages/core` 제품 코드 동결 유지)
   * `git -C packages/layout-element status --short dist/`: **출력 0줄** (`dist/` 미빌드 확인). 커밋/푸시 미수행.
+
+---
+
+## Patch 55 검증/패치 로그 — 확정 결함 27건 + `P1A-05` 총 28건 근본 해소 (2026-12-31)
+
+* **기준**: 메인 `f2245274` / 서브모듈 `packages/layout-element` `9c3fff2`
+* **수정 내용 (`WU-P55-01` ~ `WU-P55-14`)**:
+  * **Track 1 (색상 엔진·스펙·InkManager 코어)**:
+    * `WU-P55-01` (`P2A-02`, High): `color-resolver.ts` `sanitizeSwatchForSerialization` `mixed-ink` spot 성분에 `normalizeSpotColorantName(name) === null` `RangeError` 차단 추가.
+    * `WU-P55-02` (`P2A-01`/`P2A-06`, Med): `color-resolver.ts` `_resolveMixedInkPrintSpec` — process-only `colorants` 시 `kind: "process"`로 안전 강등(`_hasValidMixedInkStructure` 무변경), `addColorant`에서 `prevTint === 0 && incoming.tint > 0`일 때 `alternate`/`solidity` 메타데이터 갱신. (`color-resolver.test.ts` 5건의 구 process-only `devicen` 기대값 `kind: "process"`로 정직하게 갱신)
+    * `WU-P55-03` (`P1A-05`): `types/style/color.type.ts` `PrintColorSpecOptions.applyInkManagerOverrides?: boolean`(기본 `false` Opt-in) 추가, `color-resolver.ts` `_applyInkManagerOverridesToSpec` 구현(`allSpotsToProcess`/`convertToProcess`/`aliasTo` 체인·순환 가드·`devicen` 축소; `packages/pdf-renderer` `resolve-ink-plan.ts` 무회귀).
+    * `WU-P55-04` (`P1B-07` Low, `P2C-04`/`P2A-05` Med): `utils/css-color.ts` `resolveCssColorName` 및 `engine/text-color-inheritance.ts` `resolveInheritedSlotPaint` `.trim()` SSOT 통일.
+  * **Track 2 (인쇄 엔진)**:
+    * `WU-P55-05` (`P1A-01` High, `P2A-07` Low): `paragraph-print.ts` `resolvePrintColorSpec`에서 최종 빈/공백 색상을 `SYSTEM_SWATCH_BLACK`으로 매핑해 `[Black]` 100% 자동 오버프린트 복원(비공백 미등록 이름은 억제 유지), `DEFAULT_COLOR_CMYK` 4곳 방어 복제(`{ ...DEFAULT_COLOR_CMYK }`).
+    * `WU-P55-06` (`P1A-02`/`P2A-03` Med, `P2A-04`/`P1A-03` Low): `line-geometry.ts`·`frame-engine.ts`·`table-engine.ts`·`image-engine.ts` `.trim()` 및 `colorRegistry.ready !== false` 가드 통일.
+  * **Track 3 (정규화·참조 DAG·북 동기화)**:
+    * `WU-P55-07` (`P1C-01`/`P2B-04`, Med): `document-normalize.ts` `cleanTextFrameColorDefaults`에 `cleanParagraphStyleColorDefaults(tf.paragraphStyle)` 추가, `normalizeColorSet` NFC 키 우선 보존 및 NFD 중복 base spot 키 차단.
+    * `WU-P55-08` (`P2B-03` Med, `P2B-05` Low): `color-references.ts` `renameColorInDocumentData`에 `isValidInkManagerKey(to)` 및 유효 `spotName` 충돌 검증 추가, `inkManager.inks` 리매핑 `isValidInkManagerKey` 이중 가드 및 빈 `doc.inkManager` 제거.
+    * `WU-P55-09` (`P2B-01` High, `P1C-02`/`P2B-02`/`P2B-04` Med): `book-sync.ts` — `planColors` `demotedSpotKeys` 반환 및 `planInkManager` 전달(강등 별색 `aliasTo` 정리), `planMixedInkGroups` `colors === undefined` 시에도 `sanitizeMixedInkGroupInks` 항상 검증, `targetHadInvalidEntries` 분기로 빈 `inkManager` 드리프트↔동기화 대칭, `planColors` NFC/NFD 중복 base spot 키 차단.
+  * **Track 4 (DOM/Canvas 3-Way 패리티 & 편집)**:
+    * `WU-P55-10` (`P2C-02` High, `P1B-04` Med): `image.element.ts` `set colorizeColor` `_applyStyle()` 호출 및 `refreshStyleResources()` 추가(`document.element.ts` 연동), `td.element.ts` `set diagonalWidth` `_syncHostOverprintAttribute()` 추가.
+    * `WU-P55-11` (`P1B-01..03`, Med): `column.element.ts`·`text-frame.element.ts`·`image.element.ts` `resolvedCssColor` 3번째 인자 전달 및 `column.element.ts:492` 투명 장식선 숨김.
+    * `WU-P55-12` (`P2C-01` Med, `P1B-08` Low): `text-frame-engine.ts` `normalizeColumnRule` `.trim()`, `text-frame.element.ts` `_renderColumnRules` 유효 텍스트 페인트 상속(빈 텍스트 시 `[Black]` 폴백 유지, `P53-D06` 투명 스킵 갱신), `table.element.ts`/`text-frame.element.ts`/`image.element.ts`/`td.element.ts` `[None]` 비교 `.trim()` 통일.
+    * `WU-P55-13` (`P1B-05`/`P1B-06`, Low): `text-edit-controller.ts` IME 조합 오버레이 `currentColor` 투명 부모 가드, `fillPaint.name.trim()`, 낙관적 장식선 `isTextFillOverprintActive` 통일(미사용 `isVisibleColorOverprint` import 제거).
+  * **Track 5 (`WU-P55-14`)**: `public-contract-matrix.test.ts` `P55-T01..T06` 추가(**74/74 PASS**), `verify-engine-dom-free` 위반 `resNoColors.document` 구조분해 해소.
+* **검증 결과 (정직한 기록)**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS** (0 violations)
+  * `pnpm --dir packages/layout-element tsc --noEmit`: **PASS** (0 errors)
+  * `packages/layout-element` 13개 스위트: **PASS (13/13 files, 216/216 tests)** (`public-contract-matrix` 74/74, `color-resolver` 46/46, `spot-color-dom` 31/31, `swatch-core-parity` 16/16, `document-normalize-ink` 11/11, `book-sync-drift` 6/6, `book-normalize` 9/9, `ink-alias` 1/1, `tint` 2/2, `text-color-inheritance` 9/9, `long-doc-byte-identity` 3/3, `paragraph-canvas-marker-reuse` 2/2, `style-override-ops` 6/6)
+  * `pnpm --filter @publix/core test -- src/lib/cross-package-ssot-parity.test.ts`: **PASS (14/14 files, 201/201 tests; parity 25/25)** (`packages/core` 무변경)
+  * `pnpm --dir packages/pdf-renderer vitest run src/document-pdf/ink-plan/resolve-ink-plan.test.ts`: **PASS (52/52)** (`P1A-05` 무회귀 확인)
+  * `git status --short packages/core` / `git -C packages/layout-element status --short dist/`: **둘 다 출력 0줄** (동결·미빌드 확인). 커밋/푸시 미수행.
