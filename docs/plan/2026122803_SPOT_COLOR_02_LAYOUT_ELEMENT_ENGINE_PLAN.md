@@ -1571,3 +1571,29 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `layout-element` 8개 파일 (`public-contract-matrix` **106/106**, `spot-color-dom` **44/44**, `color-resolver` **46/46**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6**, `text-color-inheritance` **9/9**, `long-doc-byte-identity` **3/3**, `color-references` — 사전 존재 `color-references.test.ts:933` 1건 외 0 failures): **264/265 PASS**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer`: **0줄 (동결 유지)**
   * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**
+
+---
+
+## Patch 59 검증/패치 로그 — 확정 결함 12건(Medium 6 · Low 6) 근본 해소 및 계약 행렬 `P59-M-A`~`P59-M-H` (2026-12-31)
+
+* **기준**: 메인 `fbae787b` / 서브모듈 `packages/layout-element` `3d55ed8` (`packages/core`·`packages/imaging`·`packages/pdf-renderer` 완전 동결, `dist/` 미빌드, 미커밋 작업트리)
+* **작업 단위 (`WU-P59-01` ~ `WU-P59-11`)**:
+  * `WU-P59-01` (`T1-02`, Medium): `color-resolver.ts` `_applyInkManagerOverridesToSpec` `action.convertToProcess` 분기를 `_resolveProcessSpec(convertedCmyk, 100, effectiveOptions, true)` SSOT로 위임(무잉크 vanishing white 차단, 이중 tint 스케일링 방지, K100 자동 오버프린트 미발동, 명시적 `overprint: false` knockout 보존).
+  * `WU-P59-02` (`T1-01/T3-01`, Medium): `css-color.ts` `isNonOverprintableSwatch`/`isVisibleColorOverprint`/`isTextFillOverprintActive`에 optional `tint` 파라미터 추가 및 암묵 `[Black]`(`""`) 포함 `getPrintColorSpec` SSOT 조회(프로세스/암묵 `[Black]` `tint: 0`/`NaN` 차단, 별색 `tint: 0` 유지).
+  * `WU-P59-03` (`T1-01/T3-01` + `T3-02`, Medium): DOM/편집 8개 파일(`image.element`, `text-frame.element`, `table.element`, `frame.element`, `td.element`, `column.element`, `text-edit-controller`, `note-band-dom`) 전 호출부 26개소에 `tint` 전달, `image.element.ts` `set colorizeTint`에 `_syncHostOverprintAttribute()` 추가 및 `this._colorizeTint` 기반 CSS 해석.
+  * `WU-P59-04` (`T3-04`, Medium): `text-edit-controller.ts` 낙관적 입력 오버라이드 `outlineCss`를 `resolveCssColorName(outlinePaint.name, outlinePaint.tint)`로 전환(`column.element.ts:822-827` 패리티 — 암묵 `[Black]` `tint: 100` 외곽선 유지, `resolveTextFillCssColor("", 100) === undefined` 회귀 예방).
+  * `WU-P59-05` (`T2-01`, Medium): `master-ops.ts` `mergeMasterCanvasData`에서 레거시 `m.paragraphStyle` 보존.
+  * `WU-P59-06` (`T2-02`, Low): `document-normalize.ts` `cleanDocumentColorDefaults`에서 `cleanParagraphStyleColorDefaults(master.paragraphStyle)` 적용.
+  * `WU-P59-07` (`T2-03`, Medium): `book-sync.ts` `canonicalizeTintFields` 헬퍼 추출 → `canonicalizeSyncStyle`에서 `textStyle`·`paragraphStyle.listStyle.markerStyle` 틴트 클램핑 통일.
+  * `WU-P59-08` (`T2-04`, Low): `color-references.test.ts:933` 스테일 `ProcessBlue` `aliasTo` 기대값을 SSOT 계약(`undefined`)으로 갱신 및 `SpotB` 허용 검증 추가.
+  * `WU-P59-09A` (`T2-05`, Low): `table-engine.ts` `cellBackgroundTint`/`cellDiagonalTint` setter에 `normalizeOptionalTint` SSOT 적용(미사용 `clampTintPercent` 제거); `public-contract-matrix.test.ts` `P56.1-M-F` 기대값(`undefined`) 정합.
+  * `WU-P59-09B` (`T2-06`, Low): `document-normalize.ts` `raw.inkManager.inks` 사전 리맵 비생존 키 충돌을 결정론적 코드포인트 알파벳 정렬로 해소.
+  * `WU-P59-10A` (`T3-06`, Low): `note-band-dom.ts` `outlineCssColor !== "transparent"` 가드 추가(`column.element.ts` 대칭).
+  * `WU-P59-10B` (`T3-07`, Low): `scripts/verify-engine-dom-free.mjs` 템플릿 리터럴 `${...}` 보간 보존 및 `stripCommentsOnly` + `RAW_TOKENS`로 `globalThis['document']`/`self["window"]` 대괄호 접근 탐지.
+  * `WU-P59-11`: `public-contract-matrix.test.ts`(`P59-M-A`~`F`) 및 `spot-color-dom.test.ts`(`P59-M-G`) 추가.
+* **검증 결과**:
+  * `node packages/layout-element/scripts/verify-engine-dom-free.mjs`: **PASS (0 violations)** + `P59-M-H` 프로브(템플릿 `${window.document}` 및 `globalThis["document"]` 양쪽 차단 확인)
+  * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `layout-element` 스위트: `public-contract-matrix` **112/112**, `spot-color-dom` **45/45**, `color-resolver` **46/46**, `color-references` **40/40**, `document-normalize-ink` **11/11**, `book-sync-drift` **6/6** — **260/260 PASS (0 failures)**
+  * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer`: **0줄 (동결 유지)**
+  * `git -C packages/layout-element status --short dist/`: **0줄 (미빌드 유지)**

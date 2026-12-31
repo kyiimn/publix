@@ -1798,3 +1798,10 @@ pnpm --dir packages/pdf-renderer test
 
 * **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
 * **검증 결과**: `packages/layout-element` Patch 58(확정 15건: High 1 · Medium 4 · Low 10, `public-contract-matrix` 106/106, `spot-color-dom` 44/44, `color-resolver` 46/46 PASS) 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 58 로그 참조.
+
+---
+
+## Patch 59 연동 요약 — `packages/core`·`packages/imaging`·`packages/pdf-renderer` 동결 유지 (2026-12-31)
+
+* **변경 여부**: 동결 정책에 따라 `packages/core`, `packages/imaging`, `packages/pdf-renderer` **무변경**(`git diff --stat` 출력 0줄).
+* **검증 결과**: `packages/layout-element` Patch 59(확정 12건: Medium 6 · Low 6, `public-contract-matrix` 112/112, `spot-color-dom` 45/45, `color-resolver` 46/46, `color-references` 40/40, `document-normalize-ink` 11/11, `book-sync-drift` 6/6 — **260/260 PASS**) 상세 내역은 `2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md` Patch 59 로그 참조.
