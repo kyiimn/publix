@@ -1956,3 +1956,36 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
   * 엔진 + DOM + z-order 테스트 스위트(11개 파일): **433/433 PASS (0 failures)** — `public-contract-matrix` **164/164**, `spot-color-dom` **70/70**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` 및 `git -C packages/layout-element diff --stat -- dist/`: **0줄 (동결 유지)**
+
+
+---
+
+## Patch 70 완료 로그 — `placedSpotInks` SSOT(12곳) · `safeReadAliasTo` · TOCTOU/희소 밀집화 · `[Registration]` 폴백 · `line-geometry` 유한수 · `footnoteRule` 패리티 · 사각 보더 `> 0` · AST 3축 재정비 + `SPOT_COLOR_02` 위협 모델 (2027-01-01)
+
+* **기준 커밋**: 루트 `797c1701` / 서브모듈 `packages/layout-element: cc8cf6a` → 반영 서브모듈 `ca8cb54`
+* **범위**: `packages/layout-element` 전용 (**동결 모듈** `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff**)
+* **해소 내역 (`WU-P70-01` ~ `WU-P70-12`)**:
+  * `WU-P70-01` / `WU-P70-02` (`T2-01`): `document-normalize.ts`에 `normalizePlacedSpotInks`, `collectPlacedSpotPlateKeys` SSOT 신설(기존 경량 `{ spotName }` 픽스처 하위 호환 보존 + 비배열/희소/null/예약어 `spotName`/throwing getter 방어). `document-normalize.ts`, `color-references.ts`(2곳), `image-engine.ts`(3곳), `frame-engine.ts`(2곳), `image.element.ts`(4곳) 총 5개 파일 12개 지점 전수 위임 (`placedSpotInks.length` 비테스트 잔여 **0건**).
+  * `WU-P70-03` (`T1-01`): `color-resolver.ts`에 `safeReadAliasTo` SSOT 신설 → `breakPlateAliasCycles`(Pass 1) 및 `ink-alias.ts:breakInkAliasCycles`(Pass 2) 통일, `remapInkOverridesMap` `transformEntry`에 getter 예외 `try/catch` 적용.
+  * `WU-P70-04` (`T1-02`, `T1-04`): `color-resolver.ts`에 `isNormalizedCustomSpotBase` SSOT 추출 → `_resolveSpotBaseAndTint` 이중 호출(TOCTOU)을 단일 `_resolveEntry` 스냅샷으로 해소. `_snapshotNormalizedSwatch(entry, densifySparseArrays)` 도입으로 내부 `_resolveEntry`는 희소 홀 거부 계약(`{ kind: "none" }`)을 유지하고 외부 `getSwatch()`/`rawEntry()`만 희소 배열 홀을 밀집화.
+  * `WU-P70-05` (`T1-05`): `src/utils/css-color.ts:resolveCssColorName` 미초기화 `catch` 분기에 `SYSTEM_SWATCH_REGISTRATION` → `formatBlackFallbackTintHex(tint)` 추가.
+  * `WU-P70-06` (`T1-06`): `line-geometry.ts:resolveLineStyle` `strokeTint`를 `typeof === "number"`로 제한해 `null` 처리를 `normalizeLineStyle`과 정렬하고, `computeLineDashArray`, `computeDoubleLineMetrics`, `computeArrowheadGeometry`에 유한수/좌표 가드 추가.
+  * `WU-P70-07` (`T2-02`): `paragraph-canvas.ts` `footnoteRule`에 `isSkippableShapePaintColorName` 스킵을 추가해 `paragraph-print.ts`와 3-Way 패리티 정렬.
+  * `WU-P70-08` (`T3-06`): `frame.element.ts` 4방향 사각 보더에 `isPositiveFiniteWidth` (`Number.isFinite(w) && w > 0`) 통일 적용.
+  * `WU-P70-09` (`T3-01`~`T3-04`): `scripts/verify-engine-dom-free.mjs` 3축 재정비 — (1) 동적 코드 실행(`eval`, `(0, eval)`, `globalThis.eval`, `.constructor(...)`, `Reflect.apply/construct(eval/Function)`), (2) 정적 `import`/`export ... from` 경계 통합(프로덕션 비테스트 파일 대상, `import type` 허용), (3) 전역 별칭 taint 일반화(`FORBIDDEN_GLOBAL_SELF_PROPS`, `Object/Reflect.setPrototypeOf`, 객체 리터럴 멤버 taint, 변수 배열 `for..of`, `new Proxy` trap, 클래스 필드/getter). `verify-engine-dom-free.test.mjs`에 +14 blocked / +5 allowed 추가.
+  * `WU-P70-10` / `WU-P70-11`: `public-contract-matrix.test.ts`(`P70-M-A, B, C, E`), `spot-color-dom.test.ts`(`P70-M-D, G`), `verify-engine-dom-free.test.mjs`(`P70-M-H`) 추가.
+* **검증 결과**:
+  * `G-P70-01` (`verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P70-02` (`verify-engine-dom-free.test.mjs`): **PASS (118 blocked, 45 allowed)**
+  * `G-P70-03` (`tsc --noEmit`): **PASS (0 errors)**
+  * `G-P70-04` (11개 Vitest 스위트): **439/439 PASS (0 failures)** — `public-contract-matrix` **168/168**, `spot-color-dom` **72/72**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `G-P70-05` (`placedSpotInks.length` 비테스트 잔여): **0줄**
+  * `G-P70-06` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
+  * **사전 존재 미수정 관찰 (Patch 70 비회귀)**:
+    * `packages/layout-element/src/engine/__tests__/spot-color-engine.test.ts:412`: `f-none` `backgroundColorSpec`이 `undefined` (선행 Patch 62.1/63의 `resolveOptionalPrintColorSpec` `[None]` 스킵 계약 영향, Patch 70에서 `backgroundColorSpec` 미변경)
+    * `packages/core/src/lib/cross-package-ssot-parity.test.ts:490` (`P34-T04`): `layoutNormalizeSwatchEntry(obj).toBe(obj)` 참조 동일성 단언 불일치 (선행 `cloneSwatchSnapshot` 스냅샷 복제 계약 영향, Patch 70에서 `normalizeSwatchEntry` 미변경)
+
+### `SPOT_COLOR_02` 위협 모델(Threat Model) 및 비대상(Non-Goals)
+
+* **보호 대상**: 문서 JSON/외부 입력에서 유입되는 비배열·희소 배열·`null`/`undefined`/원시값·`__proto__`/`constructor`/`prototype` 오염 키·예약어(`"default"`, `All`, `None`, 프로세스 판명)·throwing getter·비유한 수치(`NaN`/`±Infinity`)·DOM/동적 코드 실행의 `src/engine/` 유입.
+* **비대상(Non-Goals)**: 신뢰된 동일 프로세스 내 `Object.prototype`/`Array.prototype` 글로벌 프로토타입 변조 방어, 무한 재귀 악성 `Proxy` 트랩의 완전 실행 차단, `*.test.ts` 내부의 테스트 픽스처 전용 `import { ColorRegistry }`.
