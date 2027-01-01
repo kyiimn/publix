@@ -2196,3 +2196,34 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71.3-05` (`git diff --stat 371acf1b -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
   * `G-P71.3-06` (정적 grep 감사): **모두 0건** — `isVisibleColorOverprint`/`isTextFillOverprintActive` 27개 호출부 5번째 인자 누락 0, `Math.ceil(.*ppm)` 외부 잔존 0, `lru-engine.ts` `if (capacity <= 0)` 단독 가드 0, `visitNoteOptions` `record[key]` 직접 읽기 0
   * `G-P71.3-07` (설계서 포렌식 감사): `F-01`~`F-11e` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@0720110`)
+
+---
+
+### Patch 71.3.1 완료 로그 및 포렌식 기록 (`F-12a`~`F-12b`) (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@93f4c8b6` / 서브모듈 `packages/layout-element@0720110` → 반영 서브모듈 `packages/layout-element@d5cc48c`
+* **범위**: `packages/layout-element/` 전용 + 본 설계서 2건 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-P71.3.1-01` ~ `WU-P71.3.1-04`)**:
+  * `WU-P71.3.1-01`: `scripts/verify-engine-dom-free.mjs` — `ARRAY_HOF_METHODS` 조기 반환 방문자를 3-구간 스코프로 재배치(`visit(callee.expression)` → `scopeStack.push` → 파라미터 기본값·`cb.body` → `scopeStack.pop` → `visit(node.arguments[1..N])`). 수신자 표현식 내부 금지 참조 우회 차단 + 콜백 파라미터 섀도잉 오탐 제거.
+  * `WU-P71.3.1-02`: `frame.element.ts` `_syncHostOverprintAttribute`의 `hasVisibleBorder`를 `computePositivePxFromMm` SSOT로 통일(`borderTopWidth = 1e308` 보더 DOM 0개 ↔ 호스트 `data-overprint` 일치). `td.element.ts`에 `_resolveDiagonalGeometry(ppm)` SSOT 신설 후 `_renderDiagonals`와 `_syncHostOverprintAttribute`가 공용 사용하되, 미연결·미레이아웃 단독 요소 `1C-18` 계약은 `hasLayoutBox` 분기로 보존.
+  * `WU-P71.3.1-03`: `verify-engine-dom-free.test.mjs` `P71.3.1-M-I`(+2 blocked / +1 allowed), `spot-color-dom.test.ts` `P71.3.1-M-A..B` 추가 및 헤더 카운트 갱신.
+  * `WU-P71.3.1-04`: 본 완료 로그·포렌식(`F-12a`~`F-12b`)·재발 방지 규칙(`R-1`, `R-2`) 및 `2026122802` 연동 로그를 영구 기록했다.
+* **포렌식 기록 (`F-12a` ~ `F-12b`)**:
+
+| ID | 패밀리 / 심각도 | 결함 유형 | 잔여 원인 (포렌식) | 근본 차단 전략 |
+| :--- | :--- | :--- | :--- | :--- |
+| **F-12a** | AST `ARRAY_HOF` 스코프·방문 순서 / Medium + Low | 조기 반환 방문자의 외부/내부 스코프 경계 비대칭 | `ARRAY_HOF` 조기 `return`이 `callee.expression`을 방문하지 않아 `getArr(globalThis.document).forEach(...)`·`(globalThis.document, [1]).reduce(...)` 우회 통과, 후속 인자를 `pop()` 이전에 방문해 동명 외부 변수 오탐 | `visit(callee.expression)` → push/내부 → pop → 후속 인자 3-구간 스코프 격리 |
+| **F-12b** | DOM 호스트/자식 `data-overprint` 2-Phase 대칭성 / Low × 2 | 2-Phase 비대칭(자식 렌더러만 오버플로우/기하 SSOT 적용) | `frame` 호스트가 `isPositiveFiniteNumber(borderWidth)`만 검사해 `1e308`에서 보더 DOM 0개인데 호스트 overprint 잔존, `td` 호스트가 0크기 연결 셀에서 대각선 DOM 0개인데 호스트 overprint 잔존 | `frame` `computePositivePxFromMm` 호스트 sync 통일, `td` `_resolveDiagonalGeometry` SSOT 공용화 + `hasLayoutBox`로 `1C-18` 보존 |
+
+* **영구 재발 방지 규칙**:
+  * **규칙 `R-1` (AST 수동 스코프·조기 반환 3-구간 격리 불변식)**: `verify-engine-dom-free.mjs`에서 수동 `scopeStack.push` + 조기 `return`을 사용하는 방문자는 반드시 **(1) 외부 수신자 표현식(`push` 전) → (2) 내부 스코프 표현식(`push`~`pop`) → (3) 외부 후속 인자(`pop` 후)** 순서로 분리 방문하며, 새 분기 추가 시 `callee.expression` 우회 케이스와 파라미터 섀도잉 오탐 반례를 `verify-engine-dom-free.test.mjs`에 반드시 쌍으로 추가한다.
+  * **규칙 `R-2` (DOM 호스트/자식 오버프린트 2-Phase 기하 SSOT 불변식)**: 자식 렌더러(`_renderBorder*`, `_renderDiagonals`)에 픽셀 오버플로우·기하 가드를 추가할 때는 반드시 대응 호스트 동기화(`_syncHostOverprintAttribute`)도 동일 SSOT(`computePositivePxFromMm`, `_resolveDiagonalGeometry`)로 동시 갱신하며, 단독 미연결 요소 테스트 계약을 사전 확인한다.
+
+* **검증 결과**:
+  * `G-P71.3.1-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71.3.1-02` (`node --test scripts/verify-engine-dom-free.test.mjs`): **PASS (203 blocked, 56 allowed, 0 FAIL)**
+  * `G-P71.3.1-03` (`pnpm exec tsc --noEmit` in `packages/layout-element`): **PASS (0 errors)**
+  * `G-P71.3.1-04` (11개 Vitest 스위트): **471/471 PASS (0 failures)** — `public-contract-matrix` **190/190**, `spot-color-dom` **82/82**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2 (`P71.3.1-M-A..B` 포함)
+  * `G-P71.3.1-05` (`git diff --stat 93f4c8b6 -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
+  * `G-P71.3.1-06` (정적 구조 감사): **전부 일치** — `ARRAY_HOF` `visit(callee.expression)`이 `scopeStack.push` 이전, `visit(node.arguments[i])`가 `scopeStack.pop()` 이후, `frame._syncHostOverprintAttribute` `computePositivePxFromMm` 사용, `td._resolveDiagonalGeometry`가 `_syncHostOverprintAttribute`·`_renderDiagonals` 양쪽에서 호출됨
+  * `G-P71.3.1-07` (설계서 포렌식 감사): `F-01`~`F-12b` 및 `R-1`·`R-2` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@d5cc48c`)
