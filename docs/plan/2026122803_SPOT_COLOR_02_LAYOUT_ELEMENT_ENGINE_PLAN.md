@@ -2414,3 +2414,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P73-06` 교차 패리티: `color-swatch.test.ts` **37/37**, `cross-package-ssot-parity.test.ts` **25/25**, `color-swatch-graph.test.ts` **90/90** — **152/152 PASS**
   * `G-P73-07` 기존 비준 계약 회귀(`WU-P59-02`/`P68-M-C`, `P59-M-A`, `R55-05`/`P55.1-M-B`, `W4-M2`, `WU-P58-02`, `WU-P49-11`, `R-1`~`R-5`): 전체 Node/jsdom 스위트 내 **전원 PASS**
   * `G-P73-08` 동결 경계: `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` **0 diff**; `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경), 문서·실측 수치 모순 **0건**
+
+---
+
+## Patch 73.1 완료 로그 — 재검증 잔존 결함 2건(`V73-F01`, `V73-F02`) 근본 해소 (2027-01-02)
+
+* **기준 리비전**: `publix@a986658a` / `packages/layout-element@d65df8c` (Patch 73 완료 커밋 기반)
+* **패키지 경계 (정직한 기록)**:
+  * `packages/layout-element`: 2개 소스 파일(`frame.element.ts`, `mixed-ink-rules.ts`) + 2개 계약 테스트 파일(`p72-runtime-contract-probe.ts`, `public-contract-matrix.p73.test.ts`) 수정.
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `packages/layout-element/dist/`: `pnpm build` 미실행(기존 12/29 산출물 무변경).
+* **해소 내역 (`WU-P73.1-01` ~ `WU-P73.1-04`)**:
+  * **`WU-P73.1-01` (`V73-F01`)**: `frame.element.ts` `_syncHostOverprintAttribute()`의 `!this._engine` 타원 폴백에 남아 있던 `Math.max(..., 0)`을 `maxPositiveFiniteMm([...])`로 교체. Patch 73의 `WU-P73-05` "frame.element.ts 3곳 교체" 문구는 당시 실제 2곳(오버레이 렌더·`_resolveRoundedBorderOverprintInput`)만 반영되어 있었으며, 본 WU로 호스트 `data-overprint` 폴백까지 포함한 3곳 전량이 단일 SSOT(`maxPositiveFiniteMm`)로 수렴했다(정직한 기준 정정).
+  * **`WU-P73.1-02` (`V73-F02`)**: `mixed-ink-rules.ts` `mergeMixedInkComponentsByPlate`의 인덱스 읽기를 `safeReadProp` 대신 직접 `try { comp = components[idx] } catch { continue; }`로 변경해 **throwing index getter를 스킵**하고, **명시적 `undefined` own slot**은 그대로 `merged.push(undefined)`로 보존하도록 분리했다. `P69.2-M-A`(book-sync densifier 보존 계약)는 무회귀.
+  * **`WU-P73.1-03` (`P73.1-M-A`, `P73.1-M-B`)**:
+    * `p72-runtime-contract-probe.ts` `runP73DomRuntimeContracts()`: `ColorRegistry`를 `SpotEllipse`로 초기화(기존 상태 스냅샷 후 `finally`에서 원복)하고 `_engine: null`, `_shape: "ellipse"` 호스트에서 `Infinity+2` / `NaN+2` → `data-overprint="true"`, `Infinity+NaN` → `null`을 단언하는 런타임 회귀 테스트 추가.
+    * `public-contract-matrix.p73.test.ts` `P73-M-B`: throwing index getter 배열·Proxy 입력의 스킵(2건)과 명시적 `[undefined, component]` 보존(`P69.2-M-A`) 테스트 추가. 부동소수 감산 합성 결과(`58.00000000000001`)는 `WU-P58-07` 정밀도 계약에 맞춰 `toBeCloseTo(58, 6)`으로 검증한다.
+  * **`WU-P73.1-04` (`G-P73.1-01`~`G-P73.1-06`)**: 아래 실측 게이트 전원 PASS 확인 및 본 완료 로그 기록(문서·실측 수치 일치).
+* **검증 결과 (실측)**:
+  * `G-P73.1-01` 수평 잔존 검사(`git -C packages/layout-element grep -n "Math.max(" src/components/layout/frame.element.ts src/engine/frame-engine.ts`): **`borderTopWidth` 기반 `Math.max` 매칭 0건**
+  * `G-P73.1-02` `./node_modules/.bin/tsc --noEmit`: **PASS (0 errors)**
+  * `G-P73.1-03` `verify-spot-color-ssot.mjs` + `.test.mjs` / `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (SSOT 0 violations, 33 blocked / 16 allowed; DOM-free 0 violations, 212 blocked / 59 allowed)**
+  * `G-P73.1-04` Node 테스트: **103/103 파일, 1,346/1,346 PASS** (`public-contract-matrix.p73.test.ts` 25/25 PASS 포함, `P69.2-M-A` PASS)
+  * `G-P73.1-05` jsdom 테스트: `spot-color-dom.test.ts` **86/86 PASS**, `guides-integration.test.ts` **18/18 PASS** (합계 **104/104 PASS**)
+  * `G-P73.1-06` 교차 패리티·동결 경계: `packages/core` **152/152 PASS**(`color-swatch.test.ts` 37/37, `cross-package-ssot-parity.test.ts` 25/25, `color-swatch-graph.test.ts` 90/90); 동결 패키지 **0 diff**; `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경)
