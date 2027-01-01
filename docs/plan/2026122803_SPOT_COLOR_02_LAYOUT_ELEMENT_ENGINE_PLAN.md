@@ -2246,7 +2246,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `WU-CE-09`: `scripts/verify-spot-color-ssot.mjs`(S-1~S-3) + `scripts/verify-spot-color-ssot.test.mjs`(6 blocked / 6 allowed) 신설, `package.json` `verify:spot-color-ssot` 스크립트 추가, `spot-color-dom.test.ts`에 `CE-M-E` 통합 테스트 추가(82→83).
   * `WU-CE-10`: 본 완료 로그·영구 재발 방지 규칙 `R-3` 및 `2026122802` 연동 로그를 영구 기록하고 서브모듈/루트 커밋을 확정했다.
 * **영구 재발 방지 규칙**:
-  * **규칙 `R-3` (공통 별색 엔진 SSOT 우회 금지)**: `src/engine/spot-color/`를 공통 별색 엔진 단일 진입점으로 사용하며, 비테스트 `src/**/*.ts`에서 (ⓐ) `plate-identity.ts` 외부 `.normalize("NFC")` 호출, (ⓑ) `dom-paint-applier.ts` 외부 `setAttribute`/`removeAttribute("data-overprint")` 직접 호출, (ⓒ) `components/`·`edit/`·`utils/note-band-dom.ts`의 `isVisibleColorOverprint`/`isTextFillOverprintActive` 직접 호출을 금지한다. `node scripts/verify-spot-color-ssot.mjs`의 3대 규칙 `S-1`~`S-3`이 상시 `0 violations`로 통과해야 하며, 자가 테스트 `verify-spot-color-ssot.test.mjs`(6 blocked / 6 allowed)를 유지한다.
+  * **규칙 `R-3` (공통 별색 엔진 SSOT 우회 금지)**: `src/engine/spot-color/`를 공통 별색 엔진 단일 진입점으로 사용하며, 비테스트 `src/**/*.ts`에서 (ⓐ) `plate-identity.ts` 외부 `.normalize("NFC")` 호출, (ⓑ) `dom-paint-applier.ts` 외부 `setAttribute`/`removeAttribute("data-overprint")` 직접 호출, (ⓒ) `components/`·`edit/`·`utils/note-band-dom.ts`의 `isVisibleColorOverprint`/`isTextFillOverprintActive` 직접 호출, (ⓓ) `components/`·`edit/`·`utils/`의 `isZeroInkPrintColorSpec` 직접 호출을 금지한다. `node scripts/verify-spot-color-ssot.mjs`의 4대 규칙 `S-1`~`S-4`가 상시 `0 violations`로 통과해야 하며, 자가 테스트 `verify-spot-color-ssot.test.mjs`(8 blocked / 8 allowed)를 유지한다.
 * **검증 결과**:
   * `G-CE-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
   * `G-CE-02` (`node scripts/verify-engine-dom-free.test.mjs`): **PASS (203 blocked, 56 allowed, 0 FAIL)**
@@ -2256,3 +2256,25 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-CE-06` (`git diff --stat 19b7f05f -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
   * `G-CE-07` (순환 참조·중복 제거 감사): `safe-record.ts`/`plate-identity.ts`/`surface-paint-engine.ts`의 `color-resolver.ts`·레지스트리 import **0건**, `book-sync.ts` `.normalize("NFC")` **0건**
   * `G-CE-08` (설계서 감사): `R-1`~`R-3` 완비, 구 미커밋 표기 **0건**, 기록된 서브모듈 해시 일치 (`packages/layout-element@81f61be`)
+
+---
+
+### Common Spot Color Engine Dedup 완료 로그 — 잔여 중복 3개 패밀리 전수 해소 및 `S-4` 게이트 추가 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@db863dd3` / 서브모듈 `packages/layout-element@81f61be` → 반영 서브모듈 `packages/layout-element@ecee42c`
+* **범위**: `packages/layout-element/` 전용 + 본 설계서 2건 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-CED-01` ~ `WU-CED-06`)**:
+  * `WU-CED-01`: `src/engine/spot-color/plate-identity.ts`에 `resolveImplicitBlackColorName` SSOT 신설 — 빈 문자열·공백·예약어 `"default"`(대소문자/공백 무시)를 암묵 `[Black]`으로 정규화하고 커스텀 스와치는 exact-match를 보존한다. `color-resolver.ts` re-export 목록에도 추가했다.
+  * `WU-CED-02`: `src/engine/spot-color/surface-paint-engine.ts`에 `formatBlackFallbackTintHex`, `resolveCssColorWithBackend`(`CssColorResolveOptions`), `evaluateSwatchOverprintAllowed`(`SwatchOverprintEvalOptions`) SSOT를 공개하고 `resolveSurfacePaint` 내부도 세 SSOT 호출로 통일했다.
+  * `WU-CED-03`: `src/utils/css-color.ts` — `isNonOverprintableSwatch`·로컬 `formatBlackFallbackTintHex`·`isZeroInkPrintColorSpec` 중복을 삭제하고 `DOM_COLOR_BACKEND`를 단일 정의·export했다. `isVisibleColorOverprint`/`isTextFillOverprintActive`/`resolveCssColorName`/`resolveOptionalCssColor`를 공통 엔진 위임 래퍼로 축소했으며, `src/utils/dom-paint-applier.ts`는 `css-color.ts`의 `DOM_COLOR_BACKEND`를 재사용한다.
+  * `WU-CED-04`: 인라인 암묵 `[Black]` 폴백 삼항을 `canvas.element.ts`, `column.element.ts`, `table.element.ts`, `text-frame.element.ts`, `text-edit-controller.ts`, `note-band-dom.ts` 6개 파일에서 `resolveImplicitBlackColorName` 호출로 전수 교체하고 불필요한 `SYSTEM_SWATCH_BLACK` import를 제거했다.
+  * `WU-CED-05`: `scripts/verify-spot-color-ssot.mjs`에 규칙 `S-4`(`components/`·`edit/`·`utils/`의 `isZeroInkPrintColorSpec()` 직접 호출 차단)를 추가하고 `verify-spot-color-ssot.test.mjs`를 8 blocked / 8 allowed로 확장했다. `public-contract-matrix.test.ts`에 `Common Spot Color Engine — Dedup Contract Matrix (CED-M-A..B)` 2개 계약 테스트를 추가(194→196).
+  * `WU-CED-06`: 본 완료 로그·규칙 `R-3`(`S-1`~`S-4`) 갱신 및 `2026122802` 연동 로그를 영구 기록하고 서브모듈/루트 커밋을 확정했다.
+* **검증 결과**:
+  * `G-CED-01` (`node scripts/verify-engine-dom-free.mjs` & `.test.mjs`): **PASS (0 violations; 203 blocked, 56 allowed)**
+  * `G-CED-02` (`node scripts/verify-spot-color-ssot.mjs` & `.test.mjs`): **PASS (0 violations; 8 blocked, 8 allowed, S-1~S-4)**
+  * `G-CED-03` (`pnpm exec tsc --noEmit` in `packages/layout-element`): **PASS (0 errors)**
+  * `G-CED-04` (11개 Vitest 스위트): **478/478 PASS (0 failures)** — `public-contract-matrix` **196/196**, `spot-color-dom` **83/83**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2 (`CED-M-A..B` 포함)
+  * `G-CED-05` (`git diff --stat db863dd3 -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
+  * `G-CED-06` (정적 중복 감사): **전부 일치** — `css-color.ts` 내 `isNonOverprintableSwatch` 0건, 로컬 `formatBlackFallbackTintHex` 정의 0건, `isZeroInkPrintColorSpec` 0건, `DOM_COLOR_BACKEND` 정의 총 1곳(`css-color.ts`), DOM/Edit 6개 파일 인라인 `"" -> SYSTEM_SWATCH_BLACK` 삼항 0건
+  * `G-CED-07` (설계서 감사): `R-1`~`R-3`(`S-1`~`S-4`) 완비, 구 미커밋 표기 **0건**, 기록된 서브모듈 해시 일치 (`packages/layout-element@ecee42c`)

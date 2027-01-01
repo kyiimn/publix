@@ -1970,3 +1970,9 @@ pnpm --dir packages/pdf-renderer test
 ### Common Spot Color Engine 연동 로그 (2027-01-01)
 
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 공통 별색 엔진(`src/engine/spot-color/`) 도입·8개 DOM/Edit 표면 전환·`verify-spot-color-ssot.mjs` 정적 게이트(S-1~S-3) 신설 및 영구 규칙 `R-3` 기록을 완료했다(`CE-M-A..E`, AST 게이트 **0 violations** / `203 blocked / 56 allowed`, SSOT 게이트 **0 violations** / `6 blocked / 6 allowed`, Vitest 11개 스위트 **476/476 PASS**, `tsc --noEmit` 0 errors). 반영 서브모듈 `packages/layout-element@81f61be`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Common Spot Color Engine 완료 로그** 참조.
+
+---
+
+### Common Spot Color Engine Dedup 연동 로그 (2027-01-01)
+
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 공통 별색 엔진 잔여 중복 3개 패밀리(오버프린트·0-ink 판정, CSS 색상·미초기화 폴백, 암묵 `[Black]` 폴백 삼항)를 전수 해소하고 `resolveImplicitBlackColorName`·`resolveCssColorWithBackend`·`evaluateSwatchOverprintAllowed` SSOT 및 `DOM_COLOR_BACKEND` 단일 정의, `S-4` 정적 게이트를 추가했다(`CED-M-A..B`, AST 게이트 **0 violations** / `203 blocked / 56 allowed`, SSOT 게이트 **0 violations** / `8 blocked / 8 allowed` (S-1~S-4), Vitest 11개 스위트 **478/478 PASS**, `tsc --noEmit` 0 errors). 반영 서브모듈 `packages/layout-element@ecee42c`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Common Spot Color Engine Dedup 완료 로그** 참조.
