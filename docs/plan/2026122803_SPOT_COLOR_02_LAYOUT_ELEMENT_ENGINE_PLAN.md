@@ -2284,7 +2284,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 72 완료 로그 — `packages/layout-element` 확정 결함 27건 근본 해소 및 공통 별색 엔진 통합 승격 (2027-01-01)
 
-* **기준 리비전**: `publix@0a7f051d` / `packages/layout-element@4a1b073` (`packages/core`·`packages/imaging`·`packages/pdf-renderer` **0 diff** 동결 유지, `dist/` 미생성)
+* **기준 리비전**: `publix@404eb0ef` / `packages/layout-element@94c526d` (`packages/core`는 `404eb0ef`에서 Patch 58 `A-10`/`P34-T04` 딥클론 교차 패리티 정렬로 3개 파일(`color-swatch.ts`, `color-swatch.test.ts`, `cross-package-ssot-parity.test.ts`)이 동반 수정됨 — 0 diff 아님; `packages/imaging`·`packages/pdf-renderer`만 **0 diff** 동결 유지, `dist/` 빌드 미실행)
 * **해소 내역 (`WU-P72-01` ~ `WU-P72-14`)**:
   * **Phase A — 기존 공통엔진 방어 계약 통일 (`WU-P72-01` ~ `WU-P72-03`)**:
     * `plate-identity.ts` (`P1A-07`, `P1A-03`): `normalizeReservedLookupName` 대괄호 시스템 4종 대소문자 무관 정규화(`SYSTEM_SWATCH_CANONICAL_BY_LOWER`, 커스텀 키 공백 보존 `WU-P58-04` 유지); `isSkippableShapePaintColorName`에 `isForbiddenSwatchKey` 가드 추가; `color-resolver.ts` `resolveTextPrintColorSpec`/`resolveTextPrintCmyk`에 프로토타입 오염 키 차단 가드 추가.
@@ -2321,4 +2321,37 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P72-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 23 blocked / 11 allowed)**
   * `G-P72-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 210 blocked / 58 allowed)**
   * `G-P72-04` Node 테스트: `public-contract-matrix.p72.test.ts` **16/16 PASS**, `public-contract-matrix.test.ts` **202/202 PASS** (이전 전체 실행에서 나머지 100/100 파일 PASS 확인)
-  * `G-P72-05` 동결 패키지: `git status -s packages/core packages/imaging packages/pdf-renderer` **0 diff**; `cross-package-ssot-parity.test.ts` **24/25 PASS** (`P34-T04` `:490` 1건은 Patch 58 `A-10` 클론 반환 정책 기인 사전 기존 실패, 본 패치 무변경).
+  * `G-P72-05` 동결 패키지: `packages/imaging`·`packages/pdf-renderer` **0 diff**; `packages/core`는 `publix@404eb0ef`에서 Patch 58 `A-10`/`P34-T04` 딥클론 반환 정책 정렬로 3개 파일이 동반 수정되었고 `cross-package-ssot-parity.test.ts`는 **25/25 PASS** (`color-swatch.test.ts` 37/37 PASS).
+
+---
+
+## Patch 72.1 완료 로그 및 포렌식 기록 — Patch 72 사후 재검증 확정 결함 20건 근본 해소 (2027-01-01)
+
+* **기준 리비전**: `publix@404eb0ef` / `packages/layout-element@94c526d` (Patch 72.1 작업 트리 반영, 커밋은 미생성)
+* **패키지 경계 (정직한 기록)**:
+  * `packages/layout-element`: 17개 파일 수정 + 신규 `src/components/layout/p72-runtime-contract-probe.ts` (`P72.1-M-H` DOM 런타임 프로브 — `src/engine/` DOM-free AST 게이트가 엔진 테스트 파일 참조를 막으므로 컴포넌트 계층 헬퍼로 분리).
+  * `packages/core`: `src/lib/color-swatch.ts` 배열 요소 읽기 `try/catch` 보강(`VC-08`, `cloneDiscriminatedSwatch` ↔ `safeCloneArray` 1:1 대칭). `publix@404eb0ef`의 기존 3파일(패리티 정렬)에 추가된 실제 동반 변경이며 "0 diff 동결" 문구를 정정했다.
+  * `packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**. `packages/layout-element/dist/`: 빌드 미실행(기존 산출물 무변경).
+* **해소 내역 (`WU-P72.1-01` ~ `WU-P72.1-09`)**:
+  * **`WU-P72.1-01` (`VA-01` High, `VA-03` Medium)**: `mixed-ink-rules.ts` `deduplicateMixedInkGroupInks`를 이름 기반 `replacedSpotKeys`에서 **인덱스 기반 `replacedIndices: ReadonlySet<number>`** 2-Pass 계약으로 재설계(치환 결과 `"Black"`과 기존 `Black` 램프 충돌 제거, `resolvePlateKey` 옵션 추가). `combineSubtractiveTintPercent`를 `mixed-ink-rules.ts` 공개 SSOT로 승격(부동소수 정밀도 보존, `WU-P58-07` A-08)하고 `color-resolver.ts` 중복 정의를 삭제·재노출 호환 유지. `color-references.ts` `cleanupMixedInkGroupsAfterReplacement`의 인라인 `seenSpotPlates` 후처리 삭제 및 `replacedIndices`/`resolveMixedSpotPlateKey` 위임, `book-sync.ts`의 인라인 `seenSpotPlates` 사전 스캔 삭제·`mergeMixedInkComponentsByPlate` 직접 호출(희소 슬롯 보존 포함).
+  * **`WU-P72.1-02` (`VA-02` Medium, `VA-05` Low)**: `resolveTextPrintLookupName` 단일 헬퍼로 `resolveTextPrintColorSpec`/`resolveTextPrintCmyk` 금지 키(`__proto__`/`constructor`/`prototype`, 공백 패딩 포함) 정책을 통일해 양쪽 모두 `undefined` 반환(`P68-M-B`/`P67-M-A` `default`→`[Black]` 계약 유지). `resolveTextPrintCmyk` 반환 타입 `CMYKColor | undefined`에 맞춰 `paragraph-print.ts` 11개 호출부 `?? fallback` 보정. `mergeDeviceNColorantEntry`에서 정본 판의 `alternate`/`solidity`를 비정본 별칭이 덮어쓰지 않도록 수정(비정본 `solidity` 미지정 시 `R55-05` 묵은 solidity 제거 계약 유지).
+  * **`WU-P72.1-03` (`VA-04` Low, `VA-06` Low, `VC-08` Low)**: `safe-record.ts` `safeDeepClonePlainValue`가 `safeCloneArray(..., true)`로 소형 희소 인덱스 보존. `surface-paint-engine.ts` `isInvisibleCssColor` 최상위 0열 들여쓰기 이동 및 `preResolvedCssColor` 3중 복붙을 단일 사전 해석 블록으로 통합. `packages/core/src/lib/color-swatch.ts` `cloneDiscriminatedSwatch` 배열 요소 읽기 `try/catch` 대칭화.
+  * **`WU-P72.1-04` (`VB-02` High, `VB-01` Medium)**: `text-frame.element.ts` `refreshStyleResources()`가 Light DOM `this.querySelectorAll('x-layout-canvas')`와 `shadowRoot` 조회를 합집합 순회해 실제 마운트 경로의 캔버스 캐시를 무효화. `document.element.ts` `set data`에서 colors 미변경(`undefined`)이면서 `inkManager`/`mixedInkGroups`가 존재·변경된 경우 `ColorRegistry.bumpStyleRevision()` 호출.
+  * **`WU-P72.1-05` (`VB-03` Medium, `VB-04` Low)**: `paragraph-canvas.ts` `defaultMainPaintKey`의 외곽선 폴백을 인라인 `??`에서 `resolveTextRunPaint(..., 'outline')` SSOT로 계산하고 `fontSize`/`widthRatio` 포함. `frame.element.ts` `_renderLineOverlay`의 로컬 `lineVisible`/`cssColor` 재계산을 제거하고 `_resolveLineOverprintInput` 단일 `lineInfo`(`hasLineGeometry`/`cssColor`/`strokeWidthMm`/`resolved`)를 공유.
+  * **`WU-P72.1-06` (`VB-05` Medium)**: `table-engine.ts` `TableCellEngine.updateCellPaintData`가 `undefined` 키를 `delete`해 own enumerable `undefined` 누출(→ `extractData`/직렬화) 차단.
+  * **`WU-P72.1-07` (`VB-06` Low)**: `verify-engine-dom-free.mjs` `String.fromCharCode`/`fromCodePoint` 인자 폴딩에 상수 숫자(`const` 변수·단항 `+/-`)와 `.apply(null, [...])`/`.call(null, ...)` 패턴 추가(기존 `evalStaticNumber`를 `evalStaticNumberFromScope` SSOT로 승격). `verify-spot-color-ssot.mjs` S-1에 `Reflect.apply(s.normalize, ...)`/`Reflect.apply(String.prototype.normalize, ...)` 차단 추가. 자가 테스트 쌍 보강: AST 게이트 **212 blocked / 59 allowed**, SSOT 게이트 **24 blocked / 12 allowed**.
+  * **`WU-P72.1-08` (`VC-03` Medium, `VC-04` Medium, `VC-05` Medium, `VC-06` Low, `VC-07` Low)**: `public-contract-matrix.p72.test.ts`를 `P72.1-M-A` ~ `P72.1-M-I`로 전면 보강(기존 `P72-M-A..F` ID 충돌 해소). `readFileSync` 문자열 검사(`P72-M-H`)를 실제 런타임 검증으로 전환 — `TableCellEngine.updateCellPaintData` 삭제, `TextFrameElement.refreshStyleResources` Light DOM 무효화, `CanvasElement.invalidatePaintCache`, `FrameElement` `_resolveLineOverprintInput`/`_resolveRoundedBorderOverprintInput`/`_resolveEllipseBgGeometryVisible`/`_rawData` opacity, `TdElement` `_rawData`/`_syncEngineCellData`, `DocumentElement` `set data` revision·reject `.catch` 무예외를 경량 mock으로 검증(헬퍼 `p72-runtime-contract-probe.ts`). `P72.1-M-G`에 `ColorResolver.revision`·`ColorRegistry.revision`/`bumpStyleRevision` 및 `buildTextFrameDrawList(engine, prevDrawList)` 외곽선/폴백/폰트 변경 런타임 검증 추가. `P72.1-M-I`로 정적 게이트 4개 스크립트 실제 실행(`exit 0`, `0 violations`/`PASS`) 추가. `readFileSync`는 `image.type.ts` JSDoc 1건만 유지.
+  * **`WU-P72.1-09` (`VC-01` High, `VC-02` Low)**: `2026122802`/`2026122803`의 `packages/core` 0 diff·24/25·`4a1b073` 기재를 `publix@404eb0ef`/`94c526d`·3파일 동반 수정·25/25·Patch 72.1 변경 내역과 일치하도록 정정·기록.
+* **영구 재발 방지 규칙 정본 (Patch 72.1 갱신)**:
+  * **`R-4` (`mixed-ink-rules.ts` 인덱스 기반 2-Pass 치환 구분 및 단일 감산 SSOT)**: 치환된 별색 잉크는 이름(`replacedSpotKeys`)이 아닌 원본 배열 인덱스(`replacedIndices`)로 구분하고, 감산 합성은 `mixed-ink-rules.ts`의 `combineSubtractiveTintPercent` 단일 SSOT만 사용한다(중복 정의·인라인 판 키 중복 제거 루프 금지).
+  * **`R-5` (스타일 리소스 `revision` + Light DOM Canvas 무효화 불변식)**: 색상 셋·`inkManager`·`mixedInkGroups` 변경은 `ColorRegistry.revision`/`bumpStyleRevision()`(또는 `ColorResolver.revision`)으로 단조 무효화하고, `refreshStyleResources()`는 `shadowRoot`뿐 아니라 Light DOM에 마운트된 `<x-layout-canvas>`의 `invalidatePaintCache()`까지 호출해야 한다.
+* **검증 결과 (정직한 기록)**:
+  * `G-P72.1-01` `./node_modules/.bin/tsc --noEmit`: **PASS (0 errors)**
+  * `G-P72.1-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 24 blocked / 12 allowed)**
+  * `G-P72.1-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 212 blocked / 59 allowed)**
+  * `G-P72.1-04` Node 테스트 (`grep -rL "@vitest-environment jsdom"`): **102/102 파일, 1321/1321 PASS** (`P72.1-M-A..I` 23/23 포함)
+  * `G-P72.1-05` `packages/core` `color-swatch.test.ts` **37/37 PASS**, `cross-package-ssot-parity.test.ts` **25/25 PASS** (62/62)
+  * `G-P72.1-06` 정적 중복 감사: `replacedSpotKeys` 0건, `combineSubtractiveTint` 중복 정의 0건, `book-sync.ts`/`color-references.ts` 인라인 `seenSpotPlates` 0건, `text-frame.element.ts` `shadowRoot`-only Canvas 조회 0건, `P72.1-M-H` `readFileSync` 문자열 검사 0건(`image.type.ts` JSDoc 1건만)
+  * `G-P72.1-07` 비준 계약 회귀: 전원 PASS (`WU-P59-02`/`P68-M-C`, `P59-M-A`, `P57-M-B`, `SC-D7`, `SC-D4`, `WU-P49-11`, `P57-M-A`, `P52-T05 (C-01)`, `R-1`~`R-3` + `P55.1-M-B` R55-05/06, `P69.2-M-A`)
+  * `G-P72.1-08` 패키지 경계/설계서 감사: `packages/imaging`·`packages/pdf-renderer` **0 diff**; `packages/core` `color-swatch.ts` 1파일(`VC-08`); `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경); 본 문서와 실측 수치 일치.
+  * 참고(범위 외 사전 기존 실패): jsdom 31개 파일 실행 시 **492/497 PASS**, 5건(`text-edit-composition-cursor` 3건, `guides-integration` 1건 `:r0` 키, `spot-color-dom` CE-M-E 1건)은 기준 리비전 `94c526d` 워크트리에서 동일 재현되는 사전 기존 실패이며 Node 게이트(`G-P72.1-04`)에는 포함되지 않는다.

@@ -528,10 +528,17 @@ const cloneDiscriminatedSwatch = (
     for (const key of keys) {
       const idx = Number(key);
       if (!Number.isInteger(idx) || idx < 0 || String(idx) !== key) continue;
+      let elem: unknown;
+      try {
+        elem = value[idx];
+      } catch {
+        continue;
+      }
+      const cloned = cloneDiscriminatedSwatch(elem, seen, depth + 1);
       if (preserveLength) {
-        arr[idx] = cloneDiscriminatedSwatch(value[idx], seen, depth + 1);
+        arr[idx] = cloned;
       } else {
-        arr.push(cloneDiscriminatedSwatch(value[idx], seen, depth + 1));
+        arr.push(cloned);
       }
     }
     return arr;
