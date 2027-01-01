@@ -2499,3 +2499,30 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P75-06` 교차 패리티: `color-swatch.test.ts` **37/37**, `cross-package-ssot-parity.test.ts` **25/25**, `color-swatch-graph.test.ts` **90/90** — **152/152 PASS**
   * `G-P75-07` 동결 경계: `git diff --stat 2efe20e1 -- packages/core packages/imaging packages/pdf-renderer` **0 diff**; `packages/layout-element/dist/` 미생성/무변경(388개 파일 그대로)
   * `G-P75-08` 완료 로그: 본 항목에 반영 커밋 `packages/layout-element@bc7a38a`, 변경 69파일, 전 게이트 실측 수치 기록.
+
+---
+
+## Patch 75.1 완료 로그 — 심층 감사 잔여 결함(High 1 · Medium 4 · Low 정리/테스트 보강) 완결 (2027-01-02)
+
+* **기준 리비전**: `publix@cf94b11f` / `packages/layout-element@bc7a38a`
+* **패키지 경계 (정직한 기록)**:
+  * `packages/layout-element`: 12개 파일 수정 (`619 insertions / 125 deletions`).
+  * `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`: 본 완료 로그 추가.
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `packages/layout-element/dist/`: `pnpm build` 미실행(미생성/무변경).
+* **해소 내역 (`WU-P75.1-01` ~ `WU-P75.1-07`)**:
+  * **`WU-P75.1-01` (High, `WU-P75-07` 완결)**: `edit-manager.ts`·`text-edit-coordinate-mapper.ts`의 인라인 `b/c` 회전 판별을 `isTranslationOnly`로 교체해 180° 회전 텍스트 프레임 히트테스트 누락 해소. `affine-transform.ts` (`inverseRotateDelta`/`rotateDelta`) 및 `host-transform.ts` (`screenPointToContainerMm`)의 `t.a > 0` 조건을 `isTranslationOnly`로 통일해 `t.d > 0` Y축 반전 가드 정합.
+  * **`WU-P75.1-02` (Medium, `WU-P75-14` 완결)**: `canvas.element.ts` `_paintCharGlyph` 외곽선 `ctx.lineWidth` 역보정을 `glyphScaleY = fontSizePx / unitsPerEm` 기준으로 정합해 `_paintChar`와 가로·세로 양축 픽셀 폭을 1:1 일치시킴. `resolveCanvasGlyphPaint`에 `computePositiveOutlineStrokeMm` 재사용, `syntheticBoldPx`에 `glyphScaleX > 0` 가드 추가. `spot-color-dom.test.ts`를 `wr = 1`·`wr = 0.5` 양축 검증으로 갱신.
+  * **`WU-P75.1-03` (Medium, `WU-P75-02` 완결)**: `color-resolver.ts`에 `hasResolvableBaseSwatchPayload` SSOT를 도입하고 `isCustomSpotBaseSwatch`(`allowLabCmykFallback` 기본 `true`) 및 `isNormalizedCustomSpotBase`를 정렬하여 Invalid Lab + Valid CMYK 스팟 스와치에 대해 `isSpot()`·`isValidMixedInkSpotComponent()`·`resolveSpotAction`·`getPrintColorSpec()` 4-API 일관성 확보(범위 초과 CMYK 및 Invalid Lab + Invalid CMYK는 4-API 모두 차단 유지).
+  * **`WU-P75.1-04` (Medium, `WU-P75-09` 완결)**: `color-resolver.ts` `serializeInkManagerForKey`를 `safeIsArray`·`safeObjectKeys`·`safeReadProp`·`safeHasOwn` 기반으로 전환하고 `getInkManagerKey`를 `try/catch` + `typeof === "string"` 반환 보장으로 감싸 throwing getter Proxy·`Map`·`Date`·순환 참조에서도 `@throws 없음` 및 `string` 반환 계약 준수.
+  * **`WU-P75.1-05` (Medium, `WU-P75-12` 완결)**: `master-ops.ts` `mergeFrameLayoutFromMaster`에서 `hasLocalColorize` 원자적 게이트로 로컬 `colorizeColor` 존재 시 마스터의 `colorizeTint`/`colorizeOverprint` 혼입 차단.
+  * **`WU-P75.1-06` (Low, 위생 정리)**: `color-resolver.ts` `getPrintColorSpec`에 `try/finally`로 `_deviceNSourceKeyByColorant = undefined` 즉시 해제 및 `sanitizeSwatchForSerialization` Lab 검사를 `hasValidLab` SSOT로 통일. `paragraph-print.ts` `rotationFieldOf(engine.absTransform)` 중복 호출 제거. `note-band-dom.ts` `rulePaint.skip` 조기 반환 및 `firstFinite` 통일. *(참고: React 7개 래퍼의 `useEffect`는 모두 커스텀 엘리먼트 등록 `useEffect(() => { define(...); }, [define])`에서 실제 사용 중이므로 유지)*
+  * **`WU-P75.1-07` (Low, 테스트 보강)**: `public-contract-matrix.p75.test.ts` `P75-M-H`에 `P1B-01`(`borderStyle: "none"` `color === undefined`)·`P1B-03`(마스터 `colorize*`) 직접 단언 및 `Patch 75.1` 매트릭스(`P75.1-M-A`, `M-C`, `M-D`, `M-E`) 추가. `spot-color-dom.test.ts`에 `P75.1-M-A` 180° 히트테스트 및 `P75.1-M-F` `rulePaint.skip` 테스트 추가. `spot-color-invariants.pbt.test.ts` Invariant 1(invalid Lab+valid CMYK)·2b(120회 랜덤 셔플)·4(`rotation === expectedRot`)·5(`endnoteOptions`+`deletedMixedKeys`) 강화.
+* **검증 결과 (실측)**:
+  * `G-P75.1-01` `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `G-P75.1-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 68 blocked / 27 allowed)**
+  * `G-P75.1-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 221 blocked / 60 allowed)**
+  * `G-P75.1-04` Node Vitest 전체: **137/137 파일, 1,929/1,929 PASS** (`public-contract-matrix.p75.test.ts` 40/40, `spot-color-invariants.pbt.test.ts` 7/7 포함, 0 failures)
+  * `G-P75.1-05` jsdom Vitest: `spot-color-dom.test.ts` **102/102**, `canvas.element.test.ts` **8/8**, `guides-integration.test.ts` **18/18** — 합계 **3/3 파일, 128/128 PASS**
+  * `G-P75.1-06` `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **3/3 파일, 152/152 PASS**
+  * `G-P75.1-07` 동결 경계: `packages/core`·`packages/imaging`·`packages/pdf-renderer` **0 diff**; `packages/layout-element/dist/` 미생성/무변경; 본 완료 로그 기록.
