@@ -2133,3 +2133,32 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71.2.1-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
   * `G-P71.2.1-06` (정적 grep 감사): **0건** — raw `ol * fs`/`outlineEm * fs` 0, `color-references.ts` `Object.prototype.hasOwnProperty.call` 중복 0(`safeHasOwn` SSOT 1곳), `document-cleanup.ts` `safeDeepClonePlainValue` 0
   * `G-P71.2.1-07` (설계서 포렌식 감사): `F-01`~`F-09d` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@e532447`)
+
+---
+
+### Patch 71.2.2 완료 로그 및 포렌식 기록 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@653a6880` / 서브모듈 `packages/layout-element@e532447` → 반영 서브모듈 `packages/layout-element@a906041`
+* **범위**: `packages/layout-element/` 전용 + 본 설계서 2건 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-P71.2.2-01` ~ `WU-P71.2.2-05`)**:
+  * `WU-P71.2.2-01`: `scripts/verify-engine-dom-free.mjs` — `buildObjectLiteralPropMap`을 임의 `ts.Expression`을 수용하는 단일 SSOT로 승격(`unwrapExpression` + `Identifier` 바인딩 재귀 + `Object.assign` 인자 재귀 + `SpreadAssignment` 단일 재귀 + 깊이 `8`/경로 스코프 `visited` try-finally 복원)하고, 호출부 4곳(`trackDynamicExecFromBinding`·`trackGlobalAliasesFromBinding` 2곳·`visit` ObjectBindingPattern)의 `ts.isObjectLiteralExpression` 선행 가드를 제거해 로컬 객체 변수·`Object.assign` 구조분해 추적을 대칭화했다.
+  * `WU-P71.2.2-02`: `color-resolver.ts` — `safeHasOwn`을 공식 export SSOT로 승격하고 `isValidMixedInkSpotComponent`의 raw `hasOwnProperty.call`을 교체했다. `color-references.ts`의 로컬 `safeHasOwn` 중복을 삭제하고 `mergeColorsInDocumentData`의 `original[name]`·`original[best.name]` 직접 읽기를 `safeReadProp` + `safeShallowClonePlainRecord` 기반 보존 복제로 전환했다.
+  * `WU-P71.2.2-03`: `ink-alias.ts` — `clearAliasToSafe`에 `new WeakMap([[entry, copy]])` `seen` 시드를 전달해 frozen 자기참조 엔트리(`entry.self = entry`, `entry.meta = { owner: entry }`)의 그래프 동형성과 non-plain 필드(`extraDate`) 보존을 유지했다. `breakInkAliasCycles`는 Pass 0에서 `validEntries` Map에 1회만 수집해 Pass 1/2의 raw `inks[key]` 재독을 제거(TOCTOU 방지)하고, `remapInkOverrides` 잔여 raw `hasOwnProperty.call`을 `safeHasOwn`으로 통일했다.
+  * `WU-P71.2.2-04`: `public-contract-matrix.test.ts` `P71.2.2-M-A..C` 추가, `verify-engine-dom-free.test.mjs` `P71.2.2-M-I`(+5 blocked / +3 allowed, 헤더 카운트 갱신) 추가.
+  * `WU-P71.2.2-05`: 본 완료 로그 및 `2026122802` 연동 로그를 영구 기록했다.
+* **포렌식 기록 (`F-10a` ~ `F-10c`)**:
+
+| ID | 심각도 | 결함 유형 | 잔여 원인 (포렌식) | 근본 차단 전략 |
+| :--- | :--- | :--- | :--- | :--- |
+| **F-10a** | Medium | 사전 조건 없는 내부 메서드 재호출 + 2-Phase/SSOT 비대칭 | `buildObjectLiteralPropMap`이 `Object.assign({}, a)` 처리 시 `ts.Identifier`를 바인딩 조회 없이 재귀 전달해 `obj.properties`에서 `TypeError` 크래시, 호출부 4곳이 `ts.isObjectLiteralExpression`으로만 분기 | 임의 표현식 수용 단일 SSOT 승격 + 경로 스코프 `visited` + 4개 호출부 분기 통일 |
+| **F-10b** | Low | SSOT 분산 + 동일 모듈 내 선택적 방어 | `safeHasOwn`이 `color-references.ts` 비공개 헬퍼로 고립되어 `color-resolver.ts:756`·`color-references.ts` 병합 경로에 raw `hasOwnProperty`/직접 읽기 잔존 | `safeHasOwn`을 `color-resolver.ts` 공식 export SSOT로 승격 + `safeReadProp`/`safeShallowClonePlainRecord` 통일 |
+| **F-10c** | Low | 순환 시드 누락 + 다중 읽기/선택적 방어 | `clearAliasToSafe`의 `seen` 미시드로 frozen 자기참조 복제 실패, `breakInkAliasCycles`가 Pass 0/1/2에서 `inks[key]`를 재독(TOCTOU), `remapInkOverrides` raw `hasOwnProperty.call` | `seen` WeakMap 시드 전달 + `validEntries` 단일 읽기 캐시 + `safeHasOwn` 통일 |
+
+* **검증 결과**:
+  * `G-P71.2.2-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71.2.2-02` (`node --test scripts/verify-engine-dom-free.test.mjs`): **PASS (191 blocked, 51 allowed, 0 FAIL)**
+  * `G-P71.2.2-03` (`pnpm exec tsc --noEmit` in `packages/layout-element`): **PASS (0 errors)**
+  * `G-P71.2.2-04` (11개 Vitest 스위트): **464/464 PASS (0 failures)** — `public-contract-matrix` **188/188**, `spot-color-dom` **77/77**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2 (`P71.2.2-M-A..C` 포함)
+  * `G-P71.2.2-05` (`git diff --stat 653a6880 -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
+  * `G-P71.2.2-06` (정적 grep 감사): **0건** — `color-references.ts`/`ink-alias.ts` `hasOwnProperty` 0, 구 `ts.isObjectLiteralExpression(argUnwrapped)`/호출부 선행 가드 0
+  * `G-P71.2.2-07` (설계서 포렌식 감사): `F-01`~`F-10c` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@a906041`)
