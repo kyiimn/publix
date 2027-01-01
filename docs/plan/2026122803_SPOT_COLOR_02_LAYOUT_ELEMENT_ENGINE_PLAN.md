@@ -2327,7 +2327,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 72.1 완료 로그 및 포렌식 기록 — Patch 72 사후 재검증 확정 결함 20건 근본 해소 (2027-01-01)
 
-* **기준 리비전**: `publix@404eb0ef` / `packages/layout-element@94c526d` (Patch 72.1 작업 트리 반영, 커밋은 미생성)
+* **기준 리비전**: `publix@404eb0ef` / `packages/layout-element@94c526d` (반영 커밋: `publix@4dc71e4b` / `packages/layout-element@c199a8e`)
 * **패키지 경계 (정직한 기록)**:
   * `packages/layout-element`: 17개 파일 수정 + 신규 `src/components/layout/p72-runtime-contract-probe.ts` (`P72.1-M-H` DOM 런타임 프로브 — `src/engine/` DOM-free AST 게이트가 엔진 테스트 파일 참조를 막으므로 컴포넌트 계층 헬퍼로 분리).
   * `packages/core`: `src/lib/color-swatch.ts` 배열 요소 읽기 `try/catch` 보강(`VC-08`, `cloneDiscriminatedSwatch` ↔ `safeCloneArray` 1:1 대칭). `publix@404eb0ef`의 기존 3파일(패리티 정렬)에 추가된 실제 동반 변경이며 "0 diff 동결" 문구를 정정했다.
@@ -2355,3 +2355,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P72.1-07` 비준 계약 회귀: 전원 PASS (`WU-P59-02`/`P68-M-C`, `P59-M-A`, `P57-M-B`, `SC-D7`, `SC-D4`, `WU-P49-11`, `P57-M-A`, `P52-T05 (C-01)`, `R-1`~`R-3` + `P55.1-M-B` R55-05/06, `P69.2-M-A`)
   * `G-P72.1-08` 패키지 경계/설계서 감사: `packages/imaging`·`packages/pdf-renderer` **0 diff**; `packages/core` `color-swatch.ts` 1파일(`VC-08`); `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경); 본 문서와 실측 수치 일치.
   * 참고(범위 외 사전 기존 실패): jsdom 31개 파일 실행 시 **492/497 PASS**, 5건(`text-edit-composition-cursor` 3건, `guides-integration` 1건 `:r0` 키, `spot-color-dom` CE-M-E 1건)은 기준 리비전 `94c526d` 워크트리에서 동일 재현되는 사전 기존 실패이며 Node 게이트(`G-P72.1-04`)에는 포함되지 않는다.
+
+---
+
+## Patch 72.2 완료 로그 — 잔존 경미 사항(`RB-01`~`RB-03`) 및 jsdom 계약 테스트 마무리 (2027-01-01)
+
+* **기준 리비전**: `publix@4dc71e4b` / `packages/layout-element@c199a8e` (Patch 72.2 작업 트리 반영, 커밋 미생성)
+* **패키지 경계 (정직한 기록)**:
+  * `packages/layout-element`: 4개 파일 수정 (`vite.config.ts`, `src/engine/public-contract-matrix.p72.test.ts`, `src/edit/guides-integration.test.ts`, `src/components/layout/spot-color-dom.test.ts`). `vite.config.engine.ts`는 이미 `src/components/**`를 제외하므로 무변경.
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `packages/layout-element/dist/`: 빌드 미실행(기존 12/29 산출물 무변경).
+* **해소 내역 (`WU-P72.2-01` ~ `WU-P72.2-05`)**:
+  * **`WU-P72.2-01` (`RB-01`)**: `vite.config.ts` `dts(...)`에 `exclude: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/*-probe.ts']`를 추가해 추후 `pnpm build` 시 테스트·프로브 `.d.ts` 공개 노출 차단 (`tsconfig.json`은 타입 검사 유지를 위해 무변경).
+  * **`WU-P72.2-02` (`RB-02`)**: `public-contract-matrix.p72.test.ts` `runNodeScript`의 `execFile`에 `timeout: 300_000`을 명시하고 `P72.1-M-I` Vitest 타임아웃을 `180_000` → `300_000`으로 상향(단언 완화 없음).
+  * **`WU-P72.2-03` (`JS-01`, `JS-02`)**:
+    * `guides-integration.test.ts:621, 628`: `R-5` `:r${colorRev}` 키 규약에 맞춰 `/:1$/`·`/:0$/` 단언을 `/:1:r\d+$/`·`/:0:r\d+$/`로 정합화(`_lastPaintKey` 수평 검색 결과 다른 테스트 매칭 없음).
+    * `spot-color-dom.test.ts:3752` (`CE-M-E`): 실패 원인은 `callOptimisticInline`이 DOM에 연결되지 않은 평범한 객체(`{ model: optimisticModel }`)를 `_textFrame`으로 주입해 `resolveOverprintHostElement`가 `null`을 반환하고 `docEl.inkManager`(`ZeroSpot convertToProcess: true`) 조회가 누락된 테스트 목 결함으로 확정. `helperHost` 하위에 연결된 `editFrameHost` DOM 요소에 `model`을 주입하도록 수정해 1단계(`false`)/2단계(`"true"`) 모두 실측 통과.
+  * **`WU-P72.2-04` (`RB-03`)**: Patch 72.1 기준 리비전 문구를 `publix@4dc71e4b` / `packages/layout-element@c199a8e`로 갱신하고 본 Patch 72.2 완료 로그를 추가.
+* **검증 결과 (`WU-P72.2-05`)**:
+  * `G-P72.2-01` `./node_modules/.bin/tsc --noEmit`: **PASS (0 errors)**
+  * `G-P72.2-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 24 blocked / 12 allowed)**
+  * `G-P72.2-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 212 blocked / 59 allowed; `P72.1-M-I` 내 실행 75,388ms PASS)**
+  * `G-P72.2-04` Node 테스트 (`grep -rL "@vitest-environment jsdom"`): **102/102 파일, 1,321/1,321 PASS** (`public-contract-matrix.p72.test.ts` 23/23 PASS, 타임아웃 0건)
+  * `G-P72.2-05` jsdom 테스트: `guides-integration.test.ts` **18/18 PASS**, `spot-color-dom.test.ts` **83/83 PASS** (`CE-M-E` 포함, 합계 **101/101 PASS**)
+  * `G-P72.2-06` 교차 패리티 및 동결 패키지: `packages/core` `color-swatch.test.ts` **37/37 PASS**, `cross-package-ssot-parity.test.ts` **25/25 PASS**; `packages/core`·`packages/imaging`·`packages/pdf-renderer` **0 diff**; `pnpm build` 미실행(`dist/` 무변경).
