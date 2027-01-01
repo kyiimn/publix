@@ -2379,3 +2379,38 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P72.2-04` Node 테스트 (`grep -rL "@vitest-environment jsdom"`): **102/102 파일, 1,321/1,321 PASS** (`public-contract-matrix.p72.test.ts` 23/23 PASS, 타임아웃 0건)
   * `G-P72.2-05` jsdom 테스트: `guides-integration.test.ts` **18/18 PASS**, `spot-color-dom.test.ts` **83/83 PASS** (`CE-M-E` 포함, 합계 **101/101 PASS**)
   * `G-P72.2-06` 교차 패리티 및 동결 패키지: `packages/core` `color-swatch.test.ts` **37/37 PASS**, `cross-package-ssot-parity.test.ts` **25/25 PASS**; `packages/core`·`packages/imaging`·`packages/pdf-renderer` **0 diff**; `pnpm build` 미실행(`dist/` 무변경).
+
+---
+
+## Patch 73 완료 로그 — 3단계 다회조사 확정 결함 26건 및 수평 동일사례 15건 근본 해소 (2027-01-01)
+
+* **기준 리비전**: `publix@f69147d6` / `packages/layout-element@924296b` (Patch 73 작업 트리 반영)
+* **패키지 경계 (정직한 기록)**:
+  * `packages/layout-element`: 33개 파일 수정 + 신규 `src/engine/public-contract-matrix.p73.test.ts`.
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `packages/layout-element/dist/`: `pnpm build` 미실행(기존 12/29 산출물 무변경).
+* **해소 내역 (`WU-P73-01` ~ `WU-P73-15`)**:
+  * **`WU-P73-01` (`P2A-01`, `SIB-A04`, `SIB-A05`, `P2C-01`/`SIB-A02`/`SIB-A03` 기반)**: `safe-record.ts`에 `safeIsArray` 추가, `isPlainObjectRecord`·`safeCloneArray`·`safeDeepClonePlainValue`의 revoked Proxy/throwing trap 예외 차단, 4변·타원 스트로크 폭 SSOT `maxPositiveFiniteMm` 신설 및 `spot-color/index.ts` re-export. `document-normalize.ts`의 root/`clonePlainFallback`/`isLegacyDocumentData` 배열 판정도 `safeIsArray`로 통일.
+  * **`WU-P73-02` (`P2A-02`, `P1C-03`)**: `mergeMixedInkComponentsByPlate`를 `Object.keys` 기반 O(실제 요소) 순회로 재작성 — 희소 홀 건너뜀, `safeReadProp`/`safeShallowClonePlainRecord`로 throwing getter 방어, 비-plain/불량 타입·빈 이름 필터링, `resolvePlateKey` 예외 시 `normalizeSpotPlateKey` 폴백. `book-sync.ts` NFC 리매핑 경로에 `resolveMixedSpotPlateKey(next, comp.name)` 추가. 기존 densifier가 만든 명시적 `undefined` 슬롯은 보존하고 실제 희소 홀만 건너뛴다.
+  * **`WU-P73-03` (`P2C-03`, `SIB-A01`, `P1B-06`, `SIB-B02`, `P2A-04`, `P2A-07`, `SIB-B03` 기반)**: `plate-identity.ts`에 암시적 `[Black]` 텍스트 페인트 스킵 SSOT(`isSkippableImplicitBlackPaintColorName`), `VALID_INK_TYPES`/`isValidInkType`, `orderEntriesNfcFirst`·`indexColorsByEffectivePlate` 신설 및 `isValidInkAliasTargetName` SSOT 이관. `swatch-ink-engine.ts`·`color-resolver.ts`·`spot-color/index.ts` re-export.
+  * **`WU-P73-04` (`P1A-03`, `P1A-06`, `SIB-B01`)**: `evaluateSwatchOverprintAllowed` 조회명 정규화 선행, `text-outline` 무백엔드 암시적 `[Black]` 폴백 정렬, `tint.ts` `clampPercentZeroFallback` 신설 후 `color-conversion.ts` 로컬 `clampPercent` 제거·교체.
+  * **`WU-P73-05` (`P2C-03`, `SIB-A01`, `P2C-01`, `SIB-A02`, `SIB-A03`)**: `column.element.ts`·`text-edit-controller.ts`를 `isSkippableImplicitBlackPaintColorName`로 전환; `frame.element.ts` 3곳·`frame-engine.ts` `effectiveEllipseStrokeWidthMm`을 `maxPositiveFiniteMm`로 교체.
+  * **`WU-P73-06` (`P1A-01`, `P2A-06`)**: `hasValidBaseSwatchPayload` 신설, `isValidCustomSpotAliasSwatch`에 페이로드 검증 추가, `_resolveBasePrintSpec`에서 페이로드 소실 별색을 K100 프로세스 폴백으로 강등(`P36-T05` 보존을 위해 invalid Lab + valid CMYK fallback 별색은 spot alternate cmyk 유지).
+  * **`WU-P73-07` (`P1A-04`, `P2A-03`, `P2A-05`, `SIB-B04`)**: `shouldReplaceMixedPlateMetadata` 공유 헬퍼로 Mixed Ink/DeviceN 메타데이터 교체 SSOT 통일. `foldAllToProcess`에서 `convertToProcess`/`allSpotsToProcess`로 변환된 별색 K100의 자동 오버프린트를 단일 별색과 대칭 억제(`targetProcessPlate` Black 별칭은 `P57-M-A/B` 보존). 단일/DeviceN 별칭에 정본 판 `alternate`/`solidity` 적용(`R55-05` stale solidity 제거 분기 보존). `aliasTo`를 `isValidInkAliasTargetName`로 검증하고 DeviceN `inkTypeOverride`/base `inkType`을 `mergeDeviceNColorantEntry`까지 보존.
+  * **`WU-P73-08` (`P2A-04`, `P2A-07`, `P2B-03`, `SIB-B03`, `SIB-B08`)**: `color-resolver.ts`·`document-normalize.ts`의 `VALID_INK_TYPES` 중복 제거. `document-normalize.ts`·`book-sync.ts`에 `indexColorsByEffectivePlate` 적용(book-sync `buildValidColorNames`도 유효 `spotName` 포함). `resolveSpotAction(spotName, swatchKey?)` 2차 판 키 조회, `dedupedSpotRemap`의 리매핑 전/후 유효 `spotName` 반영. `renameColorInDocumentData`에 `inkManager.inks` 충돌 가드 및 비별색 NFC/판 키 충돌 가드 추가.
+  * **`WU-P73-09` (`P1B-01`, `P1B-02`, `P1B-03`, `P2B-02`, `SIB-B05`, `SIB-B06`)**: `ColorRegistryEngine`에 `revision` 노출(`ColorRegistryEngineImpl`·`ColorRegistrySingletonAdapter` 구현, 기존 stub 호환 위해 인터페이스 optional). `document-engine.ts` `adoptPageEngines`가 `docDefaults.textStyle`/`paragraphStyle` 변경 시 재레이아웃하고 `tableStories`가 있으면 `_layoutTableStories()` 재실행(첫 편입 시 기존 동작 보존을 위해 prior-adoption 가드). `table-engine.ts` 표 각주 print payload에 실시간 `_getInkManager()` 우선 사용. `text-frame-engine.ts` `_layoutCache`에 `colorRev`/`inkManagerRef` 기록·비교, `_refreshInlineStylesOnly`에서 `_drawListCache` 무효화·캐시 갱신, `resetIncrementalState`에서 3개 char-style LRU 리셋, `_charStyleKey`에 `|r{revision}` 포함.
+  * **`WU-P73-10` (`P2B-01`, `SIB-B07`, `P2B-04`, `SIB-B11`)**: `book-sync.ts` 내 `remapEnabledColorSlicesInPlace` 신설 — 본문/`colors`/`mixedInkGroups`/`inkManager`는 `colors !== false`, `styles`는 legacy `styles`/`paragraphStyles`/`characterStyles` 게이트, `masters`/`footnoteOptions`/`endnoteOptions`는 각 옵션 게이트. `synchronizeBookDocument`·`remapColorDependentSlices` 양쪽 호출로 2-Phase 대칭 복구. `master-ops.ts` `updateMasterPage`가 패치된 `textStyle`/`paragraphStyle`/`styleName`을 `updatedMaster`에 영속하고 `pageCount` 확장 슬롯에 `styleName` 복사.
+  * **`WU-P73-11` (`P2C-02`, `SIB-B09`)**: `image.element.ts` `_renderGeneration`/`_loadGeneration`으로 url/data/reload·해제 시 stale resolve/load 콜백 폐기, `table.element.ts` `render()` 언마운트 가드, `font-loader.ts` `_initGeneration`/`_parseGeneration`으로 역순 완료 구버전 무시, `color-registry.ts` `_initGeneration`으로 async `_loadServer` 구버전 무시.
+  * **`WU-P73-12` (`P1C-04`, `SIB-B10`, `P1A-08`)**: `clone-layout-data.ts` 5개 함수가 `safeDeepClonePlainValue`로 중첩 plain 데이터를 깊은 복제 후 새 id/재귀 children 부여. `SpotAlternateSpec`·`PrintColorSpec` 전 필드 `readonly` 및 `devicen.colorants` `ReadonlyArray` 적용.
+  * **`WU-P73-13` (`P2C-04`)**: `verify-spot-color-ssot.mjs` S-1에 `String.prototype.normalize` 구조분해·변수 별칭·`let`/`var` 단일 리터럴 모드 추적, S-2에 `dataset` 구조분해/별칭·`Object.assign(dataset, { overprint })`·`??=`/`||=`/`&&=` 대입 검사 추가. `verify-spot-color-ssot.test.mjs`를 **33 blocked / 16 allowed**로 확장.
+  * **`WU-P73-14` (`P73-M-A`~`P73-M-K`)**: Node 계약 행렬 `src/engine/public-contract-matrix.p73.test.ts` 24건 + `p72-runtime-contract-probe.ts` `runP73DomRuntimeContracts` + `spot-color-dom.test.ts` jsdom 계약(기본/빈 밑줄·취소선 표시, stale image load, FontLoader 역순 완료) 추가.
+  * **`WU-P73-15` (`G-P73-01`~`G-P73-08`)**: 아래 실측 게이트 통과 및 설계서 정정 기록. Patch 72.2 완료 로그 기준 리비전을 `publix@f69147d6` / `packages/layout-element@924296b`로 정정.
+* **검증 결과 (실측)**:
+  * `G-P73-01` `./node_modules/.bin/tsc --noEmit`: **PASS (0 errors)**
+  * `G-P73-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 33 blocked / 16 allowed)**
+  * `G-P73-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 212 blocked / 59 allowed)**
+  * `G-P73-04` Node 테스트: **103/103 파일, 1,345/1,345 PASS** (`public-contract-matrix.p73.test.ts` 24/24 PASS 포함)
+  * `G-P73-05` jsdom 테스트: `spot-color-dom.test.ts` **86/86 PASS**, `guides-integration.test.ts` **18/18 PASS** (합계 **104/104 PASS**)
+  * `G-P73-06` 교차 패리티: `color-swatch.test.ts` **37/37**, `cross-package-ssot-parity.test.ts` **25/25**, `color-swatch-graph.test.ts` **90/90** — **152/152 PASS**
+  * `G-P73-07` 기존 비준 계약 회귀(`WU-P59-02`/`P68-M-C`, `P59-M-A`, `R55-05`/`P55.1-M-B`, `W4-M2`, `WU-P58-02`, `WU-P49-11`, `R-1`~`R-5`): 전체 Node/jsdom 스위트 내 **전원 PASS**
+  * `G-P73-08` 동결 경계: `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` **0 diff**; `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경), 문서·실측 수치 모순 **0건**
