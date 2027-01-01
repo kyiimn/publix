@@ -769,7 +769,7 @@ pnpm --dir packages/pdf-renderer test
 | --- | --- | --- |
 | WU-14.1-03 (`combineSubtractiveTintPercent` ↔ `combineSubtractiveCoverage`) | ✅ | `packages/core/src/lib/layout-engine-parity.d.ts`에 `combineSubtractiveTintPercent` 선언을 추가하고, `packages/core/src/lib/cross-package-ssot-parity.test.ts`에 `(0,0)`, `(60,60)`, `(100,30)`, `(NaN,50)`, `(150,-10)` 동등성 검증 케이스를 추가. |
 | 검증 | ✅ | core `tsc --noEmit` exit 0; **14 files / 105 tests PASS**. |
-| Git | ℹ️ | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음(미커밋 작업 트리 유지). |
+| Git | ℹ️ | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음. |
 
 ---
 
@@ -1934,3 +1934,9 @@ pnpm --dir packages/pdf-renderer test
 ### Patch 71.1 연동 로그 (2027-01-01)
 
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Patch 71 포렌식(`F-07a`~`F-07e`) Class 1~5 전수 해소(`P71.1-M-A..F`, `P71.1-M-I`, Vitest 453/453 PASS, AST 게이트 155 blocked / 46 allowed PASS, `tsc --noEmit` 0 errors)를 완료했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71.1 완료 로그 및 포렌식 기록** 참조.
+
+---
+
+### Patch 71.2 연동 로그 (2027-01-01)
+
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Patch 71.1 포렌식(`F-08a`~`F-08e`) 전수 해소와 Patch 71.2 구조 보강(`P71.2-M-A..D`, `P71.2-M-I`, AST 게이트 `179 blocked / 47 allowed`, Vitest 11개 스위트 **457/457 PASS**, `tsc --noEmit` 0 errors)을 완료했다. 반영 서브모듈 `packages/layout-element@18bc32e`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71.2 완료 로그 및 누적 포렌식 기록** 참조.

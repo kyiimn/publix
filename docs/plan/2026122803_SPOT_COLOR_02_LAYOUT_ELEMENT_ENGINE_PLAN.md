@@ -719,7 +719,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 | WU-14.1-03 (LOW, 별색 판명 정규화)         | ✅   | `color-resolver.ts` `addColorant`에 `normalizeColorantKey`(spot은 `trim().toLowerCase()`)를 적용하고 신규 spot 등록 시 `name.trim()` 저장. `color-resolver.test.ts`에 `"PANTONE 485 C"`(50%) + `" pantone 485 c "`(50%) → 1개 판명(`tint: 75`) 회귀 테스트 추가. 기존 `WU-12-13` 계약 테스트가 미해석 spot 성분 일관 스킵(CMYK/RGB/Print)을 명시 검증하므로 `if (resolved === undefined) continue;` 계약은 유지. |
 | WU-14.1-04 (LOW, `resolvePaint` 중복 제거) | ✅   | `canvas.element.ts` 모듈 상단에 `resolveCanvasRunPaint` 순수 헬퍼를 추출하고 두 페인트 경로(`_paintChar`/`_paintCharGlyph`)의 중복 클로저를 교체.                                                                                                                                                                                                                                                                |
 | 검증                                       | ✅   | `verify-engine-dom-free.mjs` exit 0; `tsc --noEmit` exit 0; `color-resolver.test.ts`·`color-references.test.ts` **2 files / 72 tests PASS**.                                                                                                                                                                                                                                                                     |
-| Git                                        | ℹ️   | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음(미커밋 작업 트리 유지).                                                                                                                                                                                                                                                                                                                                   |
+| Git                                        | ℹ️   | 사용자 명시 지시가 없어 자동 커밋·푸시는 수행하지 않음.                                                                                                                                                                                                                                                                                                                                                           |
 
 ---
 
@@ -1602,7 +1602,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 60 완료 로그 — `packages/layout-element` 확정 결함 11건 근본 해소 + `P60-M-A..K` 계약 행렬 (2026-12-31)
 
-* **기준 커밋**: 루트 `aeca2975` / 서브모듈 `packages/layout-element: 17b013a` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `aeca2975` / 서브모듈 `packages/layout-element: 17b013a`
 * **해소 내역 (Medium 4 · Low 7 = 총 11건 전량 + 추가 대칭 보완 1건)**:
   * `WU-P60-01` (`T2-01`, Medium): `master-ops.ts` `updateMasterPage` 및 `duplicateMasterPage`에서 `textStyle`/`paragraphStyle` 보존(미포함 시 키 미생성으로 byte-identity 유지).
   * `WU-P60-02` (`T2-02`, Medium): `document-normalize.ts`에서 `cleanStyleColorDefaults`·`cleanParagraphStyleColorDefaults`(`options?: { stripDefaultTint?: boolean }` 추가) export 후 `book-sync.ts` `canonicalizeSyncStyle`에서 `{ stripDefaultTint: false }` SSOT 재사용(`null` tint 및 비불리언 `overprint` 제거, `tint: 100`·`overprint: false` 보존).
@@ -1626,7 +1626,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 60.1 완료 로그 — `public-contract-matrix.test.ts` `Patch 60` describe 블록 분리 (2026-12-31)
 
-* **기준 커밋**: 루트 `853ab107` / 서브모듈 `packages/layout-element: 23cb4cc` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `853ab107` / 서브모듈 `packages/layout-element: 23cb4cc`
 * **변경 내역 (`WU-P60.1-01`)**:
   * `packages/layout-element/src/engine/public-contract-matrix.test.ts`: `P59-M-F` 종료 직후 `});` 및 `describe("Patch 60 — Public Contract Matrix (P60-M-A..C, G..I)", () => {` 추가(`+2`줄, 본문·단언 무변경).
 * **검증 결과**:
@@ -1639,7 +1639,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 61 완료 로그 — `packages/layout-element` 확정 결함 12건 근본 해소 + `P61-M-A..L` 계약 행렬 (2026-12-31)
 
-* **기준 커밋**: 루트 `9f65354d` / 서브모듈 `packages/layout-element: bed77d8` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `9f65354d` / 서브모듈 `packages/layout-element: bed77d8`
 * **해소 내역 (Medium 2 · Low 10 = 총 12건 전량)**:
   * `WU-P61-01` (`T1-01`, `T1-02`, Low): `ink-alias.ts` `breakInkAliasCycles`에 `isValidInkManagerKey`·`isPlainObjectRecord` 필터 적용, Pass 1 정본 `plateToKey.values()` 순환 차단 및 Pass 2 섀도 키 자기참조만 제거.
   * `WU-P61-02` (`T1-03`, Low): `color-resolver.ts` `init()`·`_resolveEntry()`에서 `"default"` 키 차단 및 `_normalizedCache.set(key, snapshot)` 키 일치.
@@ -1666,7 +1666,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 62 완료 로그 — `packages/layout-element` NFC/NFD 구조 정비 및 확정 결함 12건 근본 해소 + `P62-M-A..L` 계약 행렬 (2026-12-31)
 
-* **기준 커밋**: 루트 `e15b4e70` / 서브모듈 `packages/layout-element: 16cf165` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `e15b4e70` / 서브모듈 `packages/layout-element: 16cf165`
 * **해소 내역 (High 1 · Medium 2 · Low 9 = 총 12건 전량)**:
   * `WU-P62-01` (`T2-01`, High): `book-sync.ts` `planColors` 2-Pass 분리(Pass 1: Base 스와치 확정 및 양방향 NFC/NFD 충돌 `nfcRemapMap.set(name, existingKey)` 등록, Pass 2: 의존 `tint`/`mixed-ink`의 `incoming`을 `remapSwatchColorRefs`로 선리매핑 후 비교·반영).
   * `WU-P62-02` (`T2-02`, Medium): `book-sync.ts` `remapColorDependentSlices` 단일 SSOT 헬퍼 추가(`styles`/`masters`/`footnoteOptions`/`endnoteOptions`/`mixedInkGroups`/`inkManager` 포함), `synchronizeBookDocument`와 `planDocumentSyncEvents` 모두 `planColors` 최우선 실행 + `source`·`target` 공통 리매핑 뷰 대칭화.
@@ -1694,7 +1694,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 62.1 완료 로그 — `resolveShapePaintCssColor` 및 `resolveOptionalPrintColorSpec` SSOT 통합 (2026-12-31)
 
-* **기준 커밋**: 루트 `a67bfca5` / 서브모듈 `packages/layout-element: 2b28df8` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `a67bfca5` / 서브모듈 `packages/layout-element: 2b28df8`
 * **해소 내역 (`R62-01`, `R62-02`)**:
   * `WU-P62.1-01` (`R62-01`, Low): `src/utils/css-color.ts`에 `resolveShapePaintCssColor(name, tint)` SSOT 신설(빈 문자열·`[None]`·`"default"`는 `undefined` 단락, 커스텀 스와치는 미트림 원본을 `resolveOptionalCssColor`에 위임; `src/utils/index.ts`의 `export * from "./css-color"`로 자동 re-export).
   * `WU-P62.1-02` (`R62-01`, Low): `frame.element.ts`(10개 호출부) 및 `td.element.ts`(4개 호출부)의 모든 페인트·overprint 판정을 `resolveShapePaintCssColor` 단일 호출로 통합하고, 미사용 `resolveOptionalCssColor` import 및 인라인 `trimmed !== 'default'` 우회 제거.
@@ -1710,7 +1710,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 63 완료 로그 — `packages/layout-element` 4대 구조 축 SSOT 통합 및 확정 결함 11건 근본 해소 + `P63-M-A..L` 계약 행렬 (2026-12-31)
 
-* **기준 커밋**: 루트 `fbf2003d` / 서브모듈 `packages/layout-element: ab3dd68` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `fbf2003d` / 서브모듈 `packages/layout-element: ab3dd68`
 * **해소 내역 (Medium 8 · Low 3 = 총 11건 전량 + 추가 실측 보완 1건)**:
   * `WU-P63-01` (`T1-01`, `T1-02`, Medium): `color-resolver.ts`에 `isSkippableShapePaintColorName` + `resolveOptionalPrintCmyk` 신설, `resolveOptionalPrintColorSpec` `"default"` 단락 + 미트림 원본 전달(`WU-P58-04` exact-match).
   * `WU-P63-02` (`T1-01`, `T1-02`, Medium): `frame-engine.ts`·`table-engine.ts`·`image-engine.ts`에서 `resolveOptionalPrintCmyk` + `resolveOptionalPrintColorSpec` + 미트림 원본 전달 통일(`table-engine.ts` 미사용 `firstNonEmptyColorName`/`SYSTEM_SWATCH_NONE` import 제거).
@@ -2036,7 +2036,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ### Patch 71.1 완료 로그 및 포렌식 기록 (2027-01-01)
 
-* **기준 커밋**: 루트 `publix@f82b7786` / 서브모듈 `packages/layout-element@b74cf0d` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `publix@d00a20e1` / 서브모듈 `packages/layout-element@21f88fc`
 * **범위**: `packages/layout-element/` 전용 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `dist/` **0 diff** 유지)
 * **Patch 71 자체 포렌식 (`F-07a` ~ `F-07e`) 및 근본 차단 내역**:
   * **F-07a (Class 1 — 재귀 인자 누락·미적용)**: `color-references.ts`(`visitFrame`/`visitTable`/`visitTableCell`)의 `visited: WeakSet<object>, depth: number` 기본값을 제거해 필수 인자화하고 `visitFrame → visitTable` 호출부에 `visited, depth + 1` 전달. `document-normalize.ts`(`clonePlainFallback`, `normalizeMasterFrameTree`, `cleanTableCellColorDefaults`, `cleanTableColorDefaults`, `cleanFrameColorDefaults`) 전수에 필수 `visited, depth` 가드 적용.
@@ -2055,3 +2055,49 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71.1-04` (11개 Vitest 스위트): **453/453 PASS (0 failures)** — `public-contract-matrix` **179/179**, `spot-color-dom` **75/75**, 외 9개 스위트 **199/199**
   * `G-P71.1-05` (정적 grep): raw `.trim() !== SYSTEM_SWATCH_NONE` **0건**, 인라인 `Object.entries(raw.inks)` **0건**
   * `G-P71.1-06` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
+
+---
+
+### Patch 71.2 완료 로그 및 누적 포렌식 기록 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@d00a20e1` / 서브모듈 `packages/layout-element@21f88fc` → 반영 서브모듈 `packages/layout-element@18bc32e`
+* **범위**: `packages/layout-element/` 전용 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-P71.2-01` ~ `WU-P71.2-09`)**:
+  * `WU-P71.2-01`: `color-resolver.ts` — `cloneInkManagerConfig`를 `safeObjectEntries(raw)` 기반 단일 패스로 재작성해 `raw.inks`·개별 잉크 항목의 stateful getter를 정확히 1회만 읽도록 구조화. `safeDeepClonePlainValue`의 `onThrow === "abort"` non-plain 객체(`Date`/`Map`/`RegExp` 등) `undefined` 거부 계약을 JSDoc에 명시. `isSkippableTextOutlineColorName` SSOT 신설(빈/공백 문자열은 암묵 `[Black]` 보존을 위해 `false`, `[None]`/`"default"`는 스킵).
+  * `WU-P71.2-02`: `table-engine.ts` `cellDiagonals` getter/setter를 `safeDeepClonePlainValue(d, "skip") ?? d` 깊은 복제로 전환(중첩 `meta` 변이 누수 차단)하고, `document-cleanup.ts`(`pruneOrphanedLongDocEntries`)·`ink-alias.ts`(`clearAliasToSafe`)의 형제 얕은 복제를 깊은 복제로 승격.
+  * `WU-P71.2-03`: `document-normalize.ts` `normalizeInkManager`의 `inks` 직접 읽기·이중 읽기를 `safeReadProp` 단일 읽기로 교체, `tableStories` `safeObjectKeys` + `frameIds` 단일 읽기로 전환. `color-references.ts` `renameColorSetKey` 직접 읽기 제거·`hasOwnProperty` 예외 안전화·document clone `structuredClone` 실패 시 `safeDeepClonePlainValue("skip")` 폴백·`renameColorInDocumentData` throwing getter 안전 읽기·`cleanupTintsAfterReplacement` `normalizeReservedLookupName` 기반 시스템 역할 판정·`replaceColorInDocumentData` 공백 패딩 예약 대상 정규화. `book-sync.ts` `clone` `structuredClone` 실패 시 `safeDeepClonePlainValue("skip")` 폴백.
+  * `WU-P71.2-04`: `canvas.element.ts`(2곳)·`text-edit-controller.ts`·`note-band-dom.ts`의 텍스트 외곽선 스킵 인라인 조건을 `isSkippableTextOutlineColorName` 단일 SSOT로 치환.
+  * `WU-P71.2-05`: `frame.element.ts` 타원 테두리 `tpx`/`rx`/`ry` `isPositiveFiniteNumber` 가드, `text-edit-controller.ts` `hasValidOutlineSize` 공통 변수·`strokeMm` 곱셈 오버플로 가드로 `"Infinitymm"` 생성 차단.
+  * `WU-P71.2-06`: 13개 파일(`lockup-box.ts`, `overlap-engine.ts`, `measure-ppm.ts`, `ellipse-geometry.ts`, `guide-overlay.ts`, `page.element.ts`, `document.element.ts`, `text-frame-engine.ts`, `corner-radius.ts`, `edit-manager.ts`, `master-ops.ts`, `page-engine.ts`, `spread-facing.ts`)의 잔여 `> 0`/`<= 0` 가드를 `isPositiveFiniteNumber`로 전수 전환하고, `page.element.ts` bleed 가이드·`document.element.ts` spread backdrop·bleed 데이터 경로의 `Infinitymm`/`-Infinitymm` 유입 및 bleed setter 비유한 입력을 차단.
+  * `WU-P71.2-07`: `scripts/verify-engine-dom-free.mjs` — `.constructor`/`['constructor']` 규칙을 수신자 판별(함수 리터럴/함수 바인딩/전역/tainted/연쇄 `.constructor`)로 한정해 `FP-03` 오탐 제거, `evalStaticNumber` + `numericConsts` 도입, 배열 접근/메서드(`at`/`pop`/`shift`/`slice`/`find` 등)·배열 구조분해·객체 리터럴 저장/접근·함수 반환 팩토리·IIFE/항등 함수 인자 전파·논리/삼항 taint 전파, `require` 별칭(`globalThis.require`, 구조분해)·`process` 구조분해(`getBuiltinModule`/`mainModule`)·`import.meta` 별칭/구조분해 탐지, 오염 컨테이너 `[i]`/`.at()`·`reduce`/`reduceRight` 2번째 콜백 파라미터·상수 문자열 팩토리·항등 전달 함수·Proxy `get`/`apply` 핸들러 식별자 taint 통합.
+  * `WU-P71.2-08`: `public-contract-matrix.test.ts` `P71.1-M-D` 누락 4건 보강 + `P71.2-M-A/B/C` 추가, `spot-color-dom.test.ts` `P71.1-M-F` 실제 테두리 렌더 실증으로 강화 + `P71.2-M-D` 추가, `verify-engine-dom-free.test.mjs` `P71.2-M-I`(+24 blocked / +1 allowed, 카운트 주석 갱신).
+  * `WU-P71.2-09`: 본 완료 로그 및 누적 포렌식 기록 + `2026122802` 연동 로그.
+* **누적 포렌식 기록 (`F-01` ~ `F-08e`)**:
+
+| ID | 결함 유형 | 요약 | 근본 차단 전략 |
+| :--- | :--- | :--- | :--- |
+| **F-01** | SSOT 우회 | 단일 소스 판정/상수를 우회한 인라인 중복 조건·직접 비교 | 판정·가드를 `color-resolver.ts` SSOT로 추출하고 전 소비자 통일 |
+| **F-02** | 2-Phase 비대칭 | 감지/드라이런과 실제 적용, 또는 소스/타깃 정규화 2-Phase가 서로 다른 기준 사용 | 동일 SSOT·동일 순서·대칭 정규화로 2-Phase 계약 일치 |
+| **F-03** | 사전조건 없는 내부 메서드 재호출 | 내부 메서드를 전제 조건/가드 없이 재호출해 상태·캐시 오염 | 진입 단일 관문 + 사전조건/멱등 가드 명시 |
+| **F-04** | 동일 모듈 내 선택적 방어 | 같은 파일의 일부 경로만 방어하고 형제 경로 누락 | 모듈 내 모든 동일 패턴 전수 정적 grep 감사 |
+| **F-05** | 최소 스모크 테스트 관성 | 제목만 강하고 본문 단언이 약하거나 미실행 경로를 통과 | 경계값·실제 렌더/상태·음성 케이스까지 계약 행렬 강화 |
+| **F-06** | AST 게이트 문자열 땜질 | 프로브 문자열/정규식 예외로 게이트를 맞춤 | AST 노드 의미론 기반 구조적 평가기 확장 |
+| **F-07a** | Class 1 — 재귀 인자 누락·미적용 | `visited`/`depth` 기본값·재귀 호출부 전달 누락으로 순환 폭주 | 순환 가드 필수 인자화 및 호출부 대칭 전달 |
+| **F-07b** | Class 2 — 얕은 복사 변이 누수·코드 복붙 | 1-depth 복제·중복 스프레드로 중첩 변이 누수 | `safeDeepClonePlainValue`/`cloneInkManagerConfig` SSOT 깊은 복제 |
+| **F-07c** | Class 3 — 비신뢰 열거·stateful getter 2회 읽기 | raw `Object.keys`/`Object.entries`·직접 읽기·getter 이중 호출 | `safeObjectKeys`/`safeObjectEntries`/`safeReadProp` 단일 읽기 패스 |
+| **F-07d** | Class 4 — 잔여 `[None]`/`> 0`/`<= 0` 가드 | 직접 `.trim() !== [None]`·비유한 수치 통과 | `isPositiveFiniteNumber`/`normalizeReservedLookupName` SSOT 전수 전환 |
+| **F-07e** | Class 5 — AST 게이트 구조적 전환 | 문자열 스캐너·프로브 단위 예외 의존 | 통합 동적 실행/모듈 로더/컨테이너 taint 평가기 |
+| **F-08a** | SSOT 내부 이중 평가 회귀 | `cloneInkManagerConfig`가 `raw.inks`를 2회 순회(`inksReads=2`) | `safeObjectEntries(raw)` 기반 단일 패스 재작성 |
+| **F-08b** | 얕은 복제 땜질·테스트 괴리 | `{ ...d }` 1-depth 복제 + 제목에만 있고 본문 누락된 계약 테스트 | `safeDeepClonePlainValue` 전환 + 계약 행렬 본문 채움 |
+| **F-08c** | 동일 모듈 내 선택적 방어 | raw `Object.keys`·직접 프로퍼티·`structuredClone` Proxy 미방어 잔존 | 비신뢰 경계 전수 `safe*`/clone fallback 통일 |
+| **F-08d** | 계획 대상 파일 대량 누락 + 조건 복붙 | Class 4B 9개 파일·형제 4곳 누락, 텍스트 외곽선 조건 3중 복붙 | SSOT 신설 + 13개 파일 전수 전환 + 완료 grep 게이트 |
+| **F-08e** | AST 게이트 프로브 땜질·오탐·로그 누락 | `.constructor` 무조건 차단(`FP-03`), `.getText(sf)` 해킹, 24개 우회 통과, `F-01`~`F-06`·기준 커밋 해시 기록 누락 | 수신자 판별 규칙 + 구조적 평가기 확장 + 누적 포렌식·서브모듈 해시 영구 기록 |
+
+* **검증 결과**:
+  * `G-P71.2-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71.2-02` (`node --test scripts/verify-engine-dom-free.test.mjs`): **PASS (179 blocked, 47 allowed, 0 FAIL)**
+  * `G-P71.2-03` (`pnpm exec tsc --noEmit`): **PASS (0 errors)**
+  * `G-P71.2-04` (11개 Vitest 스위트): **457/457 PASS (0 failures)** — `public-contract-matrix` **182/182**, `spot-color-dom` **76/76**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2
+  * `G-P71.2-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
+  * `G-P71.2-06` (Class 4A/4B 잔여 패턴 정적 grep): **비테스트 코드 0건** — `outlinePaint.name.trim() !== "" &&`, `bleed* > 0`, `ppm <= 0`, `rx > 0 && ry > 0`, `outlineEm > 0`, `for (const k of Object.keys(s))`, `.getText(sf)` in `verify-engine-dom-free.mjs`
+  * `G-P71.2-07` (설계서 포렌식 감사): `F-01`~`F-08e` 존재, 구 미커밋 표기 **0건**, 서브모듈 커밋 해시 일치 (`packages/layout-element@18bc32e`)
