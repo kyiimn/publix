@@ -2360,7 +2360,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ## Patch 72.2 완료 로그 — 잔존 경미 사항(`RB-01`~`RB-03`) 및 jsdom 계약 테스트 마무리 (2027-01-01)
 
-* **기준 리비전**: `publix@4dc71e4b` / `packages/layout-element@c199a8e` (Patch 72.2 작업 트리 반영, 커밋 미생성)
+* **기준 리비전**: `publix@f69147d6` / `packages/layout-element@924296b` (Patch 72.2 반영 커밋)
 * **패키지 경계 (정직한 기록)**:
   * `packages/layout-element`: 4개 파일 수정 (`vite.config.ts`, `src/engine/public-contract-matrix.p72.test.ts`, `src/edit/guides-integration.test.ts`, `src/components/layout/spot-color-dom.test.ts`). `vite.config.engine.ts`는 이미 `src/components/**`를 제외하므로 무변경.
   * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
