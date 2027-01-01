@@ -1964,3 +1964,9 @@ pnpm --dir packages/pdf-renderer test
 ### Patch 71.3.1 연동 로그 (2027-01-01)
 
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Patch 71.3.1 포렌식(`F-12a`~`F-12b`)을 전수 해소하고 `ARRAY_HOF` 3-구간 스코프 격리·`frame` 호스트 보더 오버플로우 SSOT·`td` `_resolveDiagonalGeometry` 공용화 및 재발 방지 규칙 `R-1`·`R-2`를 기록했다(`P71.3.1-M-A..B`, `P71.3.1-M-I`, AST 게이트 **0 violations** / `203 blocked / 56 allowed`, Vitest 11개 스위트 **471/471 PASS**, `tsc --noEmit` 0 errors). 반영 서브모듈 `packages/layout-element@d5cc48c`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71.3.1 완료 로그 및 포렌식 기록** 참조.
+
+---
+
+### Common Spot Color Engine 연동 로그 (2027-01-01)
+
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 공통 별색 엔진(`src/engine/spot-color/`) 도입·8개 DOM/Edit 표면 전환·`verify-spot-color-ssot.mjs` 정적 게이트(S-1~S-3) 신설 및 영구 규칙 `R-3` 기록을 완료했다(`CE-M-A..E`, AST 게이트 **0 violations** / `203 blocked / 56 allowed`, SSOT 게이트 **0 violations** / `6 blocked / 6 allowed`, Vitest 11개 스위트 **476/476 PASS**, `tsc --noEmit` 0 errors). 반영 서브모듈 `packages/layout-element@81f61be`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Common Spot Color Engine 완료 로그** 참조.

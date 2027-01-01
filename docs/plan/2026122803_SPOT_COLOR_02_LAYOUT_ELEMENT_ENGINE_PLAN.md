@@ -2227,3 +2227,32 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71.3.1-05` (`git diff --stat 93f4c8b6 -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
   * `G-P71.3.1-06` (정적 구조 감사): **전부 일치** — `ARRAY_HOF` `visit(callee.expression)`이 `scopeStack.push` 이전, `visit(node.arguments[i])`가 `scopeStack.pop()` 이후, `frame._syncHostOverprintAttribute` `computePositivePxFromMm` 사용, `td._resolveDiagonalGeometry`가 `_syncHostOverprintAttribute`·`_renderDiagonals` 양쪽에서 호출됨
   * `G-P71.3.1-07` (설계서 포렌식 감사): `F-01`~`F-12b` 및 `R-1`·`R-2` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@d5cc48c`)
+
+---
+
+### Common Spot Color Engine 완료 로그 — 공통 별색 엔진(`src/engine/spot-color/`) 도입 및 8개 DOM/Edit 표면 전환 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@19b7f05f` / 서브모듈 `packages/layout-element@d5cc48c` → 반영 서브모듈 `packages/layout-element@81f61be`
+* **범위**: `packages/layout-element/` 전용 + 본 설계서 2건 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-CE-01` ~ `WU-CE-10`)**:
+  * `WU-CE-01`: `src/engine/spot-color/safe-record.ts` 신설 — 순수 레코드/수치 방어 유틸(`MAX_RECURSION_DEPTH`, `isPlainObjectRecord`, `isPositiveFiniteNumber`, `computePositivePxFromMm`, `isEffectiveOpacityVisible`, `safeObjectKeys`, `safeObjectEntries`, `safeHasOwn`, `safeReadProp`, `safeReadAliasTo`, `safeDeepClonePlainValue`, `safeShallowClonePlainRecord`)을 단일 원본으로 이관하고 `color-resolver.ts`·`measure-ppm.ts`·`css-color.ts` re-export로 기존 공개 API를 하위 호환 유지했다.
+  * `WU-CE-02`: `src/engine/spot-color/plate-identity.ts` 신설 — NFC/NFD 4종 이름 타입(`ExactSwatchKey`/`SpotPlateKey`/`PdfColorantName`/`ReservedSwatchName`)·`isNfcCanonical`·`toNfcCanonical` 및 식별자 정규화·비교 함수군을 단일 이관했다. `book-sync.ts` 인라인 `.normalize("NFC")` 4곳 제거, `ink-alias.ts` `isSameInkPlate` 이관(빈 문자열 방어 포함), `css-color.ts` `normalizeLookupColorName` 이관.
+  * `WU-CE-03`: `src/engine/spot-color/swatch-ink-engine.ts`(스와치·인쇄 스펙·잉크 별칭 도메인 파사드), `src/engine/spot-color/surface-paint-engine.ts`(DOM-free 순수 페인트 결정 엔진 + `SurfacePaintColorBackend` 주입 계약 + `resolveSurfacePaint`/`resolveHostOverprintActive`), `src/engine/spot-color/index.ts` 신설 및 `src/engine/index.ts` barrel 연결.
+  * `WU-CE-04`: `src/utils/dom-paint-applier.ts` 신설 — `ColorRegistry` 백엔드, `resolveOverprintHostElement`(ShadowRoot 자동 처리), `resolveDomSurfacePaint`, `syncDomOverprintAttr`, `resolveHostOverprintActive` re-export, `src/utils/index.ts` 연결.
+  * `WU-CE-05`: `public-contract-matrix.test.ts`에 `Common Spot Color Engine — Public Contract Matrix (CE-M-A..D)` 4개 계약 테스트 추가(190→194).
+  * `WU-CE-06`: `frame.element.ts` — 타원/직선/4-div 직선 보더/둥근 테두리/호스트 오버프린트 판정 및 `data-overprint` 속성 동기화를 공통 엔진 단일 경로로 전환했다.
+  * `WU-CE-07`: `td.element.ts`(배경·대각선 호스트/자식) 및 `image.element.ts`(착색 호스트) 공통 엔진 전환.
+  * `WU-CE-08`: `table.element.ts`, `text-frame.element.ts`, `column.element.ts`, `note-band-dom.ts`, `text-edit-controller.ts` 5개 표면 전수 전환 — 저수준 오버프린트 판정·`data-overprint` 직접 쓰기 제거.
+  * `WU-CE-09`: `scripts/verify-spot-color-ssot.mjs`(S-1~S-3) + `scripts/verify-spot-color-ssot.test.mjs`(6 blocked / 6 allowed) 신설, `package.json` `verify:spot-color-ssot` 스크립트 추가, `spot-color-dom.test.ts`에 `CE-M-E` 통합 테스트 추가(82→83).
+  * `WU-CE-10`: 본 완료 로그·영구 재발 방지 규칙 `R-3` 및 `2026122802` 연동 로그를 영구 기록하고 서브모듈/루트 커밋을 확정했다.
+* **영구 재발 방지 규칙**:
+  * **규칙 `R-3` (공통 별색 엔진 SSOT 우회 금지)**: `src/engine/spot-color/`를 공통 별색 엔진 단일 진입점으로 사용하며, 비테스트 `src/**/*.ts`에서 (ⓐ) `plate-identity.ts` 외부 `.normalize("NFC")` 호출, (ⓑ) `dom-paint-applier.ts` 외부 `setAttribute`/`removeAttribute("data-overprint")` 직접 호출, (ⓒ) `components/`·`edit/`·`utils/note-band-dom.ts`의 `isVisibleColorOverprint`/`isTextFillOverprintActive` 직접 호출을 금지한다. `node scripts/verify-spot-color-ssot.mjs`의 3대 규칙 `S-1`~`S-3`이 상시 `0 violations`로 통과해야 하며, 자가 테스트 `verify-spot-color-ssot.test.mjs`(6 blocked / 6 allowed)를 유지한다.
+* **검증 결과**:
+  * `G-CE-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-CE-02` (`node scripts/verify-engine-dom-free.test.mjs`): **PASS (203 blocked, 56 allowed, 0 FAIL)**
+  * `G-CE-03` (`node scripts/verify-spot-color-ssot.mjs` & `node scripts/verify-spot-color-ssot.test.mjs`): **PASS (0 violations; 6 blocked, 6 allowed, 0 FAIL)**
+  * `G-CE-04` (`pnpm exec tsc --noEmit` in `packages/layout-element`): **PASS (0 errors)**
+  * `G-CE-05` (11개 Vitest 스위트): **476/476 PASS (0 failures)** — `public-contract-matrix` **194/194**, `spot-color-dom` **83/83**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2 (`CE-M-A..E` 포함)
+  * `G-CE-06` (`git diff --stat 19b7f05f -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
+  * `G-CE-07` (순환 참조·중복 제거 감사): `safe-record.ts`/`plate-identity.ts`/`surface-paint-engine.ts`의 `color-resolver.ts`·레지스트리 import **0건**, `book-sync.ts` `.normalize("NFC")` **0건**
+  * `G-CE-08` (설계서 감사): `R-1`~`R-3` 완비, 구 미커밋 표기 **0건**, 기록된 서브모듈 해시 일치 (`packages/layout-element@81f61be`)
