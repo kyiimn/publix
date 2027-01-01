@@ -486,10 +486,14 @@ describe('cross-package SSOT parity contract (Patch 10)', () => {
 
     const coreMixed = makeMutatingMixed();
     const layoutMixed = makeMutatingMixed();
-    expect(normalizeSwatchEntry(coreMixed.obj as unknown as BaseColorSwatch)).toBe(coreMixed.obj);
-    expect(layoutNormalizeSwatchEntry(layoutMixed.obj)).toBe(layoutMixed.obj);
+    const coreResult = normalizeSwatchEntry(coreMixed.obj as unknown as BaseColorSwatch);
+    const layoutResult = layoutNormalizeSwatchEntry(layoutMixed.obj);
     expect(coreMixed.getReads()).toBe(1);
     expect(layoutMixed.getReads()).toBe(1);
+    expect(coreResult).not.toBe(coreMixed.obj);
+    expect(layoutResult).not.toBe(layoutMixed.obj);
+    expect(coreResult.kind).toBe('mixed-ink');
+    expect((layoutResult as { kind?: unknown }).kind).toBe('mixed-ink');
 
     const makeMutatingLegacy = () => {
       const reads = { kind: 0, c: 0, m: 0, y: 0, k: 0 };

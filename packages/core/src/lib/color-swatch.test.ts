@@ -172,8 +172,12 @@ describe('normalizeSwatchEntry / sanitizeSwatchForSerialization', () => {
     };
     expect(sanitizeSwatchForSerialization(tint)).toEqual(tint);
     expect(sanitizeSwatchForSerialization(mixed)).toEqual(mixed);
-    expect(normalizeSwatchEntry(tint)).toBe(tint);
-    expect(normalizeSwatchEntry(mixed)).toBe(mixed);
+    const normTint = normalizeSwatchEntry(tint);
+    const normMixed = normalizeSwatchEntry(mixed);
+    expect(normTint).toEqual(tint);
+    expect(normTint).not.toBe(tint);
+    expect(normMixed).toEqual(mixed);
+    expect(normMixed).not.toBe(mixed);
   });
 
   it('does not mutate its input objects', () => {
@@ -914,8 +918,12 @@ describe('Patch 15 WU-P15-06: sanitizeSwatchForSerialization & isLegacyCmykColor
         return mixedKindReads === 1 ? 'mixed-ink' : 'bogus';
       },
     });
-    expect(normalizeSwatchEntry(mixedSwatch as unknown as ColorSwatchEntry)).toBe(mixedSwatch);
+    const normalizedMixed = normalizeSwatchEntry(mixedSwatch as unknown as ColorSwatchEntry);
     expect(mixedKindReads).toBe(1);
+    expect(normalizedMixed).not.toBe(mixedSwatch);
+    expect((normalizedMixed as { components: Array<{ tint: number }> }).components[0]?.tint).toBe(50);
+    (normalizedMixed as { components: Array<{ tint: number }> }).components[0]!.tint = 99;
+    expect((mixedSwatch.components as Array<{ tint: number }>)[0]?.tint).toBe(50);
 
     let legacyKindReads = 0;
     const legacySwatch: Record<string, unknown> = { c: 10, m: 20, y: 30, k: 40 };

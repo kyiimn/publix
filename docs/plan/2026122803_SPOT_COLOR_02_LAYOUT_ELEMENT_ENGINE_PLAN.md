@@ -2278,3 +2278,47 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-CED-05` (`git diff --stat db863dd3 -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
   * `G-CED-06` (정적 중복 감사): **전부 일치** — `css-color.ts` 내 `isNonOverprintableSwatch` 0건, 로컬 `formatBlackFallbackTintHex` 정의 0건, `isZeroInkPrintColorSpec` 0건, `DOM_COLOR_BACKEND` 정의 총 1곳(`css-color.ts`), DOM/Edit 6개 파일 인라인 `"" -> SYSTEM_SWATCH_BLACK` 삼항 0건
   * `G-CED-07` (설계서 감사): `R-1`~`R-3`(`S-1`~`S-4`) 완비, 구 미커밋 표기 **0건**, 기록된 서브모듈 해시 일치 (`packages/layout-element@ecee42c`)
+
+
+---
+
+## Patch 72 완료 로그 — `packages/layout-element` 확정 결함 27건 근본 해소 및 공통 별색 엔진 통합 승격 (2027-01-01)
+
+* **기준 리비전**: `publix@0a7f051d` / `packages/layout-element@4a1b073` (`packages/core`·`packages/imaging`·`packages/pdf-renderer` **0 diff** 동결 유지, `dist/` 미생성)
+* **해소 내역 (`WU-P72-01` ~ `WU-P72-14`)**:
+  * **Phase A — 기존 공통엔진 방어 계약 통일 (`WU-P72-01` ~ `WU-P72-03`)**:
+    * `plate-identity.ts` (`P1A-07`, `P1A-03`): `normalizeReservedLookupName` 대괄호 시스템 4종 대소문자 무관 정규화(`SYSTEM_SWATCH_CANONICAL_BY_LOWER`, 커스텀 키 공백 보존 `WU-P58-04` 유지); `isSkippableShapePaintColorName`에 `isForbiddenSwatchKey` 가드 추가; `color-resolver.ts` `resolveTextPrintColorSpec`/`resolveTextPrintCmyk`에 프로토타입 오염 키 차단 가드 추가.
+    * `surface-paint-engine.ts` (`P1A-06`): `isInvisibleCssColor` 헬퍼로 `preResolvedCssColor: ""`/`"   "`/`"transparent"` 비가시 처리 통일.
+    * `color-conversion.ts` (`P2A-01`): `labD50ToSrgb` 비유한 중간값(`1e308` 오버플로 등) 시 `NaN` 검정 침묵 실패를 차단하고 포화/극단 밝기 + `outOfGamut: true` 보장.
+    * `safe-record.ts` / `color-resolver.ts` (`P2A-07`): `safeCloneArray` SSOT(`Object.keys` 기반, `MAX_SAFE_CLONE_ARRAY_LENGTH = 10_000`) 도입으로 대용량 희소 배열 DoS 방지. `safeDeepClonePlainValue`는 `P69.2-M-A` 밀집화(densify) 계약, `cloneSwatchSnapshot`은 `preserveSparseIndices = true`로 `P51-T02a/b`/`P70-M-C` 희소 거부 계약 양쪽 보존.
+  * **Phase B — `mixed-ink-rules.ts` SSOT 신설 및 호출부 이관 (`WU-P72-04` ~ `WU-P72-06`)**:
+    * `src/engine/spot-color/mixed-ink-rules.ts` 신설(순환 참조 0건) 및 `swatch-ink-engine.ts`·`spot-color/index.ts` 재노출:
+      * `mergeMixedInkComponentsByPlate` (감산 합성 병합)
+      * `normalizeMixedInkGroupIdentity` (`id`/`name` 식별자 검증)
+      * `deduplicateMixedInkGroupInks` (2-Pass 순서 독립 프로세스 잉크 램프 보존, `P1B-01`)
+      * `isAllowedInkAliasTarget` (`PDF_PROCESS_COLORANT_NAMES` 최우선 허용, `P2B-03`)
+    * `color-resolver.ts` (`P2A-03`, `P2A-04`): `resolveCanonicalSpotAlternate` 헬퍼로 `spot` 및 `devicen` 양쪽 `convertToProcess` 시 정본 별색 대체색 사용; `mergeDeviceNColorantEntry`에서 정본 판 우선(`!existingIsCanonical && incomingIsCanonical`)과 `R55-05`(`prevTint === 0 && incomingTint > 0` stale solidity 제거) 동시 충족.
+    * `color-resolver.ts` (`P2A-08` 비준 계약 조정): `_validateMixedInkComponents`는 기존 비준 계약 `P52-T05 (C-01)`(`isSpot("MixSameSpotName") === true`, 서로 다른 스와치 키의 동일 물리 `spotName` 감산 병합)을 침해하지 않도록 스와치 키 기준 중복 제거를 유지.
+    * `color-references.ts` / `book-sync.ts` / `document-normalize.ts`: 4곳 중복 인라인 로직을 `mixed-ink-rules.ts` SSOT로 전면 이관(`P2B-01` NFC 중복 발생 시에만 병합해 `P69.2-M-A` 희소 인덱스 보존).
+  * **Phase C — 스타일 리소스 리비전 캐시 무효화 (`WU-P72-07`, `WU-P72-08`)**:
+    * `ColorResolver.revision`, `ColorRegistry.revision` + `bumpStyleRevision()` 신설.
+    * `document.element.ts` (`P2C-05`): `updateStyleResources` 리비전 증가 및 `set data` `ColorRegistry.init().catch(() => {})` 보강.
+    * `paragraph-canvas.ts` (`P2B-04`): `defaultMainPaintKey`에 `outline*`·`fontFamily`/`fontWeight`/`fontStyle`/`letterSpacing` 포함.
+    * `canvas.element.ts` (`P2C-01`): `dprKey`에 `ColorRegistry.revision` 포함 및 `public invalidatePaintCache()` 추가; `text-frame.element.ts` `refreshStyleResources()`에서 `<x-layout-canvas>` 캐시 무효화 호출.
+  * **Phase D — DOM/Edit 호스트-자식 기하 SSOT & 직렬화 대칭 (`WU-P72-09` ~ `WU-P72-11`)**:
+    * `frame.element.ts` (`P1C-02`, `P1C-03`, `P1C-04`, `P2C-03`): `_resolveLineOverprintInput`/`_resolveRoundedBorderOverprintInput`/`_resolveEllipseBgGeometryVisible` 공용 헬퍼 통합(규칙 `R-2`), `set data` 완전 대체 정규화, `_rawData()` `opacity` 추가.
+    * `table-engine.ts` / `td.element.ts` (`P2C-02`, `P2C-06`): `TableCellEngine.updateCellPaintData()` 및 `TdElement._syncEngineCellData()` 도입으로 `set data`/세터 동기화, `_rawData()` `backgroundColor !== undefined` 대칭화.
+    * `column.element.ts` (`P1C-05`, `P1C-06`), `text-edit-controller.ts` (`P2C-04`), `image.type.ts` (`P1C-07` `omit-when-undefined`).
+  * **Phase E — AST·SSOT 정적 게이트 강화 (`WU-P72-12`)**:
+    * `verify-spot-color-ssot.mjs`: S-1 `.normalize.call/apply/bind`, S-2 대소문자 무시 `data-overprint` 및 `setAttributeNode`/`setAttributeNodeNS`/`setNamedItem` 차단 (`23 blocked, 11 allowed`).
+    * `verify-engine-dom-free.mjs`: `String.fromCharCode`/`fromCodePoint` 상수 폴딩 및 `class extends Function` 차단 (`210 blocked, 58 allowed`).
+  * **Phase F — 계약 테스트 행렬 (`WU-P72-13`, `src/engine/public-contract-matrix.p72.test.ts`)**: `P72-M-A` ~ `P72-M-H` 16/16 PASS.
+* **영구 재발 방지 규칙 추가**:
+  * **`R-4` (`mixed-ink-rules.ts` 혼합잉크·별칭 SSOT 불변식)**: 혼합 잉크 컴포넌트 병합(`mergeMixedInkComponentsByPlate`), 그룹 식별자 검증(`normalizeMixedInkGroupIdentity`), 2-Pass 순서 독립 잉크 중복 제거(`deduplicateMixedInkGroupInks`), 프로세스 판 우선 `aliasTo` 허용(`isAllowedInkAliasTarget`)은 반드시 `src/engine/spot-color/mixed-ink-rules.ts` 단일 진입점을 경유한다.
+  * **`R-5` (스타일 리소스 `revision` 캐시 무효화 불변식)**: 색상 셋·`inkManager`·`mixedInkGroups`에 의존하는 모든 렌더 캐시 키는 `ColorRegistry.revision`(또는 `ColorResolver.revision`)을 포함해 리소스 변경 시 Shadow DOM 경계와 무관하게 자동 무효화된다.
+* **검증 결과 (정직한 기록)**:
+  * `G-P72-01` `./node_modules/.bin/tsc --noEmit`: **PASS (0 errors)**
+  * `G-P72-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 23 blocked / 11 allowed)**
+  * `G-P72-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 210 blocked / 58 allowed)**
+  * `G-P72-04` Node 테스트: `public-contract-matrix.p72.test.ts` **16/16 PASS**, `public-contract-matrix.test.ts` **202/202 PASS** (이전 전체 실행에서 나머지 100/100 파일 PASS 확인)
+  * `G-P72-05` 동결 패키지: `git status -s packages/core packages/imaging packages/pdf-renderer` **0 diff**; `cross-package-ssot-parity.test.ts` **24/25 PASS** (`P34-T04` `:490` 1건은 Patch 58 `A-10` 클론 반환 정책 기인 사전 기존 실패, 본 패치 무변경).

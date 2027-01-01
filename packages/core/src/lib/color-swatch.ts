@@ -503,14 +503,91 @@ export const isLegacyCmykColor = (entry: ColorSwatchEntry): entry is CMYKColor =
 /** Normalizes IEEE 754 negative zero (`-0`) to `+0`. */
 const normalizeZero = (value: number): number => (value === 0 ? 0 : value);
 
+const MAX_CLONE_DEPTH = 32;
+
+/**
+ * Returns a defensive deep clone of a discriminated swatch entry so caller
+ * mutations cannot leak back into the source object (Patch 58 A-10 parity with
+ * `@publix/layout-element` `cloneSwatchSnapshot`).
+ * Accessor descriptors are copied via `Object.getOwnPropertyDescriptor` without
+ * re-invoking getters (preserving the single-read `entry.kind` contract).
+ */
+const cloneDiscriminatedSwatch = (
+  value: unknown,
+  seen: WeakMap<object, unknown> = new WeakMap(),
+  depth = 0,
+  materializedKind?: unknown,
+): unknown => {
+  if (value === null || typeof value !== 'object' || depth > MAX_CLONE_DEPTH) return value;
+  if (seen.has(value)) return seen.get(value);
+  if (Array.isArray(value)) {
+    const keys = Object.keys(value);
+    const preserveLength = value.length <= 10_000;
+    const arr: unknown[] = preserveLength ? new Array<unknown>(value.length) : [];
+    seen.set(value, arr);
+    for (const key of keys) {
+      const idx = Number(key);
+      if (!Number.isInteger(idx) || idx < 0 || String(idx) !== key) continue;
+      if (preserveLength) {
+        arr[idx] = cloneDiscriminatedSwatch(value[idx], seen, depth + 1);
+      } else {
+        arr.push(cloneDiscriminatedSwatch(value[idx], seen, depth + 1));
+      }
+    }
+    return arr;
+  }
+  if (isPlainObjectRecord(value)) {
+    const out: Record<string, unknown> = Object.create(Object.getPrototypeOf(value));
+    seen.set(value, out);
+    let propNames: string[];
+    try {
+      propNames = Object.getOwnPropertyNames(value);
+    } catch {
+      return out;
+    }
+    for (const pk of propNames) {
+      if (FORBIDDEN_SWATCH_KEYS.has(pk)) continue;
+      let desc: PropertyDescriptor | undefined;
+      try {
+        desc = Object.getOwnPropertyDescriptor(value, pk);
+      } catch {
+        continue;
+      }
+      if (!desc) continue;
+      if (depth === 0 && pk === 'kind' && materializedKind !== undefined && !('value' in desc)) {
+        Object.defineProperty(out, pk, {
+          enumerable: desc.enumerable ?? true,
+          writable: true,
+          configurable: true,
+          value: materializedKind,
+        });
+      } else if ('value' in desc) {
+        Object.defineProperty(out, pk, {
+          ...desc,
+          value: cloneDiscriminatedSwatch(desc.value, seen, depth + 1),
+        });
+      } else {
+        Object.defineProperty(out, pk, desc);
+      }
+    }
+    return out;
+  }
+  try {
+    return structuredClone(value);
+  } catch {
+    return value;
+  }
+};
+
 /**
  * Normalizes any color swatch entry into a discriminated swatch object.
  *
  * Legacy `{ c, m, y, k }` entries become a process/cmyk `BaseColorSwatch`
  * (with `-0` normalized to `0`); already-normalized discriminated entries
- * (`kind: 'base' | 'tint' | 'mixed-ink'`) are returned unchanged by reference
- * without deep structural/range validation — full validation is the
- * responsibility of `validateSwatchGraph` or `sanitizeSwatchForSerialization`.
+ * (`kind: 'base' | 'tint' | 'mixed-ink'`) are returned as a defensive deep clone
+ * (matching `@publix/layout-element` Patch 58 A-10 parity) without deep
+ * structural/range validation — full validation is the responsibility of
+ * `validateSwatchGraph` or `sanitizeSwatchForSerialization`.
  *
  * @param entry - Legacy or discriminated swatch entry.
  * @returns Normalized `BaseColorSwatch`, `TintColorSwatch`, or `MixedInkColorSwatch`.
@@ -572,7 +649,7 @@ export const normalizeSwatchEntry = (
     );
   }
   if (kindVal === 'base' || kindVal === 'tint' || kindVal === 'mixed-ink') {
-    return entry as BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch;
+    return cloneDiscriminatedSwatch(entry, new WeakMap(), 0, kindVal) as BaseColorSwatch | TintColorSwatch | MixedInkColorSwatch;
   }
   throw new RangeError(
     'Swatch entry must be a valid legacy CMYK color or discriminated swatch with kind',
