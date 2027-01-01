@@ -2162,3 +2162,37 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71.2.2-05` (`git diff --stat 653a6880 -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
   * `G-P71.2.2-06` (정적 grep 감사): **0건** — `color-references.ts`/`ink-alias.ts` `hasOwnProperty` 0, 구 `ts.isObjectLiteralExpression(argUnwrapped)`/호출부 선행 가드 0
   * `G-P71.2.2-07` (설계서 포렌식 감사): `F-01`~`F-10c` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@a906041`)
+
+---
+
+### Patch 71.3 완료 로그 및 포렌식 기록 (`F-11a`~`F-11e`) (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@371acf1b` / 서브모듈 `packages/layout-element@a906041` → 반영 서브모듈 `packages/layout-element@0720110`
+* **범위**: `packages/layout-element/` 전용 + 본 설계서 2건 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-P71.3-01` ~ `WU-P71.3-08`)**:
+  * `WU-P71.3-01`: `document.element.ts` `inkManager` getter 노출, `css-color.ts` `resolveDomOverprintOptions` SSOT 신설, DOM/Edit 8개 파일 27개 오버프린트 호출부 전수 5번째 인자 연결(`table`/`text-frame`/`frame`/`td`/`column`/`image`/`note-band-dom`/`text-edit-controller`).
+  * `WU-P71.3-02`: `css-color.ts` `isEffectiveOpacityVisible` SSOT 신설, `frame.element.ts`(타원·직선·4-div/둥근 테두리·호스트 오버프린트·`backgroundOpacity`/`opacity` setter) 및 `td.element.ts`(`backgroundOpacity` setter·호스트 오버프린트) 전수 동기화.
+  * `WU-P71.3-03`: `measure-ppm.ts` `computePositivePxFromMm` SSOT 신설, `frame`/`table`/`td`/`image` 픽셀 변환 전수 통일, `td._renderDiagonals` 셀 크기·`lengthPx` 가드, `_LRU` 양의 정수 용량 가드.
+  * `WU-P71.3-04`: `color-references.ts` `visitNoteOptions`를 `safeReadProp` + frozen/throwing setter 가드로 통일.
+  * `WU-P71.3-05`: `verify-engine-dom-free.mjs` `ImportEqualsDeclaration` 검사 추가, `ARRAY_HOF` 콜백 파라미터 기본값·`thisArg`·`reduce` 초기값·구조분해 바인딩 방문 구조 보강.
+  * `WU-P71.3-06`: `let`/`var` 정적 문자열·재할당 무효화·삼항 후보 키·배열 변수 `.join`·`Object.values(ident)`·배열 변수 구조분해·`() => import.meta` 추적 추가, `.items`/타입·객체 키 오탐 3종 제거.
+  * `WU-P71.3-07`: `public-contract-matrix.test.ts` `P71.3-M-A..B`, `spot-color-dom.test.ts` `P71.3-M-C..E`, `verify-engine-dom-free.test.mjs` `P71.3-M-I`(+10 blocked / +4 allowed, 헤더 카운트 갱신) 추가.
+  * `WU-P71.3-08`: 본 완료 로그 및 `2026122802` 연동 로그를 영구 기록했다.
+* **포렌식 기록 (`F-11a` ~ `F-11e`)**:
+
+| ID | 패밀리 / 심각도 | 결함 유형 | 잔여 원인 (포렌식) | 근본 차단 전략 |
+| :--- | :--- | :--- | :--- | :--- |
+| **F-11a** | Family 1 / Medium | SSOT 부분 도입 후 호출부 미연결 + 동일 계층 선택적 적용 | `DocumentElement._inkManager` 보관·`DomOverprintOptions` 지원에도 8개 파일 27개 호출부가 5번째 인자 누락 | `inkManager` getter + `resolveDomOverprintOptions(el)` SSOT + 27개 호출부 전수 연결 |
+| **F-11b** | Family 2 / Medium | 2-Phase 비대칭 + setter 누락 | `opacity`/`backgroundOpacity` 0에서도 `data-overprint` 유지, setter가 호스트 오버프린트 미동기 | `isEffectiveOpacityVisible` SSOT + `frame`/`td` 모든 오버프린트 판정 및 opacity setter 동기화 |
+| **F-11c** | Family 3 / Low | 수평 형제 간 곱셈 오버플로 가드 비대칭 + `<= 0` 비유한 가드 누락 | `Math.ceil(mm * ppm)`/`Math.sqrt` 오버플로우·0크기 셀 대각선·`_LRU` `NaN`/`1.5`/`Infinity` 용량 통과 | `computePositivePxFromMm` SSOT + `td._renderDiagonals` 셀/길이 가드 + `_LRU` `Number.isInteger && > 0` |
+| **F-11d** | Family 4 / Low | 동일 모듈 내 방어 계약의 선택적 적용 | `visitNoteOptions`가 `record[key]`·`rule.color`를 `safeReadProp` 없이 직접 읽고 frozen 쓰기 미가드 | `safeReadProp` + frozen/read-only/throwing setter 방어 |
+| **F-11e** | Family 5 / Medium×2 + Low×3 | AST 게이트 프로브 단위 땜질·조기 반환 비대칭·오탐 | `ImportEqualsDeclaration` 미검사, `ARRAY_HOF` 조기 반환으로 기본값/`thisArg`/초기값/구조분해 누락, `let`·삼항·배열 `.join`·`Object.values(ident)`·배열 구조분해·`() => import.meta` 누락, `.items`/타입·객체 키 오탐 | 방문자·스코프 문자열/배열 추적기·식별자 문맥 판정기 구조 확장 + 오탐 3종 제거 |
+
+* **검증 결과**:
+  * `G-P71.3-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71.3-02` (`node --test scripts/verify-engine-dom-free.test.mjs`): **PASS (201 blocked, 55 allowed, 0 FAIL)**
+  * `G-P71.3-03` (`pnpm exec tsc --noEmit` in `packages/layout-element`): **PASS (0 errors)**
+  * `G-P71.3-04` (11개 Vitest 스위트): **469/469 PASS (0 failures)** — `public-contract-matrix` **190/190**, `spot-color-dom` **80/80**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2 (`P71.3-M-A..E` 포함)
+  * `G-P71.3-05` (`git diff --stat 371acf1b -- packages/core packages/imaging packages/pdf-renderer packages/layout-element/dist`): **0줄 (동결 유지)**
+  * `G-P71.3-06` (정적 grep 감사): **모두 0건** — `isVisibleColorOverprint`/`isTextFillOverprintActive` 27개 호출부 5번째 인자 누락 0, `Math.ceil(.*ppm)` 외부 잔존 0, `lru-engine.ts` `if (capacity <= 0)` 단독 가드 0, `visitNoteOptions` `record[key]` 직접 읽기 0
+  * `G-P71.3-07` (설계서 포렌식 감사): `F-01`~`F-11e` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@0720110`)

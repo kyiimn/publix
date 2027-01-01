@@ -1952,3 +1952,9 @@ pnpm --dir packages/pdf-renderer test
 ### Patch 71.2.2 연동 로그 (2027-01-01)
 
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Patch 71.2.2 포렌식(`F-10a`~`F-10c`)을 전수 해소하고 AST `buildObjectLiteralPropMap` 표현식 SSOT·`safeHasOwn` 공식 SSOT·`ink-alias` 단일 읽기 패스를 완료했다(`P71.2.2-M-A..C`, `P71.2.2-M-I`, AST 게이트 **0 violations** / `191 blocked / 51 allowed`, Vitest 11개 스위트 **464/464 PASS**, `tsc --noEmit` 0 errors). 반영 서브모듈 `packages/layout-element@a906041`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71.2.2 완료 로그 및 포렌식 기록** 참조.
+
+---
+
+### Patch 71.3 연동 로그 (2027-01-01)
+
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Patch 71.3 포렌식(`F-11a`~`F-11e`)을 전수 해소하고 `resolveDomOverprintOptions` 27개 호출부 연결·`isEffectiveOpacityVisible`·`computePositivePxFromMm`·AST 게이트 확장/오탐 제거를 완료했다(`P71.3-M-A..E`, `P71.3-M-I`, AST 게이트 **0 violations** / `201 blocked / 55 allowed`, Vitest 11개 스위트 **469/469 PASS**, `tsc --noEmit` 0 errors). 반영 서브모듈 `packages/layout-element@0720110`. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71.3 완료 로그 및 포렌식 기록** 참조.
