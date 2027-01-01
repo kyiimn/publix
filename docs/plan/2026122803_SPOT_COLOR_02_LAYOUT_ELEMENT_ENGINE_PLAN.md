@@ -2438,3 +2438,38 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P73.1-04` Node 테스트: **103/103 파일, 1,346/1,346 PASS** (`public-contract-matrix.p73.test.ts` 25/25 PASS 포함, `P69.2-M-A` PASS)
   * `G-P73.1-05` jsdom 테스트: `spot-color-dom.test.ts` **86/86 PASS**, `guides-integration.test.ts` **18/18 PASS** (합계 **104/104 PASS**)
   * `G-P73.1-06` 교차 패리티·동결 경계: `packages/core` **152/152 PASS**(`color-swatch.test.ts` 37/37, `cross-package-ssot-parity.test.ts` 25/25, `color-swatch-graph.test.ts` 90/90); 동결 패키지 **0 diff**; `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경)
+
+---
+
+## Patch 74 완료 로그 — 3단계 다회조사 확정 결함 34건(`P74-M-A`~`P74-M-K`) 근본 해소 (2027-01-02)
+
+* **기준 리비전**: `publix@9844bcbb` / `packages/layout-element@dcdbeb7` (Patch 73.1 완료 커밋 기반)
+* **패키지 경계 (정직한 기록)**:
+  * `packages/layout-element`: 24개 파일 수정 + 신규 `src/engine/public-contract-matrix.p74.test.ts` (합계 25개 파일, 반영 커밋 `packages/layout-element@0571f0f`).
+  * `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`: 본 완료 로그 추가.
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `packages/layout-element/dist/`: `pnpm build` 미실행(기존 12/29 산출물 무변경).
+* **해소 내역 (`WU-P74-01` ~ `WU-P74-14`)**:
+  * **`WU-P74-01` (`P2A-01`, `P2A-02`, `P2A-03` High)**: `color-resolver.ts`에 `swatchKeyPlate → effectiveSpotPlate` 브리지 맵(`swatchPlateToSpotPlate`)을 결정론적 정렬(NFC 우선)로 구축하고 `breakPlateAliasCycles`에 선택적 `resolveCanonicalPlate`를 추가해 `Red ↔ PANTONE 185 C` 2-hop 순환을 절단한다. `resolveSpotAction`은 전 홉에서 스와치 키↔물리 판을 통합 조회하고 종착 스와치 키를 물리 판명으로 정규화했다. `getPrintColorSpec`은 `_resolveUltimateBaseSwatchKey()`로 Tint 체인 최종 Base 스와치 키를 추적해 `Alpha`/`Beta`가 동일 `spotName`을 공유해도 `TintOfBeta`가 `Beta`의 `inkManager` 오버라이드를 받는다.
+  * **`WU-P74-02` (`P1A-01` Medium, `P1A-03` Low, `P1A-06` Low)**: 별칭 대상 `spot`/`devicen` 양쪽에서 정본 스와치의 유효 `inkType`으로 갱신하고 대상에 없으면 낡은 값을 제거한다(`inkTypeOverride` 최우선). `_resolveBasePrintSpec`은 `isValidInkType` 통과 시에만 `inkType`을 내보내며, `mergeDeviceNColorantEntry` 최초 삽입 `tint`를 `clampTintPercent`로 클램핑한다.
+  * **`WU-P74-03` (`P1A-02` Medium)**: `surface-paint-engine.ts`의 `text-fill`/`text-decoration` 조회에 `isSkippableImplicitBlackPaintColorName` 가드를 적용해 `"[None]"`·금지 키를 차단하고 빈 문자열/`"default"`의 암시적 `[Black]` 폴백을 보존했다.
+  * **`WU-P74-04` (`P2A-04` Medium, `P2A-05` Low)**: `_snapshotNormalizedSwatch`가 `bookRef`와 알 수 없는 own key를 `safeDeepClonePlainValue`로 깊은 복제하고, `cloneSwatchSnapshot`의 prototype 조회를 try/catch로 감싸며 `structuredClone` 실패 시 원본 참조를 반환하지 않고 `undefined`로 격리한다.
+  * **`WU-P74-05` (`P1A-07(b)`, `P1A-08`, `P2A-06`, `P2A-07`)**: `safe-record.ts`에 `safeDeleteOwnProp` 단일 SSOT를 신설·re-export하고 `ink-alias.ts` `clearAliasToSafe`와 `breakPlateAliasCycles` 기본 삭제기를 통합했다. `maxPositiveFiniteMm`·`isLegacyCmykColor`/`hasOnlyAllowedLegacyKeys`·`normalizeMixedInkGroupIdentity`의 throwing Proxy/getter 경로를 try/catch·`safeReadProp`로 방어하고, `deduplicateMixedInkGroupInks`에 비정상 `ink.type` 스킵 가드를 추가했다(`P69.2-M-A` 명시적 `undefined` 슬롯 보존 유지).
+  * **`WU-P74-06` (`P1B-01` High, `P2B-01` Medium, `P2B-02` Medium)**: `master-ops.ts`의 `reIdFrameDeep`/`stripIdsDeep`를 `safeDeepClonePlainValue` 기반 재귀 딥클론으로 전환하고 `table` 행·셀·셀 내부 프레임 ID를 재발급/제거한다. `mergeMasterCanvasData`가 `styleName`을 보존한다.
+  * **`WU-P74-07` (`P1B-02` Medium, `P2B-06` Low)**: `book-sync.ts` `remapEnabledColorSlicesInPlace`가 `paragraphStyles`/`characterStyles` 활성 종류의 스타일만 리매핑하도록 필터링하고, `synchronizeBookDocument`의 두 호출에 `skipInkManagerAndGroups: true`를 적용해 후속 `planMixedInkGroups`/`planInkManager`가 덮어쓸 슬롯의 중복 변이를 제거했다.
+  * **`WU-P74-08` (`P1B-05`, `P2B-03`, `P2B-04`, `P2B-05` Low)**: `shouldPreserveLinkedExternalSpotName`·`countSwatchReferences`·`findUnusedSwatches`에 `colorType === "spot"` 가드를 추가하고, `visitDocumentColorSlots`의 `inkManager` 분기는 키/`aliasTo`가 실제 변경될 때만 리매핑한다(항등 리매핑 시 참조·내용 무변이, 기존 rename/replace/merge 정리 동작은 `normalizeInkManagerInPlace`로 보존). `hasRemappableDocumentColorNames` 기본값을 `true`로 대칭화하고, 비별색 rename의 NFC/NFD 판 키 충돌을 차단했다.
+  * **`WU-P74-09` (`P1C-03` Medium, `P1C-08`, `P1C-10` Low)**: `column.element.ts`가 span에 `data-color-rev`를 기록하고 skip 판정/모드 분기에서 `ColorRegistry.revision` 변경 시 full 재적용을 강제한다. 투명/스킵 장식 rect는 DOM 노드 생성을 건너뛰고 기존 노드를 제거한다. `note-text-controller.ts`는 `[None]` 캐럿 색상을 `#000000`으로 폴백한다.
+  * **`WU-P74-10` (`P2C-01`, `P1C-07`/`P2C-06`, `P1C-11`, `P1C-05`)**: `border-store.ts` `toSegments`가 0길이 세그먼트를 생략하고 표/단구분선 `resolveDomSurfacePaint`에 `strokeWidthMm`·`ppm`·`geometryVisible`을 전달한다. `frame.element.ts` 사각형 배경은 유효 치수(`engine` 부재 시 `_width`/`_height` 폴백 — `P62-M-I` 비연결 프레임 계약 보존)일 때만 `geometryVisible`을 켠다. `canvas.element.ts`는 백킹스토어 리사이즈를 폰트/캐시 가드 통과 후 실제 그리기 직전으로 이동하고 `document.fonts.ready` 콜백에 `isConnected` 가드를 추가하며 주입된 `colorRegistry`/`fontLoader`를 우선 사용한다.
+  * **`WU-P74-11` (`P1C-01`, `P1C-02` Low)**: `font-loader.ts`는 `document.fonts.clear()`를 서버 로드·세대 가드 이후로 이동하고 `_ready`/`_parsed`를 파싱 완료 시점에 설정하며 `getFontFamily` 빈 배열 가드를 추가했다. `image.element.ts`는 `_inFlightImageSrc`로 동시 동일 URL 로드를 병합하고 성공/실패/캐시 초기화 시 정리한다(동시 `render()` 캐시 미스 경로도 동일 진행 중 로드를 보존).
+  * **`WU-P74-12` (`P2C-02` Medium, `P1C-04`/`P2C-03` Low)**: `verify-engine-dom-free.mjs`에 Promise `resolve`/`all` → `.then` 콜백 파라미터 taint 전파, 객체 구조분해 rest 바인딩 taint, 비바인딩 함수/메서드 `this[dynamic/forbidden]` 탐지 강화를 추가하고 자가 테스트를 **219 blocked / 59 allowed**로 확장했다. `verify-spot-color-ssot.mjs`는 S-1 spread 인자·`String.raw`·조건부 분기·`.trim()`/`join` 폴딩, S-2 전 인자·식별자 객체 리터럴 `Object.assign` 추적 및 `Object/Reflect` define/set/delete·`call/apply/bind/Reflect.apply/spread` 우회 차단, S-3 `utils/` 전체(`css-color.ts` 제외) 확장을 반영하고 자가 테스트를 **61 blocked / 24 allowed**로 확장했다(`utils/other.ts` S-3 허용 케이스는 스코프 확장에 맞춰 `engine/other.ts`로 이동하고 차단 케이스로 전환, `public-contract-matrix.p73.test.ts`의 기대 카운트 갱신).
+  * **`WU-P74-13` (`P74-M-A`~`P74-M-K`)**: `src/engine/public-contract-matrix.p74.test.ts` 신규 20건, `p72-runtime-contract-probe.ts` `runP74DomRuntimeContracts`/`runP74JDomRuntimeContracts`, `spot-color-dom.test.ts` P74 jsdom 5건을 추가하고 기존 `P73-M-E`의 `[None]` 장식 기대값을 DOM 미생성으로 정합화했다.
+  * **`WU-P74-14` (`G-P74-01`~`G-P74-08`)**: 아래 실측 게이트 전원 PASS.
+* **검증 결과 (실측)**:
+  * `G-P74-01` `pnpm --dir packages/layout-element exec tsc --noEmit`: **PASS (0 errors)**
+  * `G-P74-02` `verify-spot-color-ssot.mjs` + `.test.mjs`: **PASS (0 violations, 61 blocked / 24 allowed)**
+  * `G-P74-03` `verify-engine-dom-free.mjs` + `.test.mjs`: **PASS (0 violations, 219 blocked / 59 allowed)**
+  * `G-P74-04` Node 테스트: **104/104 파일, 1,366/1,366 PASS** (`public-contract-matrix.p74.test.ts` 20/20, `public-contract-matrix.p73.test.ts` 25/25 포함, 0 failures)
+  * `G-P74-05` jsdom 테스트: `spot-color-dom.test.ts` **91/91 PASS**, `guides-integration.test.ts` **18/18 PASS** (합계 **109/109 PASS**)
+  * `G-P74-06` 교차 패리티: `color-swatch.test.ts` **37/37**, `cross-package-ssot-parity.test.ts` **25/25**, `color-swatch-graph.test.ts` **90/90** — **152/152 PASS**
+  * `G-P74-07` 기존 비준 계약 회귀: 전체 Node/jsdom 스위트 **0 regressions** (`WU-P59-02`/`P68-M-C`, `P59-M-A`, `P55.1-M-B`/`R55-05`, `P69.2-M-A`, `WU-P56-02`, `WU-P58-03`, `W4-M2`, `WU-P58-02 (B-03)`, `WU-P49-11`, `R-1`~`R-5`, `P62-M-I` 전원 PASS)
+  * `G-P74-08` 동결 경계: `git diff --stat -- packages/core packages/imaging packages/pdf-renderer` **0 diff**; `packages/layout-element/dist/` 빌드 미실행(기존 산출물 무변경), 문서·실측 수치 모순 **0건**
