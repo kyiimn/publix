@@ -2101,3 +2101,35 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71.2-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
   * `G-P71.2-06` (Class 4A/4B 잔여 패턴 정적 grep): **비테스트 코드 0건** — `outlinePaint.name.trim() !== "" &&`, `bleed* > 0`, `ppm <= 0`, `rx > 0 && ry > 0`, `outlineEm > 0`, `for (const k of Object.keys(s))`, `.getText(sf)` in `verify-engine-dom-free.mjs`
   * `G-P71.2-07` (설계서 포렌식 감사): `F-01`~`F-08e` 존재, 구 미커밋 표기 **0건**, 서브모듈 커밋 해시 일치 (`packages/layout-element@18bc32e`)
+
+---
+
+### Patch 71.2.1 완료 로그 및 포렌식 기록 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@7c9c00f3` / 서브모듈 `packages/layout-element@18bc32e` → 반영 서브모듈 `packages/layout-element@e532447`
+* **범위**: `packages/layout-element/` 전용 + 본 설계서 2건 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `packages/layout-element/dist/` **0 diff** 유지)
+* **해소 내역 (`WU-P71.2.1-01` ~ `WU-P71.2.1-07`)**:
+  * `WU-P71.2.1-01`: `color-resolver.ts` — `cloneInkManagerConfig`에 `seen` WeakMap 시드(`raw`/`raw.inks`)를 적용해 순환 참조(`raw.self = raw`)에서도 `cloned.self === cloned`와 `inksReads === 1`을 유지하고, 루트·`inks` 항목의 non-plain 값(`Date`/`Map` 등) 생략 계약을 대칭화했다. `computePositiveOutlineStrokeMm(outlineEm, fontSizeMm)` SSOT를 신설해 유한 양수 곱셈 결과만 반환하도록 통일했다.
+  * `WU-P71.2.1-02`: `document-cleanup.ts` — `pruneOrphanedLongDocEntries`가 전체 `safeDeepClonePlainValue(doc, "skip")`를 쓰지 않고 `safeShallowClonePlainRecord(doc, "skip") ?? {}`로 최상위 5개 배열만 교체하도록 변경해 `Date`/`Map`/`Uint8Array` 등 non-plain 확장 필드 유실 회귀를 해소했다. `ink-alias.ts` `clearAliasToSafe`도 `safeShallowClonePlainRecord` + 중첩 plain 필드 격리로 전환해 non-plain 속성 보존과 기존 깊은 격리를 동시에 유지했다.
+  * `WU-P71.2.1-03`: `color-references.ts` — `safeHasOwn`을 모듈 상단 SSOT로 승격하고 `renameColorSetKey`의 인라인 try/catch·`cleanupTintsAfterReplacement`·`renameColorInDocumentData`의 raw `hasOwnProperty`/`in`/직접 읽기를 `safeHasOwn` + `safeReadProp` 단일 계약으로 통일했다(잔여 `Object.prototype.hasOwnProperty.call`은 `safeHasOwn` 본문 1곳뿐). `book-sync.ts` `clone` 및 `color-references.ts` `cloneDocumentData` 폴백 계약을 주석으로 명확화했다.
+  * `WU-P71.2.1-04`: `text-edit-controller.ts`, `note-band-dom.ts`, `column.element.ts` — 3개 렌더 경로가 `computePositiveOutlineStrokeMm`와 `isSkippableTextOutlineColorName`을 공유해 `outlineCss`·`outlineOverprintActive`·`webkitTextStroke`가 단일 유한 양수 곱 결과를 사용하도록 통일했다(`1e308 * 10 = Infinity`에서 `"Infinitymm"`와 outline overprint 동시 비활성).
+  * `WU-P71.2.1-05`: `scripts/verify-engine-dom-free.mjs` — `isTaintedDynamicExecExpr` CallExpression 분기의 이중 호출 `x.constructor('return 1')()` 판정을 교정하고, `new (this.constructor as any)()` 0인자 안전 클론을 허용했다. `ObjectBindingPattern` constructor 수신자 추적(`ADV-01`), `.call`/`.apply`/`.bind` 래퍼 인자 검사(`ADV-02`), `Object.assign` 프로퍼티 병합(`ADV-03`), 정적 문자열 배열 `.join()` 평가(`ADV-11`), 중첩 프로퍼티 체인 재귀 조회(`ADV-12`), 로컬 객체 스프레드 병합(`ADV-19`)을 AST 구조 기반으로 추가했다.
+  * `WU-P71.2.1-06`: `public-contract-matrix.test.ts` `P71.2.1-M-A..C`, `spot-color-dom.test.ts` `P71.2.1-M-D`, `verify-engine-dom-free.test.mjs` `P71.2.1-M-I`(+7 blocked / +1 allowed, 헤더 카운트 갱신)를 추가했다.
+  * `WU-P71.2.1-07`: 본 완료 로그 및 `2026122802` 연동 로그를 영구 기록했다.
+* **포렌식 기록 (`F-09a` ~ `F-09d`)**:
+
+| ID | 결함 유형 | 잔여 원인 (포렌식) | 근본 차단 전략 |
+| :--- | :--- | :--- | :--- |
+| **F-09a** | 2-Phase 비대칭 — AST 외부/내부 호출 판정 착오 | `isTaintedDynamicExecExpr`가 내부 `ts.isCallExpression(callee)`를 검사해 이중 호출 대신 삼중 호출만 매칭, `new (this.constructor as any)()` 무조건 차단, 현실적 AST 우회 6건 통과 | `isConstructorAccess(callee)` 교정 + `this.constructor` 0인자 안전 클론 허용 + 구조적 AST 평가기 확장(구조분해·래퍼·Object.assign·배열 join·중첩 체인·스프레드) |
+| **F-09b** | 사전 조건 없는 내부 헬퍼 승격 (Non-Plain 데이터 소실) | `pruneOrphanedLongDocEntries`가 전체 문서에 `safeDeepClonePlainValue`를 적용해 non-plain 필드를 `undefined`로 유실, `cloneInkManagerConfig` 순환 `seen` 시드 및 루트/`inks` 비대칭 | 최상위 불변 복제는 `safeShallowClonePlainRecord`로 전환, `cloneInkManagerConfig` `seen` 선등록 + non-plain 대칭 계약 |
+| **F-09c** | 동일 모듈 내 방어 계약의 선택적 적용 | `color-references.ts`가 `safeHasOwn`을 재사용하지 않고 인라인 try/catch·raw `hasOwnProperty`/`in`·직접 읽기를 잔존, `book-sync.ts`/`color-references.ts` `structuredClone` 폴백 계약 미문서화 | `safeHasOwn` 상단 SSOT 승격 + `safeReadProp` 단일 계약 통일 + 폴백 계약 주석 정렬 |
+| **F-09d** | 수평 형제 간 곱셈 오버플로 가드 비대칭 | `text-edit-controller`만 곱셈 오버플로 가드, `outlineOverprintActive`·`note-band-dom`·`column.element` 미적용 | `computePositiveOutlineStrokeMm` SSOT 신설로 3개 파일 `outlineCss`·`outlineOverprintActive`·`webkitTextStroke` 단일 곱 결과 공유 |
+
+* **검증 결과**:
+  * `G-P71.2.1-01` (`node scripts/verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71.2.1-02` (`node --test scripts/verify-engine-dom-free.test.mjs`): **PASS (186 blocked, 48 allowed, 0 FAIL)**
+  * `G-P71.2.1-03` (`pnpm exec tsc --noEmit` in `packages/layout-element`): **PASS (0 errors)**
+  * `G-P71.2.1-04` (11개 Vitest 스위트): **461/461 PASS (0 failures)** — `public-contract-matrix` **185/185**, `spot-color-dom` **77/77**, `z-order` 55/55, `color-resolver` 47/47, `color-references` 44/44, `book-sync-drift` 16/16, `document-normalize-ink` 15/15, `text-color-inheritance` 10/10, `ink-alias` 7/7, `long-doc-byte-identity` 3/3, `tint` 2/2 (`P71.2.1-M-A..D` 포함)
+  * `G-P71.2.1-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
+  * `G-P71.2.1-06` (정적 grep 감사): **0건** — raw `ol * fs`/`outlineEm * fs` 0, `color-references.ts` `Object.prototype.hasOwnProperty.call` 중복 0(`safeHasOwn` SSOT 1곳), `document-cleanup.ts` `safeDeepClonePlainValue` 0
+  * `G-P71.2.1-07` (설계서 포렌식 감사): `F-01`~`F-09d` 완비, 구 미커밋 표기 **0건**, 반영 서브모듈 해시 일치 (`packages/layout-element@e532447`)
