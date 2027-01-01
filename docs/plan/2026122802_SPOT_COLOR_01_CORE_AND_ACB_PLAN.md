@@ -1928,3 +1928,9 @@ pnpm --dir packages/pdf-renderer test
 ### Patch 71 연동 로그 (2027-01-01)
 
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Family A~F 수평 통합(`P71-M-A..I`, 447/447 PASS, AST 게이트 130 blocked / 46 allowed PASS, `tsc --noEmit` 0 errors)을 완료했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71 완료 로그** 참조.
+
+---
+
+### Patch 71.1 연동 로그 (2027-01-01)
+
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Patch 71 포렌식(`F-07a`~`F-07e`) Class 1~5 전수 해소(`P71.1-M-A..F`, `P71.1-M-I`, Vitest 453/453 PASS, AST 게이트 155 blocked / 46 allowed PASS, `tsc --noEmit` 0 errors)를 완료했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71.1 완료 로그 및 포렌식 기록** 참조.

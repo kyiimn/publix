@@ -2014,7 +2014,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 
 ### Patch 71 완료 로그 (2027-01-01)
 
-* **기준 커밋**: 루트 `publix@8dd2de58` / 서브모듈 `packages/layout-element@da60c12` (미커밋 작업 트리)
+* **기준 커밋**: 루트 `publix@f82b7786` / 서브모듈 `packages/layout-element@b74cf0d`
 * **범위**: `packages/layout-element/` 전용 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `dist/` **0 diff** 유지)
 * **해소 내역 (`WU-P71-01` ~ `WU-P71-14`, 6대 결함군 Family A~F)**:
   * **Family A (SSOT 폭·색상·각주 구분선 통일)**: `color-resolver.ts`에 `MAX_RECURSION_DEPTH = 128`, `isPositiveFiniteNumber`, `safeObjectKeys`, `safeObjectEntries`, `safeReadProp` SSOT 추가. `paragraph-text-utils.ts`의 `firstNonEmptyColorName` 원본 보존 및 `resolveFootnoteRuleColorDecision` 신설. `paragraph-print.ts`, `paragraph-canvas.ts`, `text-frame-engine.ts`, `frame.element.ts`, `td.element.ts`, `table.element.ts`, `column.element.ts`, `border-store.ts`, `frame-engine.ts`, `table-engine.ts`, `note-band-dom.ts`, `canvas.element.ts`에 수평 통합 (`isPositiveFiniteWidth` 제거).
@@ -2031,3 +2031,27 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P71-04` (11개 Vitest 스위트): **447/447 PASS (0 failures)** — `public-contract-matrix` **175/175**, `spot-color-dom` **73/73**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * `G-P71-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
   * `G-P71-07` (`isPositiveFiniteWidth`, `footnoteAreaResults: []` 잔여): **0건**
+
+---
+
+### Patch 71.1 완료 로그 및 포렌식 기록 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@f82b7786` / 서브모듈 `packages/layout-element@b74cf0d` (미커밋 작업 트리)
+* **범위**: `packages/layout-element/` 전용 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `dist/` **0 diff** 유지)
+* **Patch 71 자체 포렌식 (`F-07a` ~ `F-07e`) 및 근본 차단 내역**:
+  * **F-07a (Class 1 — 재귀 인자 누락·미적용)**: `color-references.ts`(`visitFrame`/`visitTable`/`visitTableCell`)의 `visited: WeakSet<object>, depth: number` 기본값을 제거해 필수 인자화하고 `visitFrame → visitTable` 호출부에 `visited, depth + 1` 전달. `document-normalize.ts`(`clonePlainFallback`, `normalizeMasterFrameTree`, `cleanTableCellColorDefaults`, `cleanTableColorDefaults`, `cleanFrameColorDefaults`) 전수에 필수 `visited, depth` 가드 적용.
+  * **F-07b (Class 2 — 얕은 복사 변이 누수·코드 복붙)**: `color-resolver.ts`에 `safeDeepClonePlainValue` 및 `cloneInkManagerConfig` SSOT 신설. `document-normalize.ts:normalizePlacedSpotInks`(및 `image.element.ts:get placedSpotInks`), `document-engine.ts:get resources`, `page-engine.ts:get inkManager`, `table-engine.ts:get/set cellDiagonals`를 깊은 방어 복제로 일원화하고 `tryNormalizeSwatchEntry` `@throws 없음` 주석·계약 명시.
+  * **F-07c (Class 3 — 비신뢰 `Object.keys`/`entries` 및 stateful getter 2회 읽기)**: `ink-alias.ts:remapInkOverridesMap`을 `readPlainRecordOnce` 단일 읽기 패스로 전환(`reads === 1` 엄격 보장). `book-sync.ts`(`assertNoColorSwatchCycle` 포함), `document-normalize.ts`(`sanitizeInkManagerScalars(null)` 방어 포함), `color-references.ts`의 비신뢰 `Object.keys`/`Object.entries`를 `safeObjectKeys`/`safeObjectEntries`/`safeReadProp`으로 치환.
+  * **F-07d (Class 4 — 잔여 `SYSTEM_SWATCH_NONE`·`> 0`/`<= 0` 가드)**: `canvas.element.ts`, `text-edit-controller.ts`의 직접 `.trim() !== SYSTEM_SWATCH_NONE` 제거(텍스트 외곽선은 `outlinePaint.name.trim() !== ""` 조건으로 암묵 `[Black]` 보존, 텍스트 fill은 `normalizeReservedLookupName` SSOT 사용). `frame.element.ts`(`pxWidth` 오버플로 `"Infinitypx"` 차단 포함), `td.element.ts`, `note-band-dom.ts`, `footnote-layout.ts`, `text-color-inheritance.ts` 잔여 폭/두께/ppm 검사를 `isPositiveFiniteNumber`로 치환.
+  * **F-07e (Class 5 — AST 정적 게이트 구조적 전환)**: `scripts/verify-engine-dom-free.mjs`에 통합 동적 실행 평가기(`isTaintedDynamicExecExpr` — 쉼표/배열/객체/구조분해/`.call`/`.apply`/`.bind`/`.constructor`), 모듈 로더·Node 이스케이프 평가기(`process.mainModule`/`getBuiltinModule`, `import.meta.resolve`, `g['require']`, `image-decoder.ts:57` `g.require('pngjs')` 허용 유지), 전역·컨테이너·Reflect taint(`getG()['document']`, `splice`, `.map`/`.forEach` 콜백 파라미터, `Reflect.get` 구조분해 별칭) 통합.
+* **계약 테스트 행렬 (`WU-P71.1-08`)**:
+  * `public-contract-matrix.test.ts`: `P71-M-C` 체인 상한 `15_000` 복원 + `P71.1-M-A..D` 추가 (**179/179 PASS**)
+  * `spot-color-dom.test.ts`: `P71.1-M-E`(중첩 `alternate.cmyk` 깊은 복제 격리), `P71.1-M-F`(`1e308` 폭 `"Infinitypx"` 미발생) 추가 (**75/75 PASS**)
+  * `verify-engine-dom-free.test.mjs`: `P71.1-M-I`(+25 blocked) 추가
+* **검증 결과**:
+  * `G-P71.1-01` (`verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71.1-02` (`verify-engine-dom-free.test.mjs`): **PASS (155 blocked, 46 allowed)**
+  * `G-P71.1-03` (`tsc --noEmit`): **PASS (0 errors)**
+  * `G-P71.1-04` (11개 Vitest 스위트): **453/453 PASS (0 failures)** — `public-contract-matrix` **179/179**, `spot-color-dom` **75/75**, 외 9개 스위트 **199/199**
+  * `G-P71.1-05` (정적 grep): raw `.trim() !== SYSTEM_SWATCH_NONE` **0건**, 인라인 `Object.entries(raw.inks)` **0건**
+  * `G-P71.1-06` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
