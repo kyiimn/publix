@@ -1922,3 +1922,9 @@ pnpm --dir packages/pdf-renderer test
 
 * Phase 2 (`packages/layout-element`) **Patch 70.1**(`WU-P70.1-01`~`05`)이 완료되어 `440/440 PASS`, `tsc --noEmit` 0 errors, AST 정적 게이트 `0 violations` (`118 blocked, 45 allowed`), `placedSpotInks.length` 비테스트 잔여 0건을 통과했다.
 * 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 70.1 완료 로그** 참조.
+
+---
+
+### Patch 71 연동 로그 (2027-01-01)
+
+* 본 Phase 1 범위(`packages/core`, `packages/imaging`, `packages/pdf-renderer`)는 **동결 유지 (0 diff)**이며, `packages/layout-element/dist/` 또한 미빌드 상태를 유지했다. `packages/layout-element`에서 Family A~F 수평 통합(`P71-M-A..I`, 447/447 PASS, AST 게이트 130 blocked / 46 allowed PASS, `tsc --noEmit` 0 errors)을 완료했다. 상세 내역은 `docs/plan/2026122803_SPOT_COLOR_02_LAYOUT_ELEMENT_ENGINE_PLAN.md`의 **Patch 71 완료 로그** 참조.

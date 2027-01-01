@@ -2009,3 +2009,25 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P70.1-04` (11개 Vitest 스위트): **440/440 PASS (0 failures)** — `public-contract-matrix` **169/169**, `spot-color-dom` **72/72**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
   * `G-P70.1-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
   * `G-P70.1-06` (`placedSpotInks.length` 비테스트 잔여): **0줄**
+
+---
+
+### Patch 71 완료 로그 (2027-01-01)
+
+* **기준 커밋**: 루트 `publix@8dd2de58` / 서브모듈 `packages/layout-element@da60c12` (미커밋 작업 트리)
+* **범위**: `packages/layout-element/` 전용 (동결 모듈 `packages/core`, `packages/imaging`, `packages/pdf-renderer` 및 `dist/` **0 diff** 유지)
+* **해소 내역 (`WU-P71-01` ~ `WU-P71-14`, 6대 결함군 Family A~F)**:
+  * **Family A (SSOT 폭·색상·각주 구분선 통일)**: `color-resolver.ts`에 `MAX_RECURSION_DEPTH = 128`, `isPositiveFiniteNumber`, `safeObjectKeys`, `safeObjectEntries`, `safeReadProp` SSOT 추가. `paragraph-text-utils.ts`의 `firstNonEmptyColorName` 원본 보존 및 `resolveFootnoteRuleColorDecision` 신설. `paragraph-print.ts`, `paragraph-canvas.ts`, `text-frame-engine.ts`, `frame.element.ts`, `td.element.ts`, `table.element.ts`, `column.element.ts`, `border-store.ts`, `frame-engine.ts`, `table-engine.ts`, `note-band-dom.ts`, `canvas.element.ts`에 수평 통합 (`isPositiveFiniteWidth` 제거).
+  * **Family B (예외 안전 열거·비문자열 가드)**: `color-references.ts`(`SYSTEM_SWATCH_NONE`/`PAPER` 상수화 및 안전 열거/읽기), `color-resolver.ts`(`ColorResolver.init`, `_applyInkManagerOverridesToSpec`, `normalizeSpotPlateKey` 비문자열 가드, `tryNormalizeSwatchEntry` 전 예외 포착), `ink-alias.ts`(`isSameInkPlate`, `breakInkAliasCycles`, `remapInkOverridesMap`), `document-normalize.ts`(`MAX_RECURSION_DEPTH` import, `areSafeAltValuesEqual` `WeakMap<WeakSet>`+깊이 가드, `arePlacedSpotInksEqual` own-key `undefined` 대칭).
+  * **Family C (순환·깊은 체인 스택 오버플로 방어)**: `book-sync.ts`(`assertNoColorSwatchCycle` 반복 DFS 전환, `toDenseNonNullArray`), `document-cleanup.ts`(`WeakSet`+`MAX_RECURSION_DEPTH`, `collectReferencedInlineIds` null 가드), `color-references.ts`(`WeakSet`+`MAX_RECURSION_DEPTH`), `color-resolver.ts`(`cloneSwatchSnapshot`, `_resolveCmyk`, `_resolveRgb` 깊이 상한).
+  * **Family D (`line-geometry.ts` 경계값 가드)**: `computeTrimmedLineSegmentMm`, `endpointsToLineFrameRect`(`180 -> -180`), `constrainLineEndpointByAngle`(`stepDeg` `isPositiveFiniteNumber` 가드), `computeArrowheadGeometry`(`arrowScale` 양수 클램프).
+  * **Family E (방어적 복사 getter)**: `image.element.ts`(`get placedSpotInks`), `table-engine.ts`(`get cellDiagonals`), `frame-engine.ts`(`get lineStyle`), `page-engine.ts`(`get inkManager`, `get resources`), `document-engine.ts`(`get resources`).
+  * **Family F (AST 정적 게이트 보강, `WU-P71-11`)**: `scripts/verify-engine-dom-free.mjs`에 specifier `?`/`#` 정규화, `require`/`createRequire`/`process.getBuiltinModule`/`process.mainModule`/`import.meta.resolve` 검사(`image-decoder.ts:57` `g.require('pngjs')` 허용 유지), `taintedDynamicExecIds`, `SpreadAssignment` in `buildObjectLiteralPropMap`, `push`/`unshift` 컨테이너 taint, `Reflect.apply(Reflect.get, ...)`, 비-`const` builtin alias 추적 추가.
+  * **계약 테스트 행렬 (`WU-P71-12`)**: `public-contract-matrix.test.ts`에 `P71-M-A..F` 추가 및 `P70-M-F` 빈 `footnoteAreaResults: []`를 실제 `FootnoteAreaResult` 픽스처로 교체. `spot-color-dom.test.ts`에 `P71-M-G` 추가. `verify-engine-dom-free.test.mjs`에 `P71-M-I`(+12 blocked, +1 allowed) 추가.
+* **검증 결과**:
+  * `G-P71-01` (`verify-engine-dom-free.mjs`): **PASS (0 violations)**
+  * `G-P71-02` (`verify-engine-dom-free.test.mjs`): **PASS (130 blocked, 46 allowed)**
+  * `G-P71-03` (`tsc --noEmit`): **PASS (0 errors)**
+  * `G-P71-04` (11개 Vitest 스위트): **447/447 PASS (0 failures)** — `public-contract-matrix` **175/175**, `spot-color-dom` **73/73**, `z-order` **55/55**, `color-resolver` **47/47**, `color-references` **44/44**, `book-sync-drift` **16/16**, `document-normalize-ink` **15/15**, `text-color-inheritance` **10/10**, `ink-alias` **7/7**, `long-doc-byte-identity` **3/3**, `tint` **2/2**
+  * `G-P71-05` (`packages/core`, `packages/imaging`, `packages/pdf-renderer`, `dist/`): **0줄 (동결 유지)**
+  * `G-P71-07` (`isPositiveFiniteWidth`, `footnoteAreaResults: []` 잔여): **0건**
