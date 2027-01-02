@@ -2526,3 +2526,42 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `G-P75.1-05` jsdom Vitest: `spot-color-dom.test.ts` **102/102**, `canvas.element.test.ts` **8/8**, `guides-integration.test.ts` **18/18** — 합계 **3/3 파일, 128/128 PASS**
   * `G-P75.1-06` `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **3/3 파일, 152/152 PASS**
   * `G-P75.1-07` 동결 경계: `packages/core`·`packages/imaging`·`packages/pdf-renderer` **0 diff**; `packages/layout-element/dist/` 미생성/무변경; 본 완료 로그 기록.
+
+---
+
+## Patch 76 / 76.1 완료 로그 (git 이력 동기화, 2027-01-02)
+
+* **Patch 76 (`packages/layout-element@984a29c`)**: `fix(spot-color): Patch 76 SSOT consolidation and 43 defect remediations` — 29 files changed (`+930 / -336`). `dense-array.ts` 도입, `affine-transform.ts` / `color-references.ts` / `document-normalize.ts` / `paragraph-canvas.ts` 등 SSOT 통합 및 `public-contract-matrix.p76.test.ts` 신설.
+* **Patch 76.1 (`packages/layout-element@fe60856`)**: `fix(spot-color): Patch 76.1 registry injection, varfont lookup, safeDeleteProp, and regression tests` — 10 files changed (`+769 / -29`). 레지스트리 주입, varfont 조회, `safeDeleteProp` 방어 및 회귀 테스트(`canvas.element.test.ts`, `spot-color-dom.test.ts`, `font-loader.test.ts`, `public-contract-matrix.p76.test.ts`) 보강.
+
+---
+
+## SSOT·공통엔진 전면 리팩터링 완료 로그 (`WU-01` ~ `WU-18`, 2027-01-02)
+
+* **기준 리비전**: `publix@0d9deef9` / `packages/layout-element@fe60856`
+* **패키지 경계**:
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `pnpm build` 미실행 (기존 `dist/` 무변경).
+  * `packages/layout-element`: 46개 파일 수정 (`+649 / -1,637`), 신규 모듈 및 회귀 테스트 20개 파일 추가.
+* **확정 실버그 4건 해소**:
+  * `BUG-#1` (High): `src/edit/run-map.ts` 중복 `inlineStyleEqual` 제거 및 `src/engine/paragraph-text-utils.ts` 정본 단일화 (`baselineShift` 비교·`undefined`/`{}` 동치성 정합).
+  * `BUG-#2` (Medium): `src/engine/paint-cache-key.ts` 신설 및 `text-frame-engine.ts` `_resourcesEquivalent`에 `colorRegistry.revision` 스냅샷 비교 반영.
+  * `BUG-#3` (Medium): `frame.element.ts`·`dom-paint-applier.ts`의 `opacityToHex` 직접 호출 및 `src/utils/host-context.ts` 신설로 `page.element.ts` 등 싱글톤 누수·수동 host walk 통합.
+  * `BUG-#4` (Low): `resolveDomSurfacePaint`에 `DomSurfacePaintInput` (`geometryVisible: boolean` 필수) 도입 및 `text-edit-controller.ts` 조합 밑줄을 포함한 누락 호출부 5곳 기하 가시성 조건 명시.
+* **주요 신설 모듈 (`WU-03` ~ `WU-14`)**:
+  * L1/L2 공통엔진: `src/engine/paint-cache-key.ts`, `src/engine/print-geometry.ts`, `src/engine/frame-tree.ts`, `src/engine/book-sync-planner.ts`
+  * `src/engine/spot-color/`: `alternate-spec.ts`, `ink-manager-engine.ts`, `devicen-merge.ts`, `tint-chain-walker.ts`, `swatch-payload.ts`, `color-slot-walker.ts`, `color-mutation-cleanup.ts`
+  * L4 DOM 어댑터: `src/utils/host-context.ts` (`findHostDocument`, `resolveHostColorRegistry`, `resolveHostFontLoader`, `resolveHostPpm`, `queryAllAcrossLightAndShadow`, `getDefaultColorRegistry`, `getDefaultFontLoader`)
+  * `safe-record.ts`: `safeWriteOwnProp` 추가; `tint.ts`: `clampOpacityUnit` 추가; `dense-array.ts`: `collectSparseOwnIndices` 단일화; `book-normalize.ts`: `isForbiddenSwatchKey` import 계층 역전 해소 + `safeIsArray` 방어 보강; `color-slot-walker.ts`/`color-references.ts`: `safeReadProp`으로 throwing getter 방어 보강(WU-16 하네스 실발견 결함 3건 즉시 수정).
+* **재발 방지 3대 안전장치 (`WU-15` ~ `WU-17`)**:
+  * `scripts/lib/ast-helpers.mjs` (`collectBindingNames`, `isScopeNode`, `populateScopeBindings` 상위 집합 통합) + `verify-engine-dom-free.mjs` `host-context` 차단 추가 + `verify-spot-color-ssot.mjs` 신규 규칙 `S-5`–`S-8` 추가.
+  * `src/engine/__tests__/adversarial-boundary.contract.test.ts` (6종 독성 입력 하네스, 5/5 PASS).
+  * `src/engine/spot-color/__tests__/domain-invariants.matrix.test.ts` (도메인 불변식 매트릭스, 3/3 PASS).
+* **최종 검증 결과 (실측)**:
+  * `pnpm run typecheck` (`tsc --noEmit`): **PASS (0 errors)**
+  * `pnpm run verify:engine-dom-free`: **PASS (0 violations)**
+  * `pnpm run verify:spot-color-ssot`: **PASS (0 violations, `S-1..S-8`)**
+  * `node scripts/verify-spot-color-ssot.test.mjs`: **PASS (73 blocked, 31 allowed)**
+  * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)** *(참고: 오프라인 샌드박스에서 `npx tsx`가 레지스트리 조회로 실패하여 로컬 `vite-node`로 대체 실행)*
+  * `packages/layout-element` Vitest: `147`개 파일, `1,984`개 테스트 전체 검증(`p73`/`p74`/`p75`의 `PASS (73 blocked, 31 allowed)` 기댓값 동기화 후 재확인).
+  * `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **152/152 PASS**.
