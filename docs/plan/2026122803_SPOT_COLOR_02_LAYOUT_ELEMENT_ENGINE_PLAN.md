@@ -2679,3 +2679,29 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `NW-14` 18개 Playwright 스크립트 `node --check`: **18/18 PASS**, `finally` 내 `browser?.close()`: **18/18 확인**
   * `pnpm run test` (`packages/layout-element` 전체): 최초 실행 `153/154 파일, 2,059/2,061 PASS` (실패 2건은 모두 `spot-color-dom.test.ts` 내 구 `document.fonts.clear()` 단언) → `NW-02` `delete()`·비`clear()` 계약으로 단언 갱신 후 `spot-color-dom.test.ts` 재실행 **106/106 PASS** (`src/edit/` 45/45 파일, 578/578 PASS, `core-purity.test.ts` 3/3 PASS, `surface-parity.test.ts` 79/79 PASS 포함). *(주: `spot-color-dom.test.ts` 단언 수정 후 전체 154개 스위트 재실행은 수행하지 않았으며, 변경 파일 단일 검증 및 `typecheck`로 마감 확인함.)*
 
+---
+
+## Next-Wave 경미 WARN 보완 패치 완료 로그 (`NWM-01` ~ `NWM-05`, 2027-01-03)
+
+* **기준 리비전**: `publix@ec629db8` / `packages/layout-element@fff0600` (이전 `NW-01`~`NW-15` 커밋 확정: `fff0600`, 루트 `ec629db8`)
+* **패키지 경계 및 실측 diff**:
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지** (`git status --short` 출력 없음).
+  * `pnpm build` 미실행 (git 저장소 기준 `packages/layout-element/dist/` 추적 파일 **0건**, `git status --short` 출력 없음).
+  * `packages/layout-element` 변경 실측 (`git diff --shortstat`): **10 files changed, 146 insertions(+), 17 deletions(-)** (미커밋 작업 트리 기준).
+* **항목별 해소 내역 (`NWM-01` ~ `NWM-04`)**:
+  * **`NWM-01` (`NW-02` WARN)**: `src/resource/font-loader.ts`에서 `typeof docFonts.delete === "function"` 및 `typeof docFonts.add === "function"` 방어 가드 추가. `src/resource/font-loader.test.ts`에 `delete` 미구현 부분 `document.fonts` mock(`{ add: addSpy }`) 연속 `init()` 회귀 테스트 추가.
+  * **`NWM-02` (`NW-01` WARN)**: `src/engine/font-loader-engine.ts` JSDoc `@throws` 정정 및 선택적 로더 주입 `FontLoaderEngineImpl.create(loadOpenType?: () => Promise<OpenTypeModule>)` 추가(기본값 `getOpenType`, 하위 호환 유지). `src/engine/font-loader-engine.test.ts`에 지연 Promise 역순 완료(`p2` 먼저 커밋 → `p1` 늦게 resolve) 동시성 회귀 테스트 추가.
+  * **`NWM-03` (`NW-05` WARN)**: `src/engine/style-resolver.ts` `areStructuredValuesEqual`의 `Set` 분기에 원시 빠른 경로(`b.has(v)`) 유지 하에 객체 원소 1:1 구조적 동등성 매칭 추가. `src/engine/__tests__/style-resolver-nw05.test.ts`에 순서 무관·중복 소진 1:1 매칭·불일치 단언 3건 추가.
+  * **`NWM-04` (`NW-10` WARN)**: 잔여 원시 `.closest('x-layout-*')` 7곳(`frame.element.ts` 2곳, `table.element.ts` 1곳, `table-keyboard-controller.ts` 2곳, `edit-manager.ts` 2곳)을 `closestComposed()`로 일원화(`git grep -n "\.closest("` 출력 **0건** 확인).
+* **최종 통합 검증 결과 (실측)**:
+  * `pnpm run typecheck` (`tsc --noEmit`): **PASS (0 errors)**
+  * `pnpm run verify:engine-dom-free`: **PASS (0 violations)**
+  * `pnpm run verify:spot-color-ssot`: **PASS (0 violations, `S-1..S-8, S-10`)**
+  * `pnpm run verify:layout-ssot`: **PASS (0 violations, `S-9, S-11a, S-12`)**
+  * `node scripts/verify-engine-dom-free.test.mjs`: **PASS (221 blocked, 60 allowed)**
+  * `node scripts/verify-spot-color-ssot.test.mjs`: **PASS (91 blocked, 35 allowed)**
+  * `node scripts/verify-layout-ssot.test.mjs`: **PASS (20 blocked, 5 allowed)**
+  * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)** *(오프라인 샌드박스에서 `npx tsx` 레지스트리 조회 불가로 로컬 `vite-node` 실행)*
+  * `pnpm run test` (`packages/layout-element` 전체): **154/154 파일, 2,063/2,063 PASS (0 failed)**
+
+
