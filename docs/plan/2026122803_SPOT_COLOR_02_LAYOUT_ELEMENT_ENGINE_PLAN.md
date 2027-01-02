@@ -2687,7 +2687,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **패키지 경계 및 실측 diff**:
   * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지** (`git status --short` 출력 없음).
   * `pnpm build` 미실행 (git 저장소 기준 `packages/layout-element/dist/` 추적 파일 **0건**, `git status --short` 출력 없음).
-  * `packages/layout-element` 변경 실측 (`git diff --shortstat`): **10 files changed, 146 insertions(+), 17 deletions(-)** (미커밋 작업 트리 기준).
+  * `packages/layout-element` 변경 실측 (`git show --shortstat 6e35d11`): **10 files changed, 146 insertions(+), 17 deletions(-)** (커밋 확정: `packages/layout-element@6e35d11`, 서브모듈 bump 루트 `publix@d5f18421`).
 * **항목별 해소 내역 (`NWM-01` ~ `NWM-04`)**:
   * **`NWM-01` (`NW-02` WARN)**: `src/resource/font-loader.ts`에서 `typeof docFonts.delete === "function"` 및 `typeof docFonts.add === "function"` 방어 가드 추가. `src/resource/font-loader.test.ts`에 `delete` 미구현 부분 `document.fonts` mock(`{ add: addSpy }`) 연속 `init()` 회귀 테스트 추가.
   * **`NWM-02` (`NW-01` WARN)**: `src/engine/font-loader-engine.ts` JSDoc `@throws` 정정 및 선택적 로더 주입 `FontLoaderEngineImpl.create(loadOpenType?: () => Promise<OpenTypeModule>)` 추가(기본값 `getOpenType`, 하위 호환 유지). `src/engine/font-loader-engine.test.ts`에 지연 Promise 역순 완료(`p2` 먼저 커밋 → `p1` 늦게 resolve) 동시성 회귀 테스트 추가.
