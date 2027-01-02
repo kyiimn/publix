@@ -2573,7 +2573,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **기준 리비전**: `publix@53ef91c7` / `packages/layout-element@3179648`
 * **패키지 경계 및 실측 diff**:
   * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
-  * `pnpm build` 미실행 (기존 `packages/layout-element/dist/` 무변경 — 작업 전부터 존재).
+  * `pnpm build` 미실행 (git 저장소 기준 `packages/layout-element/dist/` 미생성·미추적 유지).
   * `packages/layout-element` 보완 패치: **32개 파일 수정 (`+771 / -538`)**.
 * **항목별 해소 내역 (`PU-01` ~ `PU-09`)**:
   * **`PU-01` (FAIL #1 해소 — `frame-tree.ts` 프로덕션 연결)**: `frame-tree.ts`에 `publix` 표 프레임(`children: { type: 'table', children: rows -> cells -> frames }`) 지원을 추가하고 6개 프로덕션 엔진(`z-order.ts`, `lockup-engine.ts`, `table-story-engine.ts`, `data-merge.ts`, `align-distribute.ts`, `master-ops.ts`)에 실연결 완료.
@@ -2593,4 +2593,28 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `node scripts/verify-spot-color-ssot.test.mjs`: **PASS (82 blocked, 33 allowed)**
   * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)** *(참고: 오프라인 샌드박스에서 `npx tsx` 레지스트리 조회 불가로 로컬 `vite-node` 실행)*
   * `pnpm run test` (`packages/layout-element` 전체): **147/147 파일, 2,019/2,019 PASS** (`verify-engine-dom-free.test.mjs`·`verify-spot-color-ssot.test.mjs` 실행 포함, 0 failed)
+  * `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **152/152 PASS**.
+
+---
+
+## 경미 잔여사항 마감 패치 완료 로그 (`MU-01` ~ `MU-03`, 2027-01-02)
+
+* **기준 리비전**: `publix@eafb7d80` / `packages/layout-element@f62fa6a`
+* **패키지 경계 및 실측 diff**:
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `pnpm build` 미실행 (git 저장소 기준 `packages/layout-element/dist/` 미추적 `0`건 유지; 로컬 기존 디렉터리는 미변경).
+  * `packages/layout-element` 마감 패치: **2개 파일 수정 (`+165 / -27`)**:
+    * `src/engine/spot-color/color-slot-walker.ts`: `+38 / -27`
+    * `src/engine/__tests__/adversarial-boundary.contract.test.ts`: `+127 / -0`
+* **항목별 해소 내역 (`MU-01` ~ `MU-03`)**:
+  * **`MU-01`**: `color-slot-walker.ts` 하단 5개 블록(`mixedInkGroups[].inks[]`, `inkManager.inks` readOnly/mutable 분기, `doc.colors` `"kind" in entry`/`Array.isArray(entry.components)`, `mixed-ink` `components[]`) 및 상단 `Array.isArray(...)` 3곳을 `safeReadProp` 단일 읽기 + `safeIsArray`로 전면 전환(`Array.isArray`/` in ` 잔존 **0건**). `adversarial-boundary.contract.test.ts`에 중첩 독성 픽스처 4종(`countSwatchReferences`, `renameColorInDocumentData`) 회귀 테스트 추가.
+  * **`MU-02`**: `adversarial-boundary.contract.test.ts` 기존 37개 케이스 무손상 유지 하에 `MU-02A`(`normalizeDocumentData` 오염 키 제거 + `SpotA` 보존), `MU-02B`(`ColorResolver.has` 오염 키 거부 + `SpotA` 조회), `MU-02C`(`resolveSurfacePaint` throwingGetter/revokedProxy `inkManager` 방어) 3건 추가(총 **41/41 PASS**).
+  * **`MU-03`**: `PU` 로그의 `dist/` 문구를 git 저장소 기준으로 교정하고 본 마감 패치 로그 기록 완료.
+* **최종 검증 결과 (실측)**:
+  * `pnpm run typecheck` (`tsc --noEmit`): **PASS (0 errors)**
+  * `pnpm run verify:engine-dom-free`: **PASS (0 violations)**
+  * `pnpm run verify:spot-color-ssot`: **PASS (0 violations, `S-1..S-8`)**
+  * `node scripts/verify-spot-color-ssot.test.mjs` / `verify-engine-dom-free.test.mjs`: **PASS** (`p72`/`p73`/`p74`/`p75` 통합 실행 포함, `verify-spot-color-ssot.test.mjs` `82 blocked, 33 allowed`)
+  * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)**
+  * `pnpm run test` (`packages/layout-element` 전체): **147/147 파일, 2,023/2,023 PASS** (`adversarial-boundary.contract.test.ts` **41/41** 포함, 0 failed)
   * `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **152/152 PASS**.
