@@ -2542,7 +2542,7 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
 * **패키지 경계**:
   * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
   * `pnpm build` 미실행 (기존 `dist/` 무변경).
-  * `packages/layout-element`: 46개 파일 수정 (`+649 / -1,637`), 신규 모듈 및 회귀 테스트 20개 파일 추가.
+  * `packages/layout-element` (`3179648`): **49개 파일 수정 (`+652 / -1,640`)**, 신규 모듈 및 회귀 테스트 20개 파일 추가(전체 `69개 파일 +3,745 / -1,640`; `color-resolver.ts` `+54 / -465` 순감 `-411`줄, `color-references.ts` `+30 / -549` 순감 `-519`줄).
 * **확정 실버그 4건 해소**:
   * `BUG-#1` (High): `src/edit/run-map.ts` 중복 `inlineStyleEqual` 제거 및 `src/engine/paragraph-text-utils.ts` 정본 단일화 (`baselineShift` 비교·`undefined`/`{}` 동치성 정합).
   * `BUG-#2` (Medium): `src/engine/paint-cache-key.ts` 신설 및 `text-frame-engine.ts` `_resourcesEquivalent`에 `colorRegistry.revision` 스냅샷 비교 반영.
@@ -2564,4 +2564,33 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `node scripts/verify-spot-color-ssot.test.mjs`: **PASS (73 blocked, 31 allowed)**
   * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)** *(참고: 오프라인 샌드박스에서 `npx tsx`가 레지스트리 조회로 실패하여 로컬 `vite-node`로 대체 실행)*
   * `packages/layout-element` Vitest: `147`개 파일, `1,984`개 테스트 전체 검증(`p73`/`p74`/`p75`의 `PASS (73 blocked, 31 allowed)` 기댓값 동기화 후 재확인).
+  * `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **152/152 PASS**.
+
+---
+
+## 검증 보완 패치 완료 로그 (`PU-01` ~ `PU-09`, 2027-01-02)
+
+* **기준 리비전**: `publix@53ef91c7` / `packages/layout-element@3179648`
+* **패키지 경계 및 실측 diff**:
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지**.
+  * `pnpm build` 미실행 (기존 `packages/layout-element/dist/` 무변경 — 작업 전부터 존재).
+  * `packages/layout-element` 보완 패치: **32개 파일 수정 (`+771 / -538`)**.
+* **항목별 해소 내역 (`PU-01` ~ `PU-09`)**:
+  * **`PU-01` (FAIL #1 해소 — `frame-tree.ts` 프로덕션 연결)**: `frame-tree.ts`에 `publix` 표 프레임(`children: { type: 'table', children: rows -> cells -> frames }`) 지원을 추가하고 6개 프로덕션 엔진(`z-order.ts`, `lockup-engine.ts`, `table-story-engine.ts`, `data-merge.ts`, `align-distribute.ts`, `master-ops.ts`)에 실연결 완료.
+    * *명시적 비대상(N/A) 3건*: `document-walker.ts`(읽기 순서 `y/x` 정렬 전용), `master-resolver.ts`(인덱스 기반 `masterproj:${pageId}:${id}` 비프레임 콘텐츠 변환 전용), `document-engine.ts`(라이브 `FrameEngine` 인스턴스 트리 전용).
+  * **`PU-02` (FAIL #2 해소 — `collectSparseOwnIndices` 단일화)**: `dense-array.ts`에 `tryCollectSparseOwnIndices`를 도입해 `safe-record.ts`(`safeCloneArray`)가 위임하도록 연결(`preserveLength`일 때 `10_000`, 압축 모드일 때 `Number.MAX_SAFE_INTEGER` 보존). `mixed-ink-rules.ts` 두 호출부에 `MAX_DENSE_ARRAY_SCAN_LENGTH` 명시 전달. `safeCloneArray` throwing `ownKeys` / `1e8` 희소 압축 / `preserveSparseIndices` 회귀 테스트 추가.
+  * **`PU-03` (PARTIAL #1 해소 — `ink-manager-engine.ts` 4/4 전면 연결)**: `document-normalize.ts` 외 나머지 3개 파일(`color-references.ts`, `book-sync.ts`, `color-resolver.ts`)을 `ink-manager-engine.ts` 헬퍼(`hasConflictingInkOverrides`, `remapInkManagerEntries`, `pruneInvalidInkAliasEntries`, `indexInkManagerOverridesByPlate`, `sanitizeSpotInkOverride`)로 연결 완료(`4/4`).
+  * **`PU-04` (PARTIAL #2 해소 — `book-sync-planner.ts` 2-Phase 실통합)**: `book-sync.ts`에 `computeBookDocumentSyncPlan(source, target, options)`(`assembleBookSyncPlan` 사용)을 구성하고 `planDocumentSyncEvents`와 `synchronizeBookDocument`가 **동일 플랜 객체**를 소비하도록 통합.
+  * **`PU-05` (PARTIAL #3 해소 — `host-context.ts` 누락 완결)**: `table.element.ts:370`, `text-frame.element.ts:759`, `layout-edit-controller.ts:4181`의 raw `closest("x-layout-document")`를 `findHostDocument`로 교체(저장소 내 잔존 **0건**). `text-edit-coordinate-mapper.ts:538`은 기존 `resolveTextFramePpm`→`resolveHostPpm` 경로 확인. `document.element.ts:646-657`의 4개 스타일 브로드캐스트 쿼리를 `queryAllAcrossLightAndShadow`로 교체.
+  * **`PU-06` (PARTIAL #4 해소 — `applyDomBackgroundPaint` `geometryVisible` 필수화 + 판정)**: `DomBackgroundPaintInput.geometryVisible: boolean` 필수화 및 `?? true` 제거, `frame.element.ts:735`·`td.element.ts:710`에 실제 기하 가시성 조건 명시. `align-distribute.ts`는 `composeTransform`/`rotatedAabb` 순수 정렬 AABB 수학만 사용하며 `isTranslationOnly`/`rotationFieldOf`/`intersectRotatedClipRect`가 없으므로 `print-geometry.ts` **비대상(N/A)** 판정.
+  * **`PU-07` (PARTIAL #5 해소 — AST 게이트 `S-5`–`S-8` 강화)**: `verify-spot-color-ssot.mjs` 헤더 주석 `(S-1..S-8)` 정정, `S6_ALLOWLIST`에서 미사용 `safe-record.ts` 제거, 리네임 import·bracket 접근·별칭·구조분해·메서드·`export { fn as inlineStyleEqual }` 차단 보강. `verify-spot-color-ssot.test.mjs` 확장(`82 blocked, 33 allowed`) 및 `p73`/`p74`/`p75` 기댓값 동기화.
+  * **`PU-08` (PARTIAL #6 해소 — Walker 방어·전체 매트릭스·네거티브 케이스)**: `color-slot-walker.ts` 중첩 헬퍼 전수 `safeReadProp` 전환. `adversarial-boundary.contract.test.ts`를 전 진입점 × 독성 입력(중첩 throwing getter 포함) **37/37** 매트릭스로 확장하고 적발된 실제 런타임 결함(`document-normalize.ts` `frame.children`/`frame.lineStyle`, `color-references.ts` `rename`/`replace`/`merge` `doc.colors`/`doc.inkManager`, `book-sync.ts` `computeBookDocumentSyncPlan`/`remapColorDependentSlices`) 근본 수정. `domain-invariants.matrix.test.ts`에 Tint 순환(`cyclic: true`) 및 끊어진 부모(`missingParent: true`) 네거티브 케이스 추가.
+  * **`PU-09` (PARTIAL #7 해소 — 설계서 정직 동기화)**: 위 `3179648` 라인 수/파일 수 실측 정정 및 본 로그 기록 완료.
+* **최종 검증 결과 (실측)**:
+  * `pnpm run typecheck` (`tsc --noEmit`): **PASS (0 errors)**
+  * `pnpm run verify:engine-dom-free`: **PASS (0 violations)**
+  * `pnpm run verify:spot-color-ssot`: **PASS (0 violations, `S-1..S-8`)**
+  * `node scripts/verify-spot-color-ssot.test.mjs`: **PASS (82 blocked, 33 allowed)**
+  * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)** *(참고: 오프라인 샌드박스에서 `npx tsx` 레지스트리 조회 불가로 로컬 `vite-node` 실행)*
+  * `pnpm run test` (`packages/layout-element` 전체): **147/147 파일, 2,019/2,019 PASS** (`verify-engine-dom-free.test.mjs`·`verify-spot-color-ssot.test.mjs` 실행 포함, 0 failed)
   * `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **152/152 PASS**.
