@@ -2618,3 +2618,64 @@ Imaging에서 Lab↔CMYK ICC 채널의 중립점과 부호 처리를 바로잡�
   * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)**
   * `pnpm run test` (`packages/layout-element` 전체): **147/147 파일, 2,023/2,023 PASS** (`adversarial-boundary.contract.test.ts` **41/41** 포함, 0 failed)
   * `packages/core` 교차 패리티: `color-swatch.test.ts` **37/37**, `color-swatch-graph.test.ts` **90/90**, `cross-package-ssot-parity.test.ts` **25/25** — **152/152 PASS**.
+
+---
+
+## 누락 커밋 마감 로그 (`NG-01~NG-22` / `NGR-01~NGR-07` / `verify-threading-browser.mjs`, 2027-01-02)
+
+* **`9516c00` (`NG-01~NG-22`, Next-Gen SSOT 리팩터링)**:
+  * 실측 diff (`git show --shortstat`): **179 files changed, 3,418 insertions(+), 4,350 deletions(-)**.
+  * 루트 매칭 커밋: `publix@99f0c0d1`.
+* **`426aa6e` (`NGR-01~NGR-07`, Wave A–C 검증 보완 패치)**:
+  * 실측 diff (`git show --shortstat`): **79 files changed, 16,798 insertions(+), 16,272 deletions(-)**.
+  * 루트 매칭 커밋: `publix@d13ac7fb`.
+  * `S-10` 강화(`91 blocked, 35 allowed`), `S-9/S-11a/S-12` 강화(`20 blocked, 5 allowed`), `TextFrameEngine` 직접 `layoutText()`/`drawList` 리비전 동기화 반영.
+* **`107db05` (`verify-threading-browser.mjs` `try/finally` 마감)**:
+  * 실측 diff (`git show --shortstat`): **1 file changed, 10 insertions(+), 7 deletions(-)**.
+  * 루트 매칭 커밋: `publix@4402d2d8`.
+  * `ensureDevServer` 사용 Playwright 스크립트 65/65건 `finally` 내 `await stop()` 정리 완료.
+
+---
+
+## Next-Wave 리팩터링·결함 해소 완료 로그 (`NW-01` ~ `NW-15`, 2027-01-02)
+
+* **기준 리비전**: `publix@4402d2d8` / `packages/layout-element@107db05`
+* **패키지 경계 및 실측 diff**:
+  * `packages/core`·`packages/imaging`·`packages/pdf-renderer`: **0 diff 동결 유지** (`git status --short` 출력 없음).
+  * `pnpm build` 미실행 (git 저장소 기준 `packages/layout-element/dist/` 추적 파일 **0건**, `git status --short` 출력 없음).
+  * `packages/layout-element` 변경 실측 (`git diff --shortstat` + 신규 3개 파일):
+    * 수정 파일 **61개 (`+939 / -399`)**
+    * 신규 파일 **3개 (`117` lines)**: `src/engine/generation-gate.ts` (40 lines), `src/engine/font-loader-engine.test.ts` (33 lines), `src/engine/__tests__/style-resolver-nw05.test.ts` (44 lines)
+    * 합계: **64개 파일** (미커밋 작업 트리 기준).
+* **Wave별 해소 내역 (`NW-01` ~ `NW-15`)**:
+  * **Wave 1 (`NW-01`~`NW-04`)**:
+    * `NW-01`: 순수 `GenerationGate`를 `src/engine/generation-gate.ts`로 승격(`resource-loader-base.ts` 재수출)하고 `FontLoaderEngineImpl.init()` 세대 가드·`failedFamilies`·`console.warn` 로깅 적용.
+    * `NW-02`: `FontLoader`의 `FontFaceDescriptors`(`weight`/`style`) 전달, `document.fonts.clear()` 제거 후 소유 `FontFace`만 `delete()`, `JSON.stringify` + FNV-1a 32비트 해시 시그니처 적용. 기존 `spot-color-dom.test.ts`(Patch 74/75) 내 `clear()` 단언 2건을 `NW-02` `delete()`·비`clear()` 계약으로 동기화.
+    * `NW-03`: `TextFrameEngine`의 `_syncFontLoaderRevision()`, `_refreshInlineStylesOnly()`, 증분 재배치 경로에 `_missingGlyphDetectCache.clear()` / `_missingGlyphsCache = null` 무효화 추가.
+    * `NW-04`: `DocumentEngine._layoutTableStories()`에서 `activeKeys` 외 삭제된 스토리의 `_masterTableByStoryKey` 캐시 제거.
+  * **Wave 2 (`NW-05`~`NW-08`)**:
+    * `NW-05`: `style-resolver.ts` `definedFields` export 승격 및 `areStructuredValuesEqual`의 `Date`/`RegExp`/`Set`/`Map` 비교 추가; `endnote-sync.ts` 중복 `areShallowRecordsEqual` 제거; `text-frame-engine.ts` `extractData` 수동 루프 2건을 `definedFields`로 통합(`document-normalize.ts:857` `areSafeAltValuesEqual`는 보류 유지).
+    * `NW-06`: `affine-transform.ts`에 `DEG_TO_RAD`/`RAD_TO_DEG`/`degToRad`/`radToDeg` 추가 및 프로덕션 13개 지점 전환(`grep` 잔존: `affine-transform.ts:24-25` 정의 2줄만 확인).
+    * `NW-07`: 비제한 `Math.max/min(...` 4개 파일(`table-grid-resolver.ts`, `text-frame-engine.ts`, `z-order.ts`, `table-structure-editor.ts`) 루프화 및 중복 `typeof colWidthsInput === 'number'` 분기 제거.
+    * `NW-08`: `table-story-engine.ts` 각주 ID 수집을 `Set<string>` + `Array.from(acc)`로 전환.
+  * **Wave 3 (`NW-09`~`NW-13`)**:
+    * `NW-09`: `getDeepActiveElement()` 신설, `host-keydown.ts`의 `isInteractiveControlElement` 단일 가드·`dispatchLayoutWindowKeydown` 어댑터 통합, `document.element.ts`·`page.element.ts` 중복 제거 및 미사용 `_findFocusedTable()` 삭제(unused `LayoutTableElement` import 제거).
+    * `NW-10`: `closestComposed()` 신설(`findHostDocument` 위임) 및 Shadow 경계 고위험 `.closest(` 지점 전수 전환(`frame.element.ts`, `document.element.ts`, `table.element.ts`, `layout-selection-controller.ts`, `edit-manager.ts`, `table-keyboard-controller.ts`, `host-keydown.ts`).
+    * `NW-11`: `text-frame.element.ts` `_bandRoutingRoot` 추적 및 `disconnectedCallback()`에서 `_detachNoteBandRouting()` 해제, `_syncColumnPointerEventsNone()` 통합, 외부 `querySelectorAll('x-layout-column')` 4곳을 `columnEl`로 일원화(`grep` 잔존: `text-frame.element.ts:1236` `get columnEl()` 1건만 확인).
+    * `NW-12`: 순수 `resolvePlainPasteRange`(`src/edit/core/clipboard.ts`), `isDocumentHiddenNow`·`bindClipboardDomListeners`(`src/edit/hidden-textarea.ts`) 신설 및 본문(`TextEditController`)·각주(`NoteTextController`) 네이티브 `copy`/`cut`/`paste`/`visibilitychange` 통합. `surface-parity.test.ts`에 양 표면 네이티브 `copy`/`cut` 이벤트 패리티 행 추가.
+    * `NW-13`: `rectContainsPoint`/`rectContainsRange`(`container-geometry.ts`) 추출 및 14개 인라인 경계 검사 전환(`thread-selection.ts:181-182` 반열린 구간 유지), `insert-controller.ts` `_attachDragListeners(includeKeyUp)` 통합.
+  * **Wave 4 (`NW-14`~`NW-15`)**:
+    * `NW-14`: Playwright 스크립트 18개 `try/finally` + `await browser?.close().catch(() => {});` 전환 완료(신설 3개, 이동 15개; `18/18` `node --check` 및 `finally` 배치 확인).
+    * `NW-15`: 본 누락 커밋 로그 및 `NW-01`~`NW-15` 마감 로그 기록.
+* **최종 검증 결과 (실측)**:
+  * `pnpm run typecheck` (`tsc --noEmit`): **PASS (0 errors)**
+  * `pnpm run verify:engine-dom-free`: **PASS (0 violations)**
+  * `pnpm run verify:spot-color-ssot`: **PASS (0 violations, `S-1..S-8, S-10`)**
+  * `pnpm run verify:layout-ssot`: **PASS (0 violations, `S-9, S-11a, S-12`)**
+  * `node scripts/verify-engine-dom-free.test.mjs`: **PASS (221 blocked, 60 allowed)**
+  * `node scripts/verify-spot-color-ssot.test.mjs`: **PASS (91 blocked, 35 allowed)**
+  * `node scripts/verify-layout-ssot.test.mjs`: **PASS (20 blocked, 5 allowed)**
+  * `pnpm exec vite-node scripts/verify-engine-node.mjs`: **PASS (36 passed, 0 failed)** *(참고: 오프라인 샌드박스에서 `npx tsx` 레지스트리 조회 불가로 로컬 `vite-node` 실행)*
+  * `NW-14` 18개 Playwright 스크립트 `node --check`: **18/18 PASS**, `finally` 내 `browser?.close()`: **18/18 확인**
+  * `pnpm run test` (`packages/layout-element` 전체): 최초 실행 `153/154 파일, 2,059/2,061 PASS` (실패 2건은 모두 `spot-color-dom.test.ts` 내 구 `document.fonts.clear()` 단언) → `NW-02` `delete()`·비`clear()` 계약으로 단언 갱신 후 `spot-color-dom.test.ts` 재실행 **106/106 PASS** (`src/edit/` 45/45 파일, 578/578 PASS, `core-purity.test.ts` 3/3 PASS, `surface-parity.test.ts` 79/79 PASS 포함). *(주: `spot-color-dom.test.ts` 단언 수정 후 전체 154개 스위트 재실행은 수행하지 않았으며, 변경 파일 단일 검증 및 `typecheck`로 마감 확인함.)*
+
